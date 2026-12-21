@@ -21,7 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -29,17 +28,28 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK 35 & licenses
+        shell: bash
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          else
+            echo "Warning: sdkmanager not found at $SDKMANAGER, using preinstalled SDK"
+          fi
 
       - name: Install web dependencies
-        run: npm ci || npm install
+        run: npm install --no-audit --no-fund --legacy-peer-deps
 
       - name: Build production web bundle
         run: npm run build
 
       - name: Install Capacitor CLI & Android platform
-        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+        run: npm install --no-audit --no-fund --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
 
       - name: Generate and sync Android project
         run: |
@@ -50,25 +60,22 @@ jobs:
 
       - name: Configure landscape fullscreen & WebView settings
         run: |
-          python3 - << 'EOF'
-          import pathlib, re
+          python3 - << 'PYEOF'
+          import pathlib
 
           manifest_path = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest_path.read_text(encoding="utf-8")
+          if manifest_path.exists():
+              text = manifest_path.read_text(encoding="utf-8")
+              if 'android:hardwareAccelerated=' not in text:
+                  text = text.replace('<application', '<application android:hardwareAccelerated="true"', 1)
+              if 'android:screenOrientation=' not in text:
+                  text = text.replace(
+                      'android:launchMode="singleTask"',
+                      'android:launchMode="singleTask"\n            android:screenOrientation="sensorLandscape"',
+                      1,
+                  )
+              manifest_path.write_text(text, encoding="utf-8")
 
-          if 'android:hardwareAccelerated=' not in text:
-              text = text.replace('<application', '<application android:hardwareAccelerated="true"', 1)
-
-          if 'android:screenOrientation=' not in text:
-              text = text.replace(
-                  'android:launchMode="singleTask"',
-                  'android:launchMode="singleTask"\n            android:screenOrientation="sensorLandscape"',
-                  1,
-              )
-
-          manifest_path.write_text(text, encoding="utf-8")
-
-          # Add fullscreen immersive mode in MainActivity.java
           java_files = list(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
           for jf in java_files:
               jt = jf.read_text(encoding="utf-8")
@@ -77,37 +84,34 @@ jobs:
                       "import com.getcapacitor.BridgeActivity;",
                       "import android.os.Bundle;\nimport android.view.View;\nimport android.view.WindowManager;\nimport com.getcapacitor.BridgeActivity;",
                   )
-                  jt = jt.replace(
-                      "public class MainActivity extends BridgeActivity {}",
-                      """public class MainActivity extends BridgeActivity {
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  hideSystemUI();
-              }
-
-              @Override
-              public void onWindowFocusChanged(boolean hasFocus) {
-                  super.onWindowFocusChanged(hasFocus);
-                  if (hasFocus) hideSystemUI();
-              }
-
-              private void hideSystemUI() {
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                      | View.SYSTEM_UI_FLAG_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                      | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                  );
-              }
-          }""",
+                  replacement = (
+                      "public class MainActivity extends BridgeActivity {\n"
+                      "    @Override\n"
+                      "    protected void onCreate(Bundle savedInstanceState) {\n"
+                      "        super.onCreate(savedInstanceState);\n"
+                      "        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);\n"
+                      "        hideSystemUI();\n"
+                      "    }\n\n"
+                      "    @Override\n"
+                      "    public void onWindowFocusChanged(boolean hasFocus) {\n"
+                      "        super.onWindowFocusChanged(hasFocus);\n"
+                      "        if (hasFocus) hideSystemUI();\n"
+                      "    }\n\n"
+                      "    private void hideSystemUI() {\n"
+                      "        getWindow().getDecorView().setSystemUiVisibility(\n"
+                      "            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n"
+                      "            | View.SYSTEM_UI_FLAG_FULLSCREEN\n"
+                      "            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n"
+                      "            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n"
+                      "            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n"
+                      "            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n"
+                      "        );\n"
+                      "    }\n"
+                      "}"
                   )
+                  jt = jt.replace("public class MainActivity extends BridgeActivity {}", replacement)
                   jf.write_text(jt, encoding="utf-8")
 
-          # Copy high-res app icons into launcher mipmap folders
           src_icon = pathlib.Path("public/pwa-512x512.png")
           if src_icon.exists():
               res = pathlib.Path("android/app/src/main/res")
@@ -117,7 +121,7 @@ jobs:
                           target = folder / name
                           if target.exists():
                               target.write_bytes(src_icon.read_bytes())
-          EOF
+          PYEOF
 
       - name: Make Gradle wrapper executable & assemble debug APK
         working-directory: android

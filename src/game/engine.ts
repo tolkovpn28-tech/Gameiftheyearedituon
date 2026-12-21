@@ -69,10 +69,10 @@ const HorrorPostShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uDanger: { value: 0 },
-    uGrain: { value: 0.005 },
+    uGrain: { value: 0.0 },
     uPowerOn: { value: 0 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
-    uSharp: { value: 0.36 },
+    uSharp: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -99,43 +99,34 @@ const HorrorPostShader = {
       vec2 centered = vUv - 0.5;
       float dist = length(centered);
 
-      // Subtle optical edge chromatic aberration scaling slightly with danger
-      float chroma = 0.0006 + uDanger * 0.0044;
+      // Subtle optical edge chromatic aberration ONLY when danger spikes (clean glass look otherwise)
+      float chroma = 0.0002 + uDanger * 0.0038;
       float r = texture2D(tDiffuse, vUv + centered * chroma * dist).r;
       vec3 cCenter = texture2D(tDiffuse, vUv).rgb;
       float b = texture2D(tDiffuse, vUv - centered * chroma * dist).b;
       vec3 col = vec3(r, cCenter.g, b);
 
-      // Fast 4-tap unsharp mask micro-sharpening: makes rivets, brick mortar, cracks & signs razor-sharp!
-      vec3 blur =
-        texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb +
-        texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb +
-        texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb +
-        texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
-      blur *= 0.25;
-      vec3 sharpDelta = clamp(col - blur, -0.18, 0.18);
-      col = max(col + sharpDelta * uSharp, 0.0);
-
-      // Clean filmic S-curve preserving deep shadows & glowing highlights without grey haze
+      // Clean filmic S-curve matching Alien: Isolation contrast (zero sharpening halos or pixel snow)
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 shoulder = col / (col + 0.85);
-      col = mix(col, shoulder * 1.38, 0.24);
+      vec3 shoulder = col / (col + 0.88);
+      col = mix(col, shoulder * 1.32, 0.22);
       vec3 sCurve = col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0));
-      col = mix(col, sCurve, 0.20);
+      col = mix(col, sCurve, 0.16);
 
-      // Deep cinema split-toning: cold steel-slate shadows vs warm sodium/molten highlights
-      vec3 coldShadow = mix(vec3(0.76, 0.90, 1.06), vec3(0.92, 0.91, 0.89), uPowerOn);
-      vec3 warmHigh = vec3(1.08, 0.97, 0.86);
-      col *= mix(coldShadow, warmHigh, smoothstep(0.05, 0.58, lum));
+      // Signature Alien: Isolation split-toning: cool steel-teal shadows vs warm tungsten/amber highlights
+      vec3 coldShadow = mix(vec3(0.72, 0.90, 1.08), vec3(0.88, 0.91, 0.94), uPowerOn);
+      vec3 warmHigh = vec3(1.06, 0.97, 0.88);
+      col *= mix(coldShadow, warmHigh, smoothstep(0.06, 0.56, lum));
 
       // Gentle optical vignette + crimson pulse when Denis stalks close
-      float vig = smoothstep(1.02, 0.34, dist * (1.06 + uDanger * 0.2));
-      col *= mix(0.42, 1.0, vig);
-      col.r += smoothstep(0.35, 0.84, dist) * uDanger * (0.28 + 0.14 * sin(uTime * 11.0));
+      float vig = smoothstep(1.04, 0.36, dist * (1.04 + uDanger * 0.18));
+      col *= mix(0.46, 1.0, vig);
+      col.r += smoothstep(0.36, 0.84, dist) * uDanger * (0.26 + 0.12 * sin(uTime * 11.0));
 
-      // Ultra-fine film micro-grain (never muddy on dark floors!)
-      float n = (rand(vUv * 1200.0 + fract(uTime * 7.13)) - 0.5) * uGrain;
-      col += n;
+      // Zero TV-static grain (optional ultra-subtle film texture only if uGrain > 0)
+      if (uGrain > 0.0) {
+        col += (rand(vUv * 1200.0 + fract(uTime * 7.13)) - 0.5) * uGrain;
+      }
 
       gl_FragColor = vec4(max(col, 0.0), 1.0);
     }
@@ -198,6 +189,9 @@ export class FactoryGameEngine {
   private cutsceneTime = 0;
   private transformTime = 0;
   private transformTriggered = false;
+  private trenchGroanPlayed = false;
+  private trenchCollapsePlayed = false;
+  private trenchImpactPlayed = false;
   private lastCutsceneFrame: CutsceneFrame | null = null;
   private hudEmitAccum = 0;
   private radarSweepAngle = 0;
@@ -336,23 +330,23 @@ export class FactoryGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene + deep atmospheric Soviet night fog (clear silhouettes, crisp depth separation)
+    // Scene + deep night Alien: Isolation industrial fog (unlit corridors are truly dark!)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x03060a);
-    this.scene.fog = new THREE.FogExp2(0x03060a, 0.023);
+    this.scene.background = new THREE.Color(0x020508);
+    this.scene.fog = new THREE.FogExp2(0x020508, 0.028);
 
-    // Custom moody night industrial PMREM map (sodium strips, cyan bays, fiery furnace glow — NO white studio wash!)
+    // Custom moody night industrial PMREM map (restrained so unlit shadows stay genuinely dark)
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.88;
+      this.scene.environmentIntensity = 0.30;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -362,11 +356,11 @@ export class FactoryGameEngine {
     this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
     this.scene.add(this.camera);
 
-    // High-contrast moody low-light base: rich cold shadows letting practicals & molten iron sing
-    this.hemiLight = new THREE.HemisphereLight(0x3b5878, 0x160f0c, 0.36);
+    // Deep pitch-black horror base: flashlight & sparse practicals carve out every silhouette
+    this.hemiLight = new THREE.HemisphereLight(0x1e344a, 0x0d0a09, 0.13);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x6388b5, 0.24);
+    const moonKey = new THREE.DirectionalLight(0x3a5c80, 0.06);
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
@@ -406,8 +400,8 @@ export class FactoryGameEngine {
     });
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // Realistic Soviet aluminum-reflector flashlight with projected lens cookie gobo & crisp shadows!
-    this.flashlight = new THREE.SpotLight(0xfff0d1, 118, 44, Math.PI / 4.3, 0.62, 1.48);
+    // Realistic high-output Soviet aluminum-reflector flashlight — ESSENTIAL in the dark factory!
+    this.flashlight = new THREE.SpotLight(0xfff1d4, 185, 54, Math.PI / 4.0, 0.56, 1.36);
     this.flashlightCookieTex = createFlashlightCookieTexture();
     this.flashlight.map = this.flashlightCookieTex;
     this.flashlight.position.set(0.24, -0.22, -0.64);
@@ -418,7 +412,7 @@ export class FactoryGameEngine {
         this.settings.quality === 'high' && !this.isTouchHardware ? 1024 : 512;
       this.flashlight.shadow.mapSize.set(sm, sm);
       this.flashlight.shadow.camera.near = 0.28;
-      this.flashlight.shadow.camera.far = 36;
+      this.flashlight.shadow.camera.far = 42;
       this.flashlight.shadow.bias = -0.00045;
       this.flashlight.shadow.normalBias = 0.025;
       this.flashlight.shadow.focus = 1;
@@ -426,7 +420,7 @@ export class FactoryGameEngine {
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
 
-    this.flashlightBounce = new THREE.PointLight(0xe6d3b8, 2.0, 6.2, 2);
+    this.flashlightBounce = new THREE.PointLight(0xe6d3b8, 2.8, 7.6, 1.9);
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
 
@@ -479,20 +473,20 @@ export class FactoryGameEngine {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Half-resolution bloom cuts GPU post-processing fillrate cost by ~75% with smoother glow!
+    // Half-resolution bloom restricted to true bright light fixtures/signs/furnaces
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      this.settings.quality === 'low' ? 0.14 : 0.34,
-      0.48,
-      0.74,
+      this.settings.quality === 'low' ? 0.12 : 0.26,
+      0.46,
+      0.82,
     );
     this.composer.addPass(this.bloomPass);
 
     this.postPass = new ShaderPass(HorrorPostShader);
     const pr = this.renderer.getPixelRatio();
     this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
-    this.postPass.uniforms.uSharp.value = this.settings.quality === 'low' ? 0.18 : 0.38;
-    this.postPass.uniforms.uGrain.value = this.settings.quality === 'high' ? 0.005 : 0.002;
+    this.postPass.uniforms.uSharp.value = 0.0;
+    this.postPass.uniforms.uGrain.value = 0.0;
     this.composer.addPass(this.postPass);
 
     this.composer.addPass(new OutputPass());
@@ -518,6 +512,9 @@ export class FactoryGameEngine {
     this.cutsceneTime = 0;
     this.transformTime = 0;
     this.transformTriggered = false;
+    this.trenchGroanPlayed = false;
+    this.trenchCollapsePlayed = false;
+    this.trenchImpactPlayed = false;
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
     this.powerRestored = false;
@@ -544,9 +541,10 @@ export class FactoryGameEngine {
     this.activeNote = null;
     this.subtitle = null;
     this.subtitleTimer = 0;
-    this.scene.fog = new THREE.FogExp2(0x05080b, 0.029);
-    this.hemiLight.intensity = 0.44;
-    this.hemiLight.color.setHex(0x3f566e);
+    this.scene.fog = new THREE.FogExp2(0x020508, 0.028);
+    this.hemiLight.intensity = 0.13;
+    this.hemiLight.color.setHex(0x1e344a);
+    this.factory.setTrenchBreak(1.0);
 
     // Reset collectibles, cassettes & props
     this.map.fuses.forEach((f) => {
@@ -613,8 +611,10 @@ export class FactoryGameEngine {
     if (withCutscene) {
       this.phase = 'cutscene';
       this.cutsceneTime = 0;
+      this.factory.setTrenchBreak(0);
     } else {
       this.phase = 'playing';
+      this.factory.setTrenchBreak(1);
       this.requestPointerLockSafe();
     }
     this.emitHud();
@@ -625,6 +625,7 @@ export class FactoryGameEngine {
     this.audio.unlock();
     this.phase = 'playing';
     this.lastCutsceneFrame = null;
+    this.factory.setTrenchBreak(1);
     this.denisX = this.map.denisSpawnX;
     this.denisZ = this.map.denisSpawnZ;
     this.yaw = 0;
@@ -752,15 +753,15 @@ export class FactoryGameEngine {
       this.renderer.setPixelRatio(this.getTargetPixelRatio());
       this.renderer.shadowMap.enabled = next.quality !== 'low';
       if (this.bloomPass) {
-        this.bloomPass.strength = next.quality === 'low' ? 0.14 : next.quality === 'medium' ? 0.28 : 0.34;
+        this.bloomPass.strength = next.quality === 'low' ? 0.12 : next.quality === 'medium' ? 0.22 : 0.26;
       }
       if (this.postPass) {
         const w = this.container.clientWidth || window.innerWidth;
         const h = this.container.clientHeight || window.innerHeight;
         const pr = this.renderer.getPixelRatio();
         this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
-        this.postPass.uniforms.uSharp.value = next.quality === 'low' ? 0.18 : 0.38;
-        this.postPass.uniforms.uGrain.value = next.quality === 'high' ? 0.005 : 0.002;
+        this.postPass.uniforms.uSharp.value = 0.0;
+        this.postPass.uniforms.uGrain.value = 0.0;
       }
     }
   }
@@ -866,6 +867,10 @@ export class FactoryGameEngine {
     if (this.phase !== 'playing') return;
 
     if (e.code === 'KeyF') {
+      if (this.hidingLocker) {
+        this.handleInteract();
+        return;
+      }
       this.audio.unlock();
       if (this.battery > 0.5) {
         this.flashlightOn = !this.flashlightOn;
@@ -1079,9 +1084,9 @@ export class FactoryGameEngine {
       this.factory.breakerStatusMat.emissive.setHex(0x52eb94);
       this.factory.gateBeaconMat.emissive.setHex(0x52eb94);
       this.audio.playBreakerClunk();
-      this.scene.fog = new THREE.FogExp2(0x120c0c, 0.023);
-      this.hemiLight.intensity = 0.6;
-      this.hemiLight.color.setHex(0x886b66);
+      this.scene.fog = new THREE.FogExp2(0x0e0606, 0.025);
+      this.hemiLight.intensity = 0.28;
+      this.hemiLight.color.setHex(0x703430);
       this.showSubtitle(
         this.getDenisSpeaker(),
         DENIS_POWER_ON_LINES[Math.floor(Math.random() * DENIS_POWER_ON_LINES.length)],
@@ -1165,12 +1170,27 @@ export class FactoryGameEngine {
     if (target.kind === 'locker') {
       const rig = this.factory.lockerRigs.get(target.locker.id);
       if (this.hidingLocker) {
-        this.playerX = this.hidingLocker.exitX;
-        this.playerZ = this.hidingLocker.exitZ;
+        const locker = this.hidingLocker;
+        let ex = locker.exitX;
+        let ez = locker.exitZ;
+        // Safety push along locker facing normal so player can never exit into a wall or prop
+        for (const step of [0, 0.35, 0.7, 1.05, 1.4]) {
+          const tx = locker.exitX + locker.normalX * step;
+          const tz = locker.exitZ + locker.normalZ * step;
+          if (!this.map.isSolidWorld(tx, tz, PLAYER_RADIUS)) {
+            ex = tx;
+            ez = tz;
+            break;
+          }
+        }
+        this.playerX = ex;
+        this.playerZ = ez;
         this.hidingLocker = null;
         this.holdingBreath = false;
+        this.touchHoldBreath = false;
         this.audio.playLockerCreak(false);
         if (rig) rig.targetOpen = 0.0;
+        this.emitHud();
       } else {
         this.hidingLocker = target.locker;
         this.playerX = target.locker.x;
@@ -1628,8 +1648,8 @@ export class FactoryGameEngine {
         ? 0.28
         : 1;
     const lightMult = lowFlicker * emiWave;
-    this.flashlight.intensity = this.flashlightOn ? 98 * lightMult : 0;
-    this.flashlightBounce.intensity = this.flashlightOn ? 2.4 * lightMult : 0.22;
+    this.flashlight.intensity = this.flashlightOn ? 185 * lightMult : 0;
+    this.flashlightBounce.intensity = this.flashlightOn ? 2.8 * lightMult : 0.08;
 
     // Cooldowns & bolt auto-recharge
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
@@ -2222,6 +2242,18 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, true);
     } else if (this.phase === 'cutscene') {
       this.cutsceneTime += dt;
+      if (this.cutsceneTime >= 11.15 && !this.trenchGroanPlayed) {
+        this.trenchGroanPlayed = true;
+        this.audio.playTrenchGroan();
+      }
+      if (this.cutsceneTime >= 12.4 && !this.trenchCollapsePlayed) {
+        this.trenchCollapsePlayed = true;
+        this.audio.playTrenchCollapse();
+      }
+      if (this.cutsceneTime >= 13.05 && !this.trenchImpactPlayed) {
+        this.trenchImpactPlayed = true;
+        this.audio.playTrenchImpact();
+      }
       this.lastCutsceneFrame = evaluateIntroCutscene(
         this.cutsceneTime,
         this.map,
@@ -2229,6 +2261,7 @@ export class FactoryGameEngine {
         this.denis.root,
         this.denis.updateAnimation,
         this.denis.setTransform,
+        this.factory.setTrenchBreak,
       );
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;

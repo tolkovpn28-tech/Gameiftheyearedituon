@@ -84,6 +84,7 @@ export interface BuiltFactory {
     phase: number;
     speed: number;
   }>;
+  setTrenchBreak: (amt: number) => void;
   dispose: () => void;
 }
 
@@ -272,7 +273,45 @@ export function buildFactoryScene(
   mats.floor.normalMap!.repeat.set(map.width * 0.65, map.height * 0.65);
   mats.floor.roughnessMap!.repeat.set(map.width * 0.65, map.height * 0.65);
 
-  const floorGeo = trackGeo(new THREE.PlaneGeometry(totalW + 24, totalH + 24));
+  // Cut a real 3D opening through the concrete floor slab for the South Lobby maintenance trench
+  const trenchPos = map.cellToWorld(14.5, 30.8);
+  const pitW = 4.2;
+  const pitD = 2.6;
+  const floorTotalW = totalW + 24;
+  const floorTotalD = totalH + 24;
+  const halfFW = floorTotalW * 0.5;
+  const halfFD = floorTotalD * 0.5;
+
+  const floorShape = new THREE.Shape();
+  floorShape.moveTo(-halfFW, -halfFD);
+  floorShape.lineTo(halfFW, -halfFD);
+  floorShape.lineTo(halfFW, halfFD);
+  floorShape.lineTo(-halfFW, halfFD);
+  floorShape.closePath();
+
+  // Under floorMesh.rotation.x = -PI/2: local (lx, ly) -> world (centerX + lx, centerZ - ly)
+  const hx0 = trenchPos.x - pitW * 0.5 - centerX;
+  const hx1 = trenchPos.x + pitW * 0.5 - centerX;
+  const hy0 = centerZ - (trenchPos.z + pitD * 0.5);
+  const hy1 = centerZ - (trenchPos.z - pitD * 0.5);
+  const pitHole = new THREE.Path();
+  pitHole.moveTo(hx0, hy0);
+  pitHole.lineTo(hx0, hy1);
+  pitHole.lineTo(hx1, hy1);
+  pitHole.lineTo(hx1, hy0);
+  pitHole.closePath();
+  floorShape.holes.push(pitHole);
+
+  const floorGeo = trackGeo(new THREE.ShapeGeometry(floorShape, 1));
+  const fPos = floorGeo.getAttribute('position') as THREE.BufferAttribute;
+  const fUv = floorGeo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < fPos.count; i++) {
+    const lx = fPos.getX(i);
+    const ly = fPos.getY(i);
+    fUv.setXY(i, (lx + halfFW) / floorTotalW, (ly + halfFD) / floorTotalD);
+  }
+  fUv.needsUpdate = true;
+
   const floorMesh = new THREE.Mesh(floorGeo, mats.floor);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(centerX, 0, centerZ);
@@ -411,6 +450,188 @@ export function buildFactoryScene(
   addWallBatch(wallCellsTeal, mats.wallTeal);
   addWallBatch(wallCellsBrick, mats.wallBrick);
   addWallBatch(wallCellsConc, mats.wallConcrete);
+
+  // --- 2B. HIGH-POLY INSTANCED ARCHITECTURAL WALL RELIEF (Alien: Isolation ribbed steel industrial look!) ---
+  {
+    interface WallFace {
+      wx: number;
+      wz: number;
+      nx: number;
+      nz: number;
+      rotY: number;
+      h: number;
+      zone: string;
+    }
+    const faces: WallFace[] = [];
+    const faceDirs = [
+      { dx: 1, dz: 0, rotY: Math.PI / 2 },
+      { dx: -1, dz: 0, rotY: -Math.PI / 2 },
+      { dx: 0, dz: 1, rotY: 0 },
+      { dx: 0, dz: -1, rotY: Math.PI },
+    ];
+    for (let cz = 0; cz < map.height; cz++) {
+      for (let cx = 0; cx < map.width; cx++) {
+        if (!map.isWallCell(cx, cz)) continue;
+        if (cz === map.height - 1 && cx >= 13 && cx <= 16) continue;
+        const pos = map.cellToWorld(cx, cz);
+        for (const d of faceDirs) {
+          const nx = cx + d.dx;
+          const nz = cz + d.dz;
+          if (nx < 0 || nx >= map.width || nz < 0 || nz >= map.height) continue;
+          if (map.isWallCell(nx, nz)) continue;
+          const nZone = map.zones[nz * map.width + nx];
+          const h = nZone === 'main_hall' ? MAIN_HALL_HEIGHT : WALL_HEIGHT;
+          faces.push({
+            wx: pos.x + d.dx * (CELL_SIZE * 0.5),
+            wz: pos.z + d.dz * (CELL_SIZE * 0.5),
+            nx: d.dx,
+            nz: d.dz,
+            rotY: d.rotY,
+            h,
+            zone: nZone,
+          });
+        }
+      }
+    }
+
+    // 1. Beveled vertical steel H-channel wall pilasters (every exposed interior wall seam!)
+    const pilShape = new THREE.Shape();
+    pilShape.moveTo(-0.18, 0);
+    pilShape.lineTo(0.18, 0);
+    pilShape.lineTo(0.18, 0.08);
+    pilShape.lineTo(0.08, 0.08);
+    pilShape.lineTo(0.08, 0.16);
+    pilShape.lineTo(0.14, 0.16);
+    pilShape.lineTo(0.14, 0.22);
+    pilShape.lineTo(-0.14, 0.22);
+    pilShape.lineTo(-0.14, 0.16);
+    pilShape.lineTo(-0.08, 0.16);
+    pilShape.lineTo(-0.08, 0.08);
+    pilShape.lineTo(-0.18, 0.08);
+    pilShape.closePath();
+    const pilGeo = trackGeo(
+      new THREE.ExtrudeGeometry(pilShape, {
+        depth: 1.0,
+        bevelEnabled: false,
+        curveSegments: 1,
+      }),
+    );
+    pilGeo.rotateX(-Math.PI / 2); // extrudes vertically along +Y from 0..1
+    pilGeo.rotateY(Math.PI); // flips flange protrusion to +Z so ribs project into the room!
+
+    const pilCount = faces.length;
+    if (pilCount > 0) {
+      const pilInst = new THREE.InstancedMesh(pilGeo, mats.steelDark, pilCount);
+      pilInst.receiveShadow = true;
+
+      // 2. Twin horizontal steel conduit pipes along interior walls
+      const wallConduitGeo = trackGeo(new THREE.CylinderGeometry(0.044, 0.044, CELL_SIZE, 8));
+      const conduitInst = new THREE.InstancedMesh(wallConduitGeo, mats.steelRusted, pilCount * 2);
+
+      // 3. Bolted pipe clamp collars
+      const clampGeo = trackGeo(new THREE.TorusGeometry(0.068, 0.02, 6, 8));
+      const clampInst = new THREE.InstancedMesh(clampGeo, mats.steelDark, pilCount * 2);
+
+      // 4. Hex anchor bolts along wall dado rail + baseboard
+      const hexBoltGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.065, 6));
+      hexBoltGeo.rotateX(Math.PI / 2);
+      const boltInst = new THREE.InstancedMesh(hexBoltGeo, chromeMat, pilCount * 2);
+
+      // 5. Recessed louvered steel vent grilles on periodic interior faces
+      const ventIndices: number[] = [];
+      for (let i = 0; i < faces.length; i++) {
+        if ((i * 7 + Math.round(faces[i].wx)) % 3 === 0) {
+          ventIndices.push(i);
+        }
+      }
+      const ventFrameGeo = trackGeo(new THREE.BoxGeometry(1.18, 0.62, 0.1));
+      const ventSlatGeo = trackGeo(new THREE.BoxGeometry(1.06, 0.048, 0.095));
+      const ventFrameInst = new THREE.InstancedMesh(
+        ventFrameGeo,
+        mats.steelDark,
+        Math.max(1, ventIndices.length),
+      );
+      const ventSlatInst = new THREE.InstancedMesh(
+        ventSlatGeo,
+        mats.steelRusted,
+        Math.max(1, ventIndices.length * 4),
+      );
+
+      let ci = 0;
+      let bi = 0;
+      let li = 0;
+      for (let i = 0; i < faces.length; i++) {
+        const f = faces[i];
+        const sideX = f.nz;
+        const sideZ = -f.nx;
+
+        // Pilaster positioned at corner edge of wall segment so panels look modular & riveted
+        dummy.position.set(f.wx + sideX * (CELL_SIZE * 0.48), 0.42, f.wz + sideZ * (CELL_SIZE * 0.48));
+        dummy.rotation.set(0, f.rotY, 0);
+        dummy.scale.set(1, f.h - 0.64, 1);
+        dummy.updateMatrix();
+        pilInst.setMatrixAt(i, dummy.matrix);
+
+        // Twin horizontal steel conduits at y=2.62 and y=2.84
+        for (const cy of [2.62, 2.84]) {
+          dummy.position.set(f.wx + f.nx * 0.085, cy, f.wz + f.nz * 0.085);
+          dummy.rotation.set(0, f.rotY, Math.PI / 2);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          conduitInst.setMatrixAt(ci, dummy.matrix);
+
+          dummy.position.set(
+            f.wx + f.nx * 0.085 + sideX * (cy < 2.7 ? -0.9 : 0.9),
+            cy,
+            f.wz + f.nz * 0.085 + sideZ * (cy < 2.7 ? -0.9 : 0.9),
+          );
+          dummy.rotation.set(0, f.rotY + Math.PI / 2, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          clampInst.setMatrixAt(ci, dummy.matrix);
+          ci++;
+        }
+
+        // Hex anchor bolts riveted onto dado rail & baseboard
+        for (const off of [-1.05, 1.05]) {
+          const by = off < 0 ? 1.55 : 0.24;
+          dummy.position.set(
+            f.wx + f.nx * 0.068 + sideX * off,
+            by,
+            f.wz + f.nz * 0.068 + sideZ * off,
+          );
+          dummy.rotation.set(0, f.rotY, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          boltInst.setMatrixAt(bi++, dummy.matrix);
+        }
+      }
+
+      ventIndices.forEach((fi, vi) => {
+        const f = faces[fi];
+        dummy.position.set(f.wx + f.nx * 0.055, 3.65, f.wz + f.nz * 0.055);
+        dummy.rotation.set(0, f.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ventFrameInst.setMatrixAt(vi, dummy.matrix);
+        for (let s = 0; s < 4; s++) {
+          const sy = 3.45 + s * 0.13;
+          dummy.position.set(f.wx + f.nx * 0.095, sy, f.wz + f.nz * 0.095);
+          dummy.rotation.set(0, f.rotY, 0);
+          dummy.rotateX(0.42);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          ventSlatInst.setMatrixAt(li++, dummy.matrix);
+        }
+      });
+
+      [pilInst, conduitInst, clampInst, boltInst, ventFrameInst, ventSlatInst].forEach((m) => {
+        m.instanceMatrix.needsUpdate = true;
+        m.computeBoundingSphere();
+        root.add(m);
+      });
+    }
+  }
 
   // Lower ceiling slabs over side wings (makes Главный цех tower overhead!)
   const addRoofSlab = (x0: number, z0: number, x1: number, z1: number, y: number) => {
@@ -832,11 +1053,11 @@ export function buildFactoryScene(
   addExhaustFanWorld(17.4 * CELL_SIZE, 89.98, 4.7, Math.PI);        // Main Hall south-east wall block (17..18, 23)
 
   // --- 4. OVERHEAD PIPING WITH CEILING HANGERS & BOLTED FLANGES ---
-  const flangeGeo = trackGeo(new THREE.CylinderGeometry(1.38, 1.38, 0.14, 12));
+  const flangeGeo = trackGeo(new THREE.CylinderGeometry(1.38, 1.38, 0.14, 24));
   const addPipeRun = (ax: number, az: number, bx: number, bz: number, y: number, r: number, mat: THREE.Material) => {
     const len = Math.hypot(bx - ax, bz - az);
     const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
-    const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r, r, len, 12)), mat);
+    const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r, r, len, 22)), mat);
     pipe.position.set((ax + bx) * 0.5, y, (az + bz) * 0.5);
     if (alongX) pipe.rotation.z = Math.PI / 2;
     else pipe.rotation.x = Math.PI / 2;
@@ -849,7 +1070,7 @@ export function buildFactoryScene(
       const pz = az + (bz - az) * t;
       const ceilY = ceilingHeightAt(px, pz);
       addSuspensionRod(px, pz, y + r * 0.9, ceilY, 0.036);
-      const collar = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(r * 1.18, 0.03, 6, 12)), mats.steelDark);
+      const collar = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(r * 1.18, 0.032, 10, 20)), mats.steelDark);
       collar.position.set(px, y, pz);
       if (alongX) collar.rotation.y = Math.PI / 2;
       root.add(collar);
@@ -886,31 +1107,31 @@ export function buildFactoryScene(
     plinth.position.y = 1.05;
     g.add(plinth);
 
-    // Conical bosh & cylindrical steel furnace shell
-    const bosh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.78, 1.5, 1.5, 18)), mats.steelDark);
+    // Conical bosh & cylindrical steel furnace shell (high-segment curved steel!)
+    const bosh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.78, 1.5, 1.5, 32)), mats.steelDark);
     bosh.position.y = 2.25;
     g.add(bosh);
-    const shell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.48, 1.78, 4.2, 20)), mats.steelRusted);
+    const shell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.48, 1.78, 4.2, 36)), mats.steelRusted);
     shell.position.y = 5.0;
     shell.castShadow = !isSoftwareGl;
     g.add(shell);
 
     // Riveted structural belly bands
     for (const by of [2.9, 4.4, 5.9, 7.1]) {
-      const band = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.66 - (by - 3) * 0.04, 0.075, 8, 22)), mats.steelDark);
+      const band = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.66 - (by - 3) * 0.04, 0.075, 12, 36)), mats.steelDark);
       band.rotation.x = Math.PI / 2;
       band.position.y = by;
       g.add(band);
     }
 
     // Torus hot-blast bustle pipe wrapping waist + 6 tuyere nozzles into hearth
-    const bustle = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.18, 0.24, 10, 24)), mats.pipeWarm);
+    const bustle = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.18, 0.24, 14, 36)), mats.pipeWarm);
     bustle.rotation.x = Math.PI / 2;
     bustle.position.y = 3.2;
     g.add(bustle);
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI * 2) / 6;
-      const nozzle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.9, 8)), mats.steelDark);
+      const nozzle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.9, 14)), mats.steelDark);
       nozzle.position.set(Math.cos(a) * 1.88, 2.75, Math.sin(a) * 1.88);
       nozzle.rotation.z = -Math.cos(a) * 0.85;
       nozzle.rotation.x = Math.sin(a) * 0.85;
@@ -924,11 +1145,11 @@ export function buildFactoryScene(
       new THREE.Vector3(sideDir * 2.55, 5.4, 0.55),
       new THREE.Vector3(sideDir * 2.55, 0.6, 0.55),
     ]);
-    const downcomer = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(downCurve, 22, 0.28, 10, false)), mats.steelDark);
+    const downcomer = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(downCurve, 32, 0.28, 16, false)), mats.steelDark);
     g.add(downcomer);
 
     // Flared chimney stack meeting roof slab cleanly (no gap!)
-    const stack = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 1.38, MAIN_HALL_HEIGHT - 7.0, 16)), mats.steelDark);
+    const stack = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 1.38, MAIN_HALL_HEIGHT - 7.0, 28)), mats.steelDark);
     stack.position.y = 7.0 + (MAIN_HALL_HEIGHT - 7.0) * 0.5;
     g.add(stack);
 
@@ -1108,15 +1329,15 @@ export function buildFactoryScene(
       g.add(pad);
     }
 
-    // Horizontal steel drum + domed hemispherical caps
-    const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.45, 1.45, 5.2, 22)), mats.steelRusted);
+    // Horizontal steel drum + domed hemispherical caps (smooth high-segment curvature)
+    const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.45, 1.45, 5.2, 36)), mats.steelRusted);
     drum.rotation.z = Math.PI / 2;
     drum.position.y = 2.55;
     drum.castShadow = !isSoftwareGl;
     g.add(drum);
     for (const sx of [-2.6, 2.6]) {
       const domeCap = new THREE.Mesh(
-        trackGeo(new THREE.SphereGeometry(1.45, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+        trackGeo(new THREE.SphereGeometry(1.45, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.5)),
         mats.steelDark,
       );
       domeCap.rotation.z = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -1125,13 +1346,13 @@ export function buildFactoryScene(
     }
     // Riveted girth straps
     for (const sx of [-1.9, 0, 1.9]) {
-      const strap = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.48, 0.06, 8, 24)), mats.steelDark);
+      const strap = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.48, 0.06, 12, 36)), mats.steelDark);
       strap.rotation.y = Math.PI / 2;
       strap.position.set(sx, 2.55, 0);
       g.add(strap);
     }
     // Top steam dome + pressure relief pipe ascending to ceiling
-    const steamDome = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.95, 14)), mats.steelDark);
+    const steamDome = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.95, 24)), mats.steelDark);
     steamDome.position.set(-0.4, 4.15, 0);
     g.add(steamDome);
     const riserCurve = new THREE.CatmullRomCurve3([
@@ -1140,19 +1361,19 @@ export function buildFactoryScene(
       new THREE.Vector3(-0.4, 6.4, 0.8),
       new THREE.Vector3(-0.4, WALL_HEIGHT, 0.8),
     ]);
-    const riser = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(riserCurve, 16, 0.19, 10, false)), mats.pipeWarm);
+    const riser = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(riserCurve, 26, 0.19, 14, false)), mats.pipeWarm);
     g.add(riser);
 
     // Front glowing furnace hatch + bolted ring + pressure gauge + red handwheel
-    const doorRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.76, 0.12, 10, 18)), mats.steelDark);
+    const doorRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.76, 0.12, 14, 28)), mats.steelDark);
     doorRing.rotation.y = Math.PI / 2;
     doorRing.position.set(3.25, 2.4, 0);
     g.add(doorRing);
-    const door = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.7, 16)), mats.furnaceGlow);
+    const door = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.7, 24)), mats.furnaceGlow);
     door.position.set(3.23, 2.4, 0);
     door.rotation.y = Math.PI / 2;
     g.add(door);
-    const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.055, 8, 16)), valveRedMat);
+    const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.055, 12, 24)), valveRedMat);
     wheel.position.set(2.9, 1.55, 1.1);
     wheel.rotation.y = Math.PI / 2;
     g.add(wheel);
@@ -1293,32 +1514,32 @@ export function buildFactoryScene(
     g.add(skid);
 
     // Finned electric motor
-    const motor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 1.55, 16)), machineGreenMat);
+    const motor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 1.55, 28)), machineGreenMat);
     motor.rotation.z = Math.PI / 2;
     motor.position.set(-0.85, 1.44, 0);
     g.add(motor);
     for (let i = -0.56; i <= 0.56; i += 0.22) {
-      const fin = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.71, 0.04, 6, 16)), mats.steelDark);
+      const fin = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.71, 0.04, 10, 28)), mats.steelDark);
       fin.rotation.y = Math.PI / 2;
       fin.position.set(-0.85 + i, 1.44, 0);
       g.add(fin);
     }
 
     // Coupling guard
-    const coupling = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.52, 12)), craneYellowMat);
+    const coupling = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.52, 20)), craneYellowMat);
     coupling.rotation.z = Math.PI / 2;
     coupling.position.set(0.18, 1.44, 0);
     g.add(coupling);
 
     // Centrifugal volute pump casing + flanges
-    const volute = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.82, 0.82, 0.92, 18)), mats.pipeCool);
+    const volute = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.82, 0.82, 0.92, 28)), mats.pipeCool);
     volute.rotation.z = Math.PI / 2;
     volute.position.set(0.92, 1.48, 0);
     g.add(volute);
-    const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, WALL_HEIGHT - 1.8, 12)), mats.pipeCool);
+    const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, WALL_HEIGHT - 1.8, 20)), mats.pipeCool);
     riser.position.set(0.92, 1.8 + (WALL_HEIGHT - 1.8) * 0.5, 0);
     g.add(riser);
-    const valve = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.05, 8, 14)), valveRedMat);
+    const valve = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.05, 10, 22)), valveRedMat);
     valve.position.set(0.92, 2.55, 0.38);
     g.add(valve);
 
@@ -1339,13 +1560,13 @@ export function buildFactoryScene(
       saddle.position.set(sx, 0.525, 0);
       tg.add(saddle);
     }
-    const tankCyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 2.9, 20)), mats.pipeCool);
+    const tankCyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.76, 0.76, 2.9, 32)), mats.pipeCool);
     tankCyl.rotation.z = Math.PI / 2;
     tankCyl.position.y = 1.48;
     tg.add(tankCyl);
     for (const sx of [-1.45, 1.45]) {
       const dome = new THREE.Mesh(
-        trackGeo(new THREE.SphereGeometry(0.76, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+        trackGeo(new THREE.SphereGeometry(0.76, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5)),
         mats.pipeCool,
       );
       dome.rotation.z = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -1353,7 +1574,7 @@ export function buildFactoryScene(
       tg.add(dome);
     }
     for (const bx of [-0.95, 0, 0.95]) {
-      const strap = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.78, 0.04, 8, 22)), mats.steelDark);
+      const strap = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.78, 0.04, 10, 32)), mats.steelDark);
       strap.rotation.y = Math.PI / 2;
       strap.position.set(bx, 1.48, 0);
       tg.add(strap);
@@ -1375,24 +1596,24 @@ export function buildFactoryScene(
     const og = new THREE.Group();
     og.position.set(p.x, 0, p.z);
     // Concrete containment bund curb
-    const curb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.58, 1.66, 0.34, 18)), mats.wallConcrete);
+    const curb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.58, 1.66, 0.34, 28)), mats.wallConcrete);
     curb.position.y = 0.17;
     og.add(curb);
     // Main welded steel tank shell
-    const shell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.28, 1.28, 4.35, 22)), mats.steelRusted);
+    const shell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.28, 1.28, 4.35, 34)), mats.steelRusted);
     shell.position.y = 0.34 + 2.175;
     og.add(shell);
     for (const ry of [1.2, 2.35, 3.5, 4.65]) {
-      const weld = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.3, 0.038, 6, 24)), mats.steelDark);
+      const weld = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.3, 0.038, 10, 34)), mats.steelDark);
       weld.rotation.x = Math.PI / 2;
       weld.position.y = ry;
       og.add(weld);
     }
     // Conical bolted roof + vent pipe reaching ceiling
-    const roof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.36, 0.62, 22)), mats.steelDark);
+    const roof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.36, 0.62, 34)), mats.steelDark);
     roof.position.y = 4.69 + 0.31;
     og.add(roof);
-    const vent = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, WALL_HEIGHT - 5.2, 10)), mats.steelDark);
+    const vent = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, WALL_HEIGHT - 5.2, 16)), mats.steelDark);
     vent.position.set(0, 5.2 + (WALL_HEIGHT - 5.2) * 0.5, 0);
     og.add(vent);
     // Sight-glass tube & valve on front face
@@ -1937,7 +2158,7 @@ export function buildFactoryScene(
   }
 
   // One compact warm amber light illuminating the exterior entrance street & guardhouse
-  const streetLight = new THREE.PointLight(0xffa245, 55, 28, 1.5);
+  const streetLight = new THREE.PointLight(0xffa245, 36, 26, 1.5);
   streetLight.position.set(map.gate.x + 4.5, 7.2, map.gate.z + 11.2);
   root.add(streetLight);
 
@@ -1956,54 +2177,240 @@ export function buildFactoryScene(
     [32, 20, 5.5, 22],
     [-8, 42, 6.0, 26],
   ]) {
-    const tower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.8, r, h, 12)), siloMat);
+    const tower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.8, r, h, 20)), siloMat);
     tower.position.set(map.gate.x + ox, h * 0.5, map.gate.z + oz);
-    const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.28, 8, 8)), avBeaconMat);
+    const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.28, 12, 10)), avBeaconMat);
     beacon.position.set(map.gate.x + ox, h + 0.35, map.gate.z + oz);
     root.add(tower, beacon);
   }
 
-  // --- COLLAPSED MAINTENANCE TRENCH (КАНАВА) IN SOUTH LOBBY ---
-  // Flush visual-only pit decal & bent steel grating at (14.5, 30.8) so player never gets stuck!
-  const trenchPos = map.cellToWorld(14.5, 30.8);
+  // --- REAL 3D RECESSED MAINTENANCE TRENCH (КАНАВА) & DYNAMIC BREAKING STEEL GRATE ---
+  const pitDepth = 2.65;
   const trench = new THREE.Group();
   trench.position.set(trenchPos.x, 0, trenchPos.z);
 
-  const abyssMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x010203 }));
-  const pitVoid = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 2.55)), abyssMat);
-  pitVoid.rotation.x = -Math.PI / 2;
-  pitVoid.position.y = 0.012;
-  trench.add(pitVoid);
-
-  // Subtle dark inner border curb (flush low profile so player steps right over smoothly)
-  for (const [bx, bz, bw, bd] of [
-    [0, -1.36, 4.68, 0.22],
-    [0, 1.36, 4.68, 0.22],
-    [-2.23, 0, 0.22, 2.94],
-    [2.23, 0, 0.22, 2.94],
+  // 4 concrete shaft walls descending to y = -2.65m
+  const pitWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b4043,
+      roughness: 0.92,
+      metalness: 0.06,
+      side: THREE.DoubleSide,
+    }),
+  );
+  for (const [px, pz, pw, pd] of [
+    [0, -pitD * 0.5 - 0.14, pitW + 0.56, 0.28],
+    [0, pitD * 0.5 + 0.14, pitW + 0.56, 0.28],
+    [-pitW * 0.5 - 0.14, 0, 0.28, pitD],
+    [pitW * 0.5 + 0.14, 0, 0.28, pitD],
   ] as const) {
-    const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw, 0.055, bd)), mats.hazard);
-    rim.position.set(bx, 0.028, bz);
-    trench.add(rim);
+    const wall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pw, pitDepth, pd)), pitWallMat);
+    wall.position.set(px, -pitDepth * 0.5, pz);
+    wall.receiveShadow = true;
+    trench.add(wall);
   }
 
-  // Bent & snapped rusted steel grating bars dipping into the dark hole
-  for (let gx = -1.75; gx <= 1.75; gx += 0.5) {
-    const snapped = Math.abs(gx) < 1.1;
-    const barL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.04, snapped ? 0.92 : 2.5)), mats.steelRusted);
-    barL.position.set(gx, snapped ? -0.02 : 0.022, snapped ? -0.82 : 0);
-    barL.rotation.x = snapped ? 0.24 : 0;
-    trench.add(barL);
-    if (snapped) {
-      const barR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.04, 0.85)), mats.steelRusted);
-      barR.position.set(gx, -0.03, 0.84);
-      barR.rotation.x = -0.28;
-      trench.add(barR);
+  // Recessed wet concrete rubble pit floor + shallow oil puddle + debris chunks
+  const pitFloorMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.86, metalness: 0.12 }),
+  );
+  const pitFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pitW + 0.4, 0.16, pitD + 0.4)), pitFloorMat);
+  pitFloor.position.y = -pitDepth - 0.08;
+  pitFloor.receiveShadow = true;
+  trench.add(pitFloor);
+  const pitWaterMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0b1014,
+      roughness: 0.14,
+      metalness: 0.72,
+      transparent: true,
+      opacity: 0.72,
+    }),
+  );
+  const pitWater = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(pitW - 0.1, pitD - 0.1)), pitWaterMat);
+  pitWater.rotation.x = -Math.PI / 2;
+  pitWater.position.y = -pitDepth + 0.03;
+  trench.add(pitWater);
+  for (const [rx, rz, sx, sy, sz, rot] of [
+    [-1.1, 0.55, 0.34, 0.14, 0.28, 0.4],
+    [0.85, -0.42, 0.28, 0.12, 0.24, 1.1],
+    [1.35, 0.72, 0.22, 0.1, 0.2, 2.0],
+    [-0.4, -0.68, 0.3, 0.11, 0.22, 0.75],
+  ] as const) {
+    const chunk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(sx, sy, sz)), mats.wallConcrete);
+    chunk.position.set(rx, -pitDepth + sy * 0.45, rz);
+    chunk.rotation.y = rot;
+    trench.add(chunk);
+  }
+
+  // Horizontal cast-iron utility pipes mounted along both inner pit walls with flanges
+  for (const [pz, py, r, pMat] of [
+    [-pitD * 0.5 + 0.18, -0.82, 0.11, mats.pipeWarm],
+    [-pitD * 0.5 + 0.18, -1.68, 0.085, mats.pipeCool],
+    [pitD * 0.5 - 0.18, -1.15, 0.12, mats.steelRusted],
+  ] as const) {
+    const pp = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r, r, pitW - 0.1, 16)), pMat);
+    pp.rotation.z = Math.PI / 2;
+    pp.position.set(0, py, pz);
+    trench.add(pp);
+    for (const fx of [-1.2, 0, 1.2]) {
+      const fl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 1.4, r * 1.4, 0.09, 14)), mats.steelDark);
+      fl.rotation.z = Math.PI / 2;
+      fl.position.set(fx, py, pz);
+      trench.add(fl);
     }
   }
-  // Tipped orange safety cone lying next to the collapsed grate
+
+  // Rusted vertical steel ladder bolted to inner north pit wall
+  for (const lx of [-0.32, 0.32]) {
+    const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, pitDepth - 0.1, 0.055)), mats.steelRusted);
+    rail.position.set(lx, -pitDepth * 0.5, -pitD * 0.5 + 0.14);
+    trench.add(rail);
+  }
+  for (let ry = -pitDepth + 0.32; ry <= -0.22; ry += 0.34) {
+    const rung = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.64, 10)), chromeMat);
+    rung.rotation.z = Math.PI / 2;
+    rung.position.set(0, ry, -pitD * 0.5 + 0.14);
+    trench.add(rung);
+  }
+
+  // Dim emergency bulkhead lamp deep inside the pit so shaft geometry reads during the fall cutscene
+  const pitLampBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.32, 0.12)), mats.steelDark);
+  pitLampBox.position.set(1.55, -0.78, -pitD * 0.5 + 0.08);
+  trench.add(pitLampBox);
+  const pitLampBulb = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.075, 10, 8)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x330d0a,
+        emissive: new THREE.Color(0xe63a26),
+        emissiveIntensity: 3.0,
+      }),
+    ),
+  );
+  pitLampBulb.position.set(1.55, -0.78, -pitD * 0.5 + 0.15);
+  trench.add(pitLampBulb);
+  const pitLight = new THREE.PointLight(0xd64830, 5.2, 6.2, 1.8);
+  pitLight.position.set(1.1, -0.95, -0.35);
+  trench.add(pitLight);
+
+  // Heavy hazard steel curb framing the opening cleanly at y = 0
+  for (const [bx, bz, bw, bd] of [
+    [0, -pitD * 0.5 - 0.11, pitW + 0.48, 0.22],
+    [0, pitD * 0.5 + 0.11, pitW + 0.48, 0.22],
+    [-pitW * 0.5 - 0.11, 0, 0.22, pitD + 0.04],
+    [pitW * 0.5 + 0.11, 0, 0.22, pitD + 0.04],
+  ] as const) {
+    const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw, 0.055, bd)), mats.hazard);
+    rim.position.set(bx, 0.025, bz);
+    rim.receiveShadow = true;
+    trench.add(rim);
+  }
+  // Anchor bolts around curb rim
+  const curbBoltGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.045, 6));
+  const curbBoltCount = 12;
+  const curbBolts = new THREE.InstancedMesh(curbBoltGeo, chromeMat, curbBoltCount);
+  let cbi = 0;
+  for (const bx of [-1.9, -0.95, 0, 0.95, 1.9]) {
+    for (const bz of [-pitD * 0.5 - 0.11, pitD * 0.5 + 0.11]) {
+      if (cbi >= curbBoltCount) break;
+      dummy.position.set(bx, 0.06, bz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      curbBolts.setMatrixAt(cbi++, dummy.matrix);
+    }
+  }
+  for (const bz of [-0.65, 0.65]) {
+    if (cbi < curbBoltCount) {
+      dummy.position.set(-pitW * 0.5 - 0.11, 0.06, bz);
+      dummy.updateMatrix();
+      curbBolts.setMatrixAt(cbi++, dummy.matrix);
+    }
+  }
+  curbBolts.instanceMatrix.needsUpdate = true;
+  curbBolts.computeBoundingSphere();
+  trench.add(curbBolts);
+
+  // Dual-leaf hinged heavy steel grating: starts 100% intact & flush, then buckles and snaps DOWN into the pit!
+  const leafSpan = pitW * 0.5 - 0.015;
+  const buildGrateLeaf = (side: -1 | 1): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * (pitW * 0.5), 0.018, 0);
+    const dir = -side; // points inward from wall hinge toward x = 0 center seam
+
+    // Outer perimeter C-frame
+    for (const fz of [-pitD * 0.5 + 0.055, pitD * 0.5 - 0.055]) {
+      const sideRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(leafSpan, 0.065, 0.095)), mats.steelDark);
+      sideRail.position.set(dir * leafSpan * 0.5, 0, fz);
+      pivot.add(sideRail);
+    }
+    const hingeEdge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.075, pitD - 0.04)), mats.steelDark);
+    hingeEdge.position.set(dir * 0.055, 0, 0);
+    pivot.add(hingeEdge);
+    const seamEdge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.068, pitD - 0.04)), mats.steelRusted);
+    seamEdge.position.set(dir * (leafSpan - 0.055), 0, 0);
+    pivot.add(seamEdge);
+
+    // 10 lengthwise heavy steel bearing bars spanning the leaf closely (solid intact appearance!)
+    const barCount = 10;
+    for (let i = 0; i < barCount; i++) {
+      const frac = (i + 0.5) / barCount;
+      const bar = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.068, 0.048, pitD - 0.14)),
+        i % 2 === 0 ? mats.steelRusted : mats.steelDark,
+      );
+      bar.position.set(dir * (0.11 + frac * (leafSpan - 0.22)), 0.002, 0);
+      pivot.add(bar);
+    }
+    // 5 transverse cross tie bars
+    for (const tz of [-0.95, -0.48, 0, 0.48, 0.95]) {
+      const tie = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(leafSpan - 0.04, 0.036, 0.052)), mats.steelDark);
+      tie.position.set(dir * leafSpan * 0.5, -0.004, tz);
+      pivot.add(tie);
+    }
+    return pivot;
+  };
+  const grateLeftPivot = buildGrateLeaf(-1);
+  const grateRightPivot = buildGrateLeaf(1);
+  trench.add(grateLeftPivot, grateRightPivot);
+
+  // Center seam splice bolts (visible while intact, snap off when the grate breaks!)
+  const seamBolts = new THREE.Group();
+  for (const bz of [-0.88, -0.29, 0.29, 0.88]) {
+    const sb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.07, 6)), chromeMat);
+    sb.position.set(0, 0.048, bz);
+    seamBolts.add(sb);
+  }
+  trench.add(seamBolts);
+
+  // Dynamic grate break controller (0 = 100% intact flat steel grate, 0..0.25 = buckling strain, 0.25..1 = snapped open!)
+  const setTrenchBreak = (amt: number) => {
+    const a = THREE.MathUtils.clamp(amt, 0, 1);
+    if (a <= 0.25) {
+      const s = a / 0.25;
+      const sag = s * 0.16;
+      grateLeftPivot.rotation.set(0, 0, -sag);
+      grateRightPivot.rotation.set(0, 0, sag);
+      grateLeftPivot.position.y = 0.018 - s * 0.032;
+      grateRightPivot.position.y = 0.018 - s * 0.032;
+      seamBolts.visible = true;
+      seamBolts.position.y = -s * 0.04;
+    } else {
+      const t = (a - 0.25) / 0.75;
+      const eased = 1 - Math.pow(1 - t, 2.2);
+      grateLeftPivot.rotation.set(eased * 0.035, 0, -(0.16 + eased * 1.24));
+      grateRightPivot.rotation.set(-eased * 0.028, 0, 0.16 + eased * 1.22);
+      grateLeftPivot.position.y = 0.018 - 0.032 - eased * 0.02;
+      grateRightPivot.position.y = 0.018 - 0.032 - eased * 0.02;
+      seamBolts.visible = false;
+    }
+  };
+  setTrenchBreak(1.0); // default broken state for free-roam gameplay; cutscene sets 0 on start!
+
+  // Tipped orange safety cone lying next to the trench
   const coneTipped = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.18, 0.56, 12)),
+    trackGeo(new THREE.ConeGeometry(0.18, 0.56, 18)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0xcc4a1e, roughness: 0.62 })),
   );
   coneTipped.position.set(-2.65, 0.16, 0.85);
@@ -2011,7 +2418,7 @@ export function buildFactoryScene(
   trench.add(coneTipped);
   // Subtle crimson emergency caution glow spilling right at the rim
   const rimGlow = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 10)),
+    trackGeo(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 14)),
     trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x330d0a,
@@ -2023,6 +2430,8 @@ export function buildFactoryScene(
   rimGlow.position.set(2.58, 0.07, -1.25);
   trench.add(rimGlow);
   root.add(trench);
+  // Prevent Sanya & Denis from walking on thin air across the open broken pit (wide 7m+ aisles remain on both sides)
+  addCollider(trenchPos.x, trenchPos.z, pitW * 0.46, pitD * 0.44);
 
   // --- INDUSTRIAL HORROR CORPSES, CNC OPERATOR & SKELETONS ---
   const boneRemainMat = trackMat(
@@ -2278,8 +2687,8 @@ export function buildFactoryScene(
     [23.2, 3.6], [23.8, 3.9], [27.2, 6.8],
     [5.8, 2.8], [6.3, 3.0], [11.6, 5.8],
   ];
-  const drumGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 1.05, 14));
-  const drumRibGeo = trackGeo(new THREE.TorusGeometry(0.385, 0.025, 6, 14));
+  const drumGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 1.05, 24));
+  const drumRibGeo = trackGeo(new THREE.TorusGeometry(0.385, 0.025, 10, 24));
   const drumInst = new THREE.InstancedMesh(drumGeo, mats.pipeWarm, drumSpots.length);
   const drumRibInst = new THREE.InstancedMesh(drumRibGeo, mats.steelDark, drumSpots.length * 2);
   const tintColor = new THREE.Color();
@@ -2865,6 +3274,7 @@ export function buildFactoryScene(
     dustParticles,
     sparkSystems,
     waterDrips,
+    setTrenchBreak,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

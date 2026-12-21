@@ -20,12 +20,14 @@ export function evaluateIntroCutscene(
   denisRoot: THREE.Group,
   denisUpdate: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void,
   denisSetTransform: (amt: number) => void,
+  setTrenchBreak?: (amt: number) => void,
 ): CutsceneFrame {
   const progress = Math.min(1, Math.max(0, t / CUTSCENE_DURATION));
   denisSetTransform(0);
 
   // Shot 1 (0–4.4s): Wet night street outside «ЗАВОД №13» arch portal under sodium lamp
   if (t < 4.4) {
+    setTrenchBreak?.(0);
     const k = t / 4.4;
     const ease = k * k * (3 - 2 * k);
     _pos.set(
@@ -50,6 +52,7 @@ export function evaluateIntroCutscene(
 
   // Shot 2 (4.4–8.6s): Passing the lit empty guardhouse booth & bent barrier boom arm
   if (t < 8.6) {
+    setTrenchBreak?.(0);
     const k = (t - 4.4) / 4.2;
     const ease = k * k * (3 - 2 * k);
     _pos.set(
@@ -72,19 +75,24 @@ export function evaluateIntroCutscene(
     };
   }
 
-  // Shot 3 (8.6–12.4s): Match-cut inside South Lobby vestibule stepping onto rusted trench grate
+  // Shot 3 (8.6–12.4s): Entering South Lobby — stepping onto the INTACT steel trench grate that strains & buckles!
   const trench = map.cellToWorld(14.5, 30.8);
   if (t < 12.4) {
     const k = (t - 8.6) / 3.8;
     const ease = k * k * (3 - 2 * k);
+    // Grate stays 100% solid and intact until t=11.15s, then strains & sags under Sanya's boots!
+    const strain = t < 11.15 ? 0 : Math.min(1, (t - 11.15) / 1.25);
+    const shudder = strain > 0 ? Math.sin(t * 54) * 0.035 * strain : 0;
+    setTrenchBreak?.(strain * 0.24 + Math.abs(shudder) * 0.35);
+
     _pos.set(
-      trench.x + Math.sin(t * 4.6) * 0.04,
-      1.68 + Math.sin(t * 5.8) * 0.03,
-      THREE.MathUtils.lerp(map.gate.z - 1.1, trench.z + 0.9, ease),
+      trench.x + Math.sin(t * 4.6) * 0.035 + shudder * 0.7,
+      1.68 + Math.sin(t * 5.8) * 0.025 - strain * 0.14,
+      THREE.MathUtils.lerp(map.gate.z - 1.1, trench.z + 0.18, ease),
     );
-    // Gaze drops sharply from dark lobby hall down toward the cracked grate underfoot
-    const lookY = THREE.MathUtils.lerp(1.85, 0.12, Math.max(0, (k - 0.45) / 0.55));
-    const lookZ = THREE.MathUtils.lerp(trench.z - 12.0, trench.z - 0.4, Math.max(0, (k - 0.45) / 0.55));
+    // Gaze drops sharply straight down onto the flexing intact steel grating underfoot
+    const lookY = THREE.MathUtils.lerp(1.85, 0.04, Math.max(0, (k - 0.42) / 0.58));
+    const lookZ = THREE.MathUtils.lerp(trench.z - 12.0, trench.z - 0.2, Math.max(0, (k - 0.42) / 0.58));
     _look.set(trench.x, lookY, lookZ);
     camera.position.copy(_pos);
     camera.lookAt(_look);
@@ -92,39 +100,61 @@ export function evaluateIntroCutscene(
       shotIndex: 2,
       timecode: '03:17:16 · ПАРАДНАЯ',
       caption:
-        k < 0.58
-          ? 'Дверь за спиной захлопнулась с лязгом. В парадной пахнет гарью и свежим мазутом...'
-          : 'Ржавая решётка под ботинками затрещала — держись!',
+        strain < 0.05
+          ? 'Дверь за спиной захлопнулась с лязгом. В парадной тишина и темнота...'
+          : 'Целая решётка под ботинками прогибается — болты лопаются!',
       progress,
     };
   }
 
-  // Shot 4 (12.4–15.6s): Violently plunging down into the dark maintenance trench (канава)!
+  // Shot 4 (12.4–15.6s): Grate violently SNAPS OPEN & Sanya drops under REAL gravity DOWN into the y=-2.6m concrete pit!
   if (t < 15.6) {
-    const k = (t - 12.4) / 3.2;
-    const fall = Math.min(1, k * 1.45);
-    const fallEase = fall * fall;
-    const impact = k > 0.68 ? Math.sin((k - 0.68) * 42) * Math.exp(-(k - 0.68) * 7.5) * 0.28 : 0;
+    const dtFall = t - 12.4;
+    // Grate swings violently downward past 80° in the first 0.28s
+    const snapAmt = Math.min(1, 0.24 + (dtFall / 0.28) * 0.76);
+    setTrenchBreak?.(snapAmt);
+
+    // Real parabolic gravity drop: y = 1.54 - 0.5 * 16.5 * t^2 -> slams pit floor (y=-1.92m) at t≈0.65s!
+    const fallDuration = 0.65;
+    let camY: number;
+    let impactShake = 0;
+    let rollZ: number;
+    if (dtFall < fallDuration) {
+      camY = 1.54 - 0.5 * 16.5 * dtFall * dtFall;
+      rollZ = (dtFall / fallDuration) * 0.28 + Math.sin(dtFall * 22) * 0.05;
+    } else {
+      const dtHit = dtFall - fallDuration;
+      const bounce = Math.abs(Math.sin(dtHit * 18)) * Math.exp(-dtHit * 7.2) * 0.28;
+      camY = -1.92 + bounce;
+      impactShake = Math.exp(-dtHit * 6.5) * 0.14;
+      rollZ = THREE.MathUtils.lerp(0.28, 0.62, Math.min(1, dtHit * 2.5)) * Math.exp(-dtHit * 0.9);
+    }
+
+    const sx = impactShake > 0.005 ? (Math.random() - 0.5) * impactShake : 0;
+    const sz = impactShake > 0.005 ? (Math.random() - 0.5) * impactShake : 0;
     _pos.set(
-      trench.x + (Math.random() - 0.5) * (k > 0.68 && k < 0.85 ? 0.16 : 0.04),
-      THREE.MathUtils.lerp(1.62, 0.28, fallEase) + impact,
-      trench.z + 0.5 - fallEase * 0.9,
+      trench.x + sx,
+      camY,
+      trench.z + 0.12 - Math.min(0.45, dtFall * 0.45) + sz,
     );
+    // Looks straight down while plunging, then snaps UP through the shattered grate opening at the ceiling!
+    const lookUpK = Math.max(0, Math.min(1, (dtFall - 0.45) / 0.9));
+    const lookEase = lookUpK * lookUpK * (3 - 2 * lookUpK);
     _look.set(
-      trench.x + Math.sin(k * 9) * 0.7,
-      THREE.MathUtils.lerp(-0.4, 3.6, fallEase),
-      trench.z - 1.2,
+      trench.x + Math.sin(dtFall * 7) * 0.35 * (1 - lookEase),
+      THREE.MathUtils.lerp(-2.4, 3.8, lookEase),
+      trench.z - 0.45,
     );
     camera.position.copy(_pos);
     camera.lookAt(_look);
-    camera.rotateZ(fallEase * 0.55 + impact);
+    camera.rotateZ(rollZ);
     return {
       shotIndex: 3,
       timecode: '03:17:21 · ОБВАЛ',
       caption:
-        k < 0.68
-          ? 'Решётка уходит из-под ног — провал в смотровую канаву!'
-          : 'Глухой удар о бетон. Кто-то нарочно подпилил болты...',
+        dtFall < fallDuration
+          ? 'Решётка ломается пополам — падение в смотровую канаву!'
+          : 'Глухой удар о бетонное дно. Кто-то нарочно подпилил болты...',
       progress,
     };
   }

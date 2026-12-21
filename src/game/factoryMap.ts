@@ -618,40 +618,40 @@ export function createFactoryMap(): FactoryMapData {
   // Remove pillar at player spawn
   pillars.pop();
 
-  // Dynamic & atmospheric light fixtures across every wing (moody horror darkness, readable pools!)
+  // Dynamic & atmospheric light fixtures across every wing (deep dark horror atmosphere — flashlight is ESSENTIAL!)
   const lights: LightFixtureDef[] = [
     // Южная проходная
-    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xd93025, intensity: 20, distance: 22, flickerSpeed: 3.1, flickerSeed: 0.4 },
-    { ...cellToWorld(14.5, 28.0), y: 6.2, kind: 'fluorescent', color: 0xaad8e6, intensity: 13, distance: 19, flickerSpeed: 5.2, flickerSeed: 1.7 },
-    // Главный цех (twin blazing furnace grates vs cold dim moonlight contrast!)
-    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff641c, intensity: 46, distance: 26, flickerSpeed: 7.4, flickerSeed: 2.1 },
-    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff6b22, intensity: 46, distance: 26, flickerSpeed: 6.9, flickerSeed: 4.8 },
-    { ...cellToWorld(14.5, 19.5), y: 9.0, kind: 'fluorescent', color: 0xb2d8f0, intensity: 28, distance: 28, flickerSpeed: 4.4, flickerSeed: 3.9 },
-    { ...cellToWorld(14.5, 11.5), y: 9.0, kind: 'fluorescent', color: 0x9ac6e8, intensity: 24, distance: 26, flickerSpeed: 9.0, flickerSeed: 5.3 },
-    { ...cellToWorld(11.6, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 18, distance: 20, flickerSpeed: 2.4, flickerSeed: 1.1 },
-    { ...cellToWorld(17.4, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 18, distance: 20, flickerSpeed: 2.4, flickerSeed: 4.2 },
-    // Котельная (heavy fiery amber steam atmosphere)
-    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xff6020, intensity: 42, distance: 26, flickerSpeed: 6.8, flickerSeed: 0.8 },
-    { ...cellToWorld(6.5, 12.5), y: 5.9, kind: 'emergency', color: 0xd13224, intensity: 15, distance: 18, flickerSpeed: 2.8, flickerSeed: 2.5 },
-    { ...cellToWorld(4.5, 20.5), y: 5.9, kind: 'fluorescent', color: 0xd8c39a, intensity: 16, distance: 19, flickerSpeed: 6.2, flickerSeed: 6.1 },
-    // РМЦ (sickly teal-cold fluorescent workshop)
-    { ...cellToWorld(25.5, 15.0), y: 5.9, kind: 'fluorescent', color: 0x9ce2cf, intensity: 22, distance: 23, flickerSpeed: 10.5, flickerSeed: 0.3 },
-    { ...cellToWorld(22.5, 19.5), y: 5.9, kind: 'fluorescent', color: 0x99d9e8, intensity: 15, distance: 19, flickerSpeed: 4.1, flickerSeed: 3.2 },
-    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xc92c22, intensity: 13, distance: 17, flickerSpeed: 3.0, flickerSeed: 5.8 },
+    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xd93025, intensity: 11, distance: 16, flickerSpeed: 3.1, flickerSeed: 0.4 },
+    { ...cellToWorld(14.5, 28.0), y: 6.2, kind: 'fluorescent', color: 0x8ac8e0, intensity: 5.2, distance: 14, flickerSpeed: 5.2, flickerSeed: 1.7 },
+    // Главный цех (twin blazing furnace grates vs deep cavernous shadows!)
+    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff5a18, intensity: 26, distance: 20, flickerSpeed: 7.4, flickerSeed: 2.1 },
+    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff621e, intensity: 26, distance: 20, flickerSpeed: 6.9, flickerSeed: 4.8 },
+    { ...cellToWorld(14.5, 19.5), y: 9.0, kind: 'fluorescent', color: 0x8dc4e6, intensity: 8.5, distance: 19, flickerSpeed: 4.4, flickerSeed: 3.9 },
+    { ...cellToWorld(14.5, 11.5), y: 9.0, kind: 'fluorescent', color: 0x7cb0d8, intensity: 7.5, distance: 18, flickerSpeed: 9.0, flickerSeed: 5.3 },
+    { ...cellToWorld(11.6, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 8.2, distance: 15, flickerSpeed: 2.4, flickerSeed: 1.1 },
+    { ...cellToWorld(17.4, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 8.2, distance: 15, flickerSpeed: 2.4, flickerSeed: 4.2 },
+    // Котельная (heavy fiery amber steam pockets in deep shadow)
+    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xff581a, intensity: 24, distance: 19, flickerSpeed: 6.8, flickerSeed: 0.8 },
+    { ...cellToWorld(6.5, 12.5), y: 5.9, kind: 'emergency', color: 0xd13224, intensity: 7.5, distance: 14, flickerSpeed: 2.8, flickerSeed: 2.5 },
+    { ...cellToWorld(4.5, 20.5), y: 5.9, kind: 'fluorescent', color: 0xcab082, intensity: 5.8, distance: 13, flickerSpeed: 6.2, flickerSeed: 6.1 },
+    // РМЦ (sickly teal-cold isolated fluorescent pools)
+    { ...cellToWorld(25.5, 15.0), y: 5.9, kind: 'fluorescent', color: 0x7bd4c4, intensity: 8.5, distance: 16, flickerSpeed: 10.5, flickerSeed: 0.3 },
+    { ...cellToWorld(22.5, 19.5), y: 5.9, kind: 'fluorescent', color: 0x7ac2d6, intensity: 5.4, distance: 14, flickerSpeed: 4.1, flickerSeed: 3.2 },
+    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xc92c22, intensity: 6.8, distance: 13, flickerSpeed: 3.0, flickerSeed: 5.8 },
     // Насосная (cool damp cyan-steel + red beacon)
-    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0x7fd1e6, intensity: 20, distance: 22, flickerSpeed: 3.6, flickerSeed: 1.9 },
-    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xcf2f24, intensity: 12, distance: 17, flickerSpeed: 2.7, flickerSeed: 4.7 },
+    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0x62bdd6, intensity: 7.8, distance: 16, flickerSpeed: 3.6, flickerSeed: 1.9 },
+    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xcf2f24, intensity: 6.5, distance: 13, flickerSpeed: 2.7, flickerSeed: 4.7 },
     // Подстанция (high-voltage hub)
-    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xe69f3a, intensity: 24, distance: 24, flickerSpeed: 2.2, flickerSeed: 0.9 },
-    { ...cellToWorld(14.5, 5.2), y: 5.9, kind: 'fluorescent', color: 0xbad9e8, intensity: 15, distance: 20, flickerSpeed: 5.5, flickerSeed: 2.8 },
+    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xe69f3a, intensity: 12.5, distance: 17, flickerSpeed: 2.2, flickerSeed: 0.9 },
+    { ...cellToWorld(14.5, 5.2), y: 5.9, kind: 'fluorescent', color: 0x94c2d8, intensity: 5.5, distance: 14, flickerSpeed: 5.5, flickerSeed: 2.8 },
     // Склад металла
-    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0xc4cfb0, intensity: 15, distance: 21, flickerSpeed: 7.5, flickerSeed: 3.5 },
-    // Corridors (bare pools of light carving silhouettes out of darkness)
-    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xaac4d4, intensity: 11, distance: 18, flickerSpeed: 6.0, flickerSeed: 1.3 },
-    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xaac4d4, intensity: 11, distance: 18, flickerSpeed: 4.7, flickerSeed: 4.0 },
-    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 12, distance: 17, flickerSpeed: 2.3, flickerSeed: 6.3 },
-    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 12, distance: 17, flickerSpeed: 2.5, flickerSeed: 2.2 },
-    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0xb6d2e0, intensity: 12, distance: 17, flickerSpeed: 4.0, flickerSeed: 5.1 },
+    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0x9cb490, intensity: 5.6, distance: 15, flickerSpeed: 7.5, flickerSeed: 3.5 },
+    // Corridors (tiny dim pools forcing flashlight use)
+    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0x82a4ba, intensity: 4.2, distance: 12, flickerSpeed: 6.0, flickerSeed: 1.3 },
+    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0x82a4ba, intensity: 4.2, distance: 12, flickerSpeed: 4.7, flickerSeed: 4.0 },
+    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 6.2, distance: 13, flickerSpeed: 2.3, flickerSeed: 6.3 },
+    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 6.2, distance: 13, flickerSpeed: 2.5, flickerSeed: 2.2 },
+    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0x8bb0c4, intensity: 4.5, distance: 12, flickerSpeed: 4.0, flickerSeed: 5.1 },
   ];
 
   const steamVents: SteamVentDef[] = [

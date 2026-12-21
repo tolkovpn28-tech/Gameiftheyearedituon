@@ -131,8 +131,8 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Dry concrete stays gritty/matte (~0.92), puddles drop crisp near-mirror (~0.06)!
-        roughnessFactor = mix(max(roughnessFactor, 0.74), 0.06, indPuddleMask);
+        // Dry slabs stay calm matte (~0.84), wet puddles glide smoothly (~0.18) with zero pixel sparkle!
+        roughnessFactor = mix(max(roughnessFactor, 0.78), 0.18, indPuddleMask);
         `,
       )
       .replace(
@@ -140,8 +140,8 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         /* glsl */ `
         #include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
-          material.clearcoat = saturate(mix(0.0, 0.96, indPuddleMask));
-          material.clearcoatRoughness = clamp(mix(0.68, 0.055, indPuddleMask) + geometryRoughness, 0.045, 1.0);
+          material.clearcoat = saturate(mix(0.0, 0.58, indPuddleMask));
+          material.clearcoatRoughness = clamp(mix(0.72, 0.14, indPuddleMask) + geometryRoughness * 0.5, 0.12, 1.0);
         #endif
         `,
       );
@@ -239,48 +239,48 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const puddleDecalTex = createPuddleDecalTexture();
   const noteTex = createNotePaperTexture();
 
-  // Concrete floor: dry matte slabs vs world-space glossy rainwater/oil puddles (no plastic uniform clearcoat!)
+  // Concrete floor: clean Alien: Isolation matte panels vs smooth silky damp puddle sheen
   const floor = new THREE.MeshPhysicalMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(2.35, 2.35),
+    normalScale: new THREE.Vector2(0.58, 0.58),
     roughnessMap: floorTex.roughnessMap,
-    roughness: 0.96,
-    metalness: 0.06,
-    clearcoat: 0.96,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.55,
+    roughness: 0.92,
+    metalness: 0.05,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.15,
+    envMapIntensity: 1.35,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v2', 0.56);
+  applyWetFloorShader(floor, 'ind_wet_floor_v3', 0.55);
 
   // Rain-slick exterior asphalt road
   const wetAsphalt = new THREE.MeshPhysicalMaterial({
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
-    normalScale: new THREE.Vector2(2.25, 2.25),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: asphaltTex.roughnessMap,
-    roughness: 0.94,
-    metalness: 0.08,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.75,
+    roughness: 0.9,
+    metalness: 0.06,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.45,
   });
-  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v1', 0.48);
+  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v2', 0.48);
 
-  // Ultra-gloss standing puddle decal with faint motor-oil iridescence catching orange/teal plant lights!
+  // Smooth standing oil/water puddle decal with calm sheen (no harsh mirror aliasing)
   const puddleDecal = new THREE.MeshPhysicalMaterial({
-    color: 0x0b1216,
+    color: 0x0b151b,
     alphaMap: puddleDecalTex,
     transparent: true,
-    opacity: 0.78,
-    roughness: 0.04,
-    metalness: 0.36,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    iridescence: 0.65,
-    iridescenceIOR: 1.38,
-    iridescenceThicknessRange: [180, 520],
-    envMapIntensity: 2.35,
+    opacity: 0.72,
+    roughness: 0.14,
+    metalness: 0.28,
+    clearcoat: 0.68,
+    clearcoatRoughness: 0.14,
+    iridescence: 0.38,
+    iridescenceIOR: 1.36,
+    iridescenceThicknessRange: [200, 480],
+    envMapIntensity: 1.75,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -290,103 +290,103 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallTeal = new THREE.MeshStandardMaterial({
     map: wallTealTex.map,
     normalMap: wallTealTex.normalMap,
-    normalScale: new THREE.Vector2(2.4, 2.4),
+    normalScale: new THREE.Vector2(0.68, 0.68),
     roughnessMap: wallTealTex.roughnessMap,
-    roughness: 0.96,
-    metalness: 0.05,
-    envMapIntensity: 0.8,
+    roughness: 0.88,
+    metalness: 0.08,
+    envMapIntensity: 0.92,
   });
-  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v2');
+  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v3');
 
   const wallConcrete = new THREE.MeshStandardMaterial({
     map: wallConcTex.map,
     normalMap: wallConcTex.normalMap,
-    normalScale: new THREE.Vector2(2.5, 2.5),
+    normalScale: new THREE.Vector2(0.68, 0.68),
     roughnessMap: wallConcTex.roughnessMap,
-    roughness: 0.96,
-    metalness: 0.05,
-    envMapIntensity: 0.8,
+    roughness: 0.9,
+    metalness: 0.06,
+    envMapIntensity: 0.88,
   });
-  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v2');
+  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v3');
 
   const wallBrick = new THREE.MeshStandardMaterial({
     map: wallBrickTex.map,
     normalMap: wallBrickTex.normalMap,
-    normalScale: new THREE.Vector2(2.85, 2.85),
+    normalScale: new THREE.Vector2(0.88, 0.88),
     roughnessMap: wallBrickTex.roughnessMap,
-    roughness: 0.98,
+    roughness: 0.94,
     metalness: 0.04,
-    envMapIntensity: 0.7,
+    envMapIntensity: 0.75,
   });
-  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v2');
+  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v3');
 
   // Waffle-ribbed concrete ceiling slab with macro soot variation
   const ceiling = new THREE.MeshStandardMaterial({
     map: ceilTex.map,
     normalMap: ceilTex.normalMap,
-    normalScale: new THREE.Vector2(2.2, 2.2),
+    normalScale: new THREE.Vector2(0.65, 0.65),
     roughnessMap: ceilTex.roughnessMap,
-    roughness: 0.96,
-    metalness: 0.14,
-    envMapIntensity: 0.7,
+    roughness: 0.9,
+    metalness: 0.16,
+    envMapIntensity: 0.8,
   });
   applyCeilingWeatheringShader(ceiling);
 
-  // Bare steel rivets gleam (metalness 0.95) while powdery orange rust stays dead matte (0.06)!
+  // Brushed riveted steel (Sevastopol cool industrial gleam) vs calm matte rust patches
   const steelDark = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(2.05, 2.05),
+    normalScale: new THREE.Vector2(0.64, 0.64),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    color: 0x73808a,
-    roughness: 0.98,
-    metalness: 0.96,
-    envMapIntensity: 1.55,
+    color: 0x7b8c98,
+    roughness: 0.88,
+    metalness: 0.92,
+    envMapIntensity: 1.48,
   });
 
   const steelRusted = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(2.4, 2.4),
+    normalScale: new THREE.Vector2(0.72, 0.72),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    roughness: 1.0,
-    metalness: 0.92,
-    envMapIntensity: 1.45,
+    roughness: 0.92,
+    metalness: 0.88,
+    envMapIntensity: 1.38,
   });
 
   const diamondPlate = new THREE.MeshStandardMaterial({
     map: diamondTex.map,
     normalMap: diamondTex.normalMap,
-    normalScale: new THREE.Vector2(2.6, 2.6),
+    normalScale: new THREE.Vector2(0.84, 0.84),
     roughnessMap: diamondTex.roughnessMap,
     metalnessMap: diamondTex.metalnessMap,
-    roughness: 0.96,
-    metalness: 0.98,
-    envMapIntensity: 1.65,
+    roughness: 0.86,
+    metalness: 0.94,
+    envMapIntensity: 1.55,
   });
 
   const pipeWarm = new THREE.MeshStandardMaterial({
     map: pipeWarmTex.map,
     normalMap: pipeWarmTex.normalMap,
-    normalScale: new THREE.Vector2(2.1, 2.1),
+    normalScale: new THREE.Vector2(0.58, 0.58),
     roughnessMap: pipeWarmTex.roughnessMap,
     metalnessMap: pipeWarmTex.metalnessMap,
-    roughness: 0.98,
-    metalness: 0.86,
-    envMapIntensity: 1.35,
+    roughness: 0.86,
+    metalness: 0.84,
+    envMapIntensity: 1.38,
   });
 
   const pipeCool = new THREE.MeshStandardMaterial({
     map: pipeCoolTex.map,
     normalMap: pipeCoolTex.normalMap,
-    normalScale: new THREE.Vector2(2.1, 2.1),
+    normalScale: new THREE.Vector2(0.58, 0.58),
     roughnessMap: pipeCoolTex.roughnessMap,
     metalnessMap: pipeCoolTex.metalnessMap,
-    roughness: 0.96,
-    metalness: 0.9,
-    envMapIntensity: 1.45,
+    roughness: 0.84,
+    metalness: 0.88,
+    envMapIntensity: 1.48,
   });
 
   const hazard = new THREE.MeshStandardMaterial({

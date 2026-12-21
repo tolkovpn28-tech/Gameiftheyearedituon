@@ -289,7 +289,7 @@ export function GameHud({
           <div className="w-1 h-1 rounded-full bg-[#f5f0e6]/75 shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
         )}
 
-        {hud.interactionPrompt && !hud.activeNote && !hud.mapExpanded && (
+        {hud.interactionPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
           <button
             type="button"
             onClick={onInteract}
@@ -305,9 +305,9 @@ export function GameHud({
 
         {hud.hiding && (
           <div
-            className="mt-6 flex flex-col items-center gap-1.5 px-5 py-2"
+            className="pointer-events-auto mt-6 flex flex-col items-center gap-2 px-6 py-2.5"
             style={{
-              background: 'linear-gradient(to right, transparent, rgba(6,9,11,0.8) 18%, rgba(6,9,11,0.8) 82%, transparent)',
+              background: 'linear-gradient(to right, transparent, rgba(6,9,11,0.86) 18%, rgba(6,9,11,0.86) 82%, transparent)',
               textShadow,
             }}
           >
@@ -327,6 +327,13 @@ export function GameHud({
                 }}
               />
             </div>
+            <button
+              type="button"
+              onClick={onInteract}
+              className="mt-1 px-4 py-1.5 text-xs font-medium tracking-wide text-[#0b0e12] bg-[#d1a35a] hover:bg-[#e3b972] active:scale-95 transition-colors cursor-pointer"
+            >
+              [E] Выйти из шкафа
+            </button>
           </div>
         )}
 

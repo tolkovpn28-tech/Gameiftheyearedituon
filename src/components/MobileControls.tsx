@@ -168,26 +168,44 @@ export function MobileControls({
         {/* Row 2: Movement & utility buttons */}
         <div className="flex items-center gap-1.5">
           {hud.hiding ? (
-            <button
-              type="button"
-              onTouchStart={(e) => {
-                e.stopPropagation();
-                onHoldBreath(true);
-              }}
-              onTouchEnd={(e) => {
-                e.stopPropagation();
-                onHoldBreath(false);
-              }}
-              onTouchCancel={() => onHoldBreath(false)}
-              className="px-4 h-11 rounded-full flex items-center gap-1.5 border text-xs font-medium text-[#ece7dc]"
-              style={{
-                backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.28)' : 'rgba(184, 42, 34, 0.72)',
-                borderColor: hud.holdingBreath ? '#74e2a0' : '#ef6351',
-              }}
-            >
-              <Wind className="w-4 h-4" />
-              <span>Дыхание</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  onInteract();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onInteract();
+                }}
+                className="px-4 h-11 rounded-full flex items-center gap-1.5 border text-xs font-semibold text-[#0b0e12] bg-[#d1a35a] border-[#f2d49a] active:scale-95 shadow-lg"
+                aria-label="Выйти из шкафа"
+              >
+                <Hand className="w-4 h-4" />
+                <span>Выйти</span>
+              </button>
+              <button
+                type="button"
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  onHoldBreath(true);
+                }}
+                onTouchEnd={(e) => {
+                  e.stopPropagation();
+                  onHoldBreath(false);
+                }}
+                onTouchCancel={() => onHoldBreath(false)}
+                className="px-4 h-11 rounded-full flex items-center gap-1.5 border text-xs font-medium text-[#ece7dc]"
+                style={{
+                  backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.28)' : 'rgba(184, 42, 34, 0.72)',
+                  borderColor: hud.holdingBreath ? '#74e2a0' : '#ef6351',
+                }}
+              >
+                <Wind className="w-4 h-4" />
+                <span>Дыхание</span>
+              </button>
+            </>
           ) : (
             <>
               <button

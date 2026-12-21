@@ -161,17 +161,20 @@ function finalizeTexture(
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = anisotropy;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
 /**
- * 1K Gritty Pitted Industrial Concrete with pixel-level sand aggregate, air pores,
- * chipped slab expansion joints, sharp branching fractures, and dark oil puddles.
+ * Clean Alien: Isolation-inspired industrial concrete floor slabs:
+ * crisp beveled expansion joints, subtle smooth oil/damp variation, calm matte grain — ZERO shimmering!
  */
 export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
-  const size = 512; // dense pixel relief + faster boot & lower VRAM, sharp with 8x anisotropy + Sobel normal!
+  const size = 512;
   const [albedoC, aCtx] = makeCanvas(size);
   const aImg = aCtx.createImageData(size, size);
   const aData = aImg.data;
@@ -187,48 +190,42 @@ export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
       // 2x2 slab variation
       const sx = x < size * 0.5 ? 0 : 1;
       const sy = y < size * 0.5 ? 0 : 1;
-      const slabBias = ((sx * 7 + sy * 13) % 5 - 2) * 0.032;
+      const slabBias = ((sx * 7 + sy * 13) % 5 - 2) * 0.022;
 
-      const macro = tileFbm(u, v, 4, 4, 1301, 0.55);
-      const grit = tileFbm(u, v, 32, 3, 1399, 0.62);
-      const fine = hashTile(x, y, size, 1451);
+      // Smooth band-limited noise (zero 1-px white-noise static!)
+      const macro = tileFbm(u, v, 4, 3, 1301, 0.5);
+      const mid = tileFbm(u, v, 12, 2, 1399, 0.48);
 
-      // Tiny recessed air-bubble concrete pits
-      const pitRaw = tileNoise(u, v, 64, 1487);
-      const pit = pitRaw < 0.14 ? (0.14 - pitRaw) * 4.5 : 0;
-
-      // Sharp chipped expansion joints at 0 and 0.5
+      // Clean beveled expansion joints at 0 and 0.5
       const jx = Math.min(x % (size >> 1), (size >> 1) - (x % (size >> 1)));
       const jy = Math.min(y % (size >> 1), (size >> 1) - (y % (size >> 1)));
-      const jDist = Math.min(jx, jy) + (grit - 0.5) * 3.8;
-      const joint = 1 - smoothstep(0.0, 4.2, jDist);
-      const lipHighlight = smoothstep(3.2, 5.4, jDist) * (1 - smoothstep(5.4, 8.8, jDist));
+      const jDist = Math.min(jx, jy) + (mid - 0.5) * 1.4;
+      const joint = 1 - smoothstep(0.0, 3.8, jDist);
+      const lip = smoothstep(3.2, 5.2, jDist) * (1 - smoothstep(5.2, 8.2, jDist));
 
-      // Sharp jagged hairline fracture via ridged fBM!
-      const crackN = Math.abs(tileFbm(u, v, 5, 4, 1523, 0.56) - 0.5);
-      const crack = 1 - smoothstep(0.003, 0.017, crackN);
+      // Subtle hairline expansion crack (smooth, never jagged noisy snow)
+      const crackN = Math.abs(tileFbm(u, v, 4, 3, 1523, 0.5) - 0.5);
+      const crack = (1 - smoothstep(0.002, 0.011, crackN)) * 0.55;
 
-      // Organic damp/oil basin patches inside tile
-      const stain = smoothstep(0.56, 0.78, tileFbm(u + 0.17, v + 0.31, 3, 3, 1607));
+      // Soft damp/oil basin patches
+      const stain = smoothstep(0.54, 0.78, tileFbm(u + 0.17, v + 0.31, 3, 2, 1607));
 
-      // Height: multi-scale rough poured concrete (ZERO smooth regions!)
-      let h = 0.52 + (macro - 0.5) * 0.24 + (grit - 0.5) * 0.36 + (fine - 0.5) * 0.22;
-      h -= pit * 0.42;
-      h -= joint * 0.58;
-      h += lipHighlight * 0.10;
-      h -= crack * 0.46;
+      // Calm continuous heightfield
+      let h = 0.56 + (macro - 0.5) * 0.14 + (mid - 0.5) * 0.08;
+      h -= joint * 0.42;
+      h += lip * 0.06;
+      h -= crack * 0.24;
       hField[i] = Math.max(0, Math.min(1, h));
 
-      // Albedo: gritty grey-olive Soviet concrete, darkened in pores, joints, cracks & oil stains
-      let base = 0.28 + slabBias + (macro - 0.5) * 0.14 + (grit - 0.5) * 0.15 + (fine - 0.5) * 0.07;
-      base -= pit * 0.12;
-      base -= joint * 0.20;
-      base += lipHighlight * 0.06;
-      base -= crack * 0.16;
-      base *= 1 - stain * 0.34;
-      const rC = clampByte(base * 255 * 0.98);
-      const gC = clampByte(base * 255 * 1.01);
-      const bC = clampByte(base * 255 * 0.99);
+      // Clean cool-slate industrial concrete palette
+      let base = 0.29 + slabBias + (macro - 0.5) * 0.09 + (mid - 0.5) * 0.05;
+      base -= joint * 0.15;
+      base += lip * 0.03;
+      base -= crack * 0.10;
+      base *= 1 - stain * 0.26;
+      const rC = clampByte(base * 255 * 0.94);
+      const gC = clampByte(base * 255 * 0.99);
+      const bC = clampByte(base * 255 * 1.03);
 
       const o = i * 4;
       aData[o] = rC;
@@ -236,15 +233,15 @@ export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
       aData[o + 2] = bC;
       aData[o + 3] = 255;
 
-      // Roughness: rough chalky grit (~0.88-0.98), smoother only inside stained oil spots (~0.18-0.38)
-      const dryR = 0.80 + grit * 0.18 + pit * 0.06 + joint * 0.12;
-      rField[i] = Math.max(0.12, Math.min(1.0, dryR * (1 - stain * 0.65)));
+      // Smooth readable roughness contrast: calm matte concrete (~0.80) vs smooth damp sheen (~0.28)
+      const dryR = 0.74 + mid * 0.12 + joint * 0.14;
+      rField[i] = Math.max(0.22, Math.min(0.98, dryR * (1 - stain * 0.58)));
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
   const roughC = writeGrayFieldToCanvas(rField, size);
-  const normalC = heightFieldToNormalCanvas(hField, size, 4.4);
+  const normalC = heightFieldToNormalCanvas(hField, size, 1.65);
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
     normalMap: finalizeTexture(normalC, false, anisotropy),
@@ -253,10 +250,10 @@ export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
 }
 
 /**
- * Gritty Soviet Industrial Walls:
- * - teal: organic fractal peeling oil paint over rough sandy plaster with raised paint lips
- * - concrete: rough wood-formwork precast panels with tie-rod cavities & weeping rust
- * - brick: chiseled rough kiln brick warped by noise, deeply recessed sandy mortar & soot
+ * Clean, calm Soviet + Alien: Isolation architectural walls:
+ * - teal: crisp oil-painted dado with subtle peeling patches & clean steel-panel seam
+ * - concrete: smooth precast formwork panels with recessed tie-rod holes & soft rust streaks
+ * - brick: crisp kiln brick with clean recessed mortar & subtle soot — ZERO noisy static!
  */
 export function createSovietWallTextures(anisotropy: number, variant: 'teal' | 'concrete' | 'brick'): PBRTextureSet {
   const size = 512;
@@ -272,26 +269,24 @@ export function createSovietWallTextures(anisotropy: number, variant: 'teal' | '
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const i = y * size + x;
-      const macro = tileFbm(u, v, 4, 4, seed, 0.55);
-      const mid = tileFbm(u, v, 16, 3, seed + 53, 0.58);
-      const grit = tileFbm(u, v, 64, 2, seed + 109, 0.65);
-      const fine = hashTile(x, y, size, seed + 211);
-      const streak = tileFbm(u * 4.5, v * 0.45, 8, 3, seed + 307);
-      const botGrad = smoothstep(0.68, 1.0, v);
+      const macro = tileFbm(u, v, 4, 3, seed, 0.5);
+      const mid = tileFbm(u, v, 10, 2, seed + 53, 0.48);
+      const soft = tileFbm(u, v, 20, 2, seed + 109, 0.45);
+      const streak = tileFbm(u * 4.0, v * 0.45, 6, 2, seed + 307);
+      const botGrad = smoothstep(0.7, 1.0, v);
       const topGrad = 1 - smoothstep(0.0, 0.22, v);
 
       let rr = 0.35;
       let gg = 0.35;
       let bb = 0.35;
       let h = 0.5;
-      let rough = 0.9;
+      let rough = 0.85;
 
       if (variant === 'brick') {
         const rows = 16;
         const cols = 8;
-        // Warp coordinates slightly so brick edges feel chipped, worn, and hand-laid!
-        const wu = u + (mid - 0.5) * 0.008;
-        const wv = v + (mid - 0.5) * 0.011;
+        const wu = u + (mid - 0.5) * 0.004;
+        const wv = v + (mid - 0.5) * 0.005;
         const row = Math.floor(wv * rows);
         const rowOff = (row & 1) * 0.5;
         const bu = (wu * cols + rowOff) % 1;
@@ -300,101 +295,83 @@ export function createSovietWallTextures(anisotropy: number, variant: 'teal' | '
         const fracV = bv < 0 ? bv + 1 : bv;
 
         const brickHash = hashTile(Math.floor(wu * cols + rowOff), row, 64, 2113);
-        const chipMask = tileFbm(u, v, 24, 3, 2141);
-
-        // Thick recessed rough mortar bed
         const edgeU = Math.min(fracU, 1 - fracU);
         const edgeV = Math.min(fracV, 1 - fracV);
-        const edgeDist = Math.min(edgeU * 1.45, edgeV) - (chipMask - 0.5) * 0.045;
-        const isBrick = smoothstep(0.055, 0.145, edgeDist);
+        const edgeDist = Math.min(edgeU * 1.45, edgeV);
+        const isBrick = smoothstep(0.055, 0.135, edgeDist);
 
-        // Spalled missing brick faces
-        const spall = chipMask > 0.72 ? (chipMask - 0.72) * 2.2 : 0;
-
-        // Height: mortar deeply recessed (0.12), rough porous kiln brick protruding (0.68..0.95)
-        const mortarH = 0.10 + grit * 0.18 + fine * 0.08;
-        const brickH = 0.68 + (mid - 0.5) * 0.24 + (grit - 0.5) * 0.22 + (fine - 0.5) * 0.12 - spall * 0.28;
+        // Clean recessed mortar bed + smooth kiln brick faces
+        const mortarH = 0.22 + (soft - 0.5) * 0.06;
+        const brickH = 0.72 + (mid - 0.5) * 0.12 + (soft - 0.5) * 0.06;
         h = mortarH + (brickH - mortarH) * isBrick;
 
-        // Kiln-fired color variety (burnt ochre, deep terracotta, soot-blackened clinker)
-        const char = brickHash > 0.82 ? 0.56 : 0.88 + brickHash * 0.28;
-        const bR = (0.44 + (macro - 0.5) * 0.14 + (grit - 0.5) * 0.12) * char;
-        const bG = (0.24 + (macro - 0.5) * 0.08 + (grit - 0.5) * 0.08) * char;
-        const bB = (0.18 + (macro - 0.5) * 0.06 + (grit - 0.5) * 0.06) * char;
+        const char = brickHash > 0.82 ? 0.62 : 0.88 + brickHash * 0.22;
+        const bR = (0.42 + (macro - 0.5) * 0.10 + (soft - 0.5) * 0.04) * char;
+        const bG = (0.24 + (macro - 0.5) * 0.06 + (soft - 0.5) * 0.03) * char;
+        const bB = (0.19 + (macro - 0.5) * 0.05 + (soft - 0.5) * 0.03) * char;
 
-        const mTone = 0.28 + grit * 0.12 + fine * 0.06;
+        const mTone = 0.26 + (soft - 0.5) * 0.05;
         rr = mTone + (bR - mTone) * isBrick;
-        gg = mTone * 0.96 + (bG - mTone * 0.96) * isBrick;
-        bb = mTone * 0.90 + (bB - mTone * 0.90) * isBrick;
+        gg = mTone * 0.98 + (bG - mTone * 0.98) * isBrick;
+        bb = mTone * 0.95 + (bB - mTone * 0.95) * isBrick;
 
-        // Dark vertical moisture/soot streaks
-        const soot = Math.max(botGrad * 0.65, topGrad * 0.42, smoothstep(0.62, 0.88, streak) * 0.35);
+        const soot = Math.max(botGrad * 0.52, topGrad * 0.34, smoothstep(0.64, 0.88, streak) * 0.26);
         rr *= 1 - soot;
         gg *= 1 - soot;
         bb *= 1 - soot;
-        rough = 0.86 + (1 - isBrick) * 0.12 + grit * 0.06;
+        rough = 0.84 + (1 - isBrick) * 0.12;
       } else if (variant === 'teal') {
-        // Rough sandy plaster base visible everywhere on upper half & peeled flakes
-        const plasterH = 0.42 + (macro - 0.5) * 0.16 + (mid - 0.5) * 0.24 + (grit - 0.5) * 0.28 + (fine - 0.5) * 0.18;
-        const plasterR = 0.42 + (macro - 0.5) * 0.14 + (grit - 0.5) * 0.12 + (fine - 0.5) * 0.07;
+        // Clean plaster upper wall + signature Sevastopol / Soviet teal painted dado below
+        const plasterH = 0.48 + (macro - 0.5) * 0.08 + (mid - 0.5) * 0.06;
+        const plasterTone = 0.40 + (macro - 0.5) * 0.09 + (mid - 0.5) * 0.05;
 
-        // Lower Soviet oil-paint dado with organic ragged peeling islands (NOT flat rectangles!)
-        const splitLine = 0.47 + (mid - 0.5) * 0.014;
+        const splitLine = 0.48;
         const inDado = smoothstep(splitLine - 0.008, splitLine + 0.008, v);
-        const peelNoise = tileFbm(u, v, 10, 4, 2243, 0.62);
-        const peelMask = smoothstep(0.58, 0.64, peelNoise + botGrad * 0.12);
+        const peelNoise = tileFbm(u, v, 8, 3, 2243, 0.52);
+        const peelMask = smoothstep(0.65, 0.72, peelNoise + botGrad * 0.08);
         const paintAlive = inDado * (1 - peelMask);
 
-        // Raised chipped paint edge curl catches flashlight dramatically!
-        const paintLip = smoothstep(0.52, 0.58, peelNoise + botGrad * 0.12) * (1 - peelMask) * inDado;
-
-        // Vertical panel joint every 1/2 tile
         const seamDist = Math.min(x % (size >> 1), (size >> 1) - (x % (size >> 1)));
-        const seam = 1 - smoothstep(0, 2.8, seamDist + (grit - 0.5) * 1.4);
+        const seam = 1 - smoothstep(0, 3.0, seamDist);
 
-        h = plasterH + paintAlive * (0.20 + (grit - 0.5) * 0.06) + paintLip * 0.14 - seam * 0.42;
+        h = plasterH + paintAlive * 0.14 - seam * 0.32;
 
-        // Plaster vs faded cracked Soviet green-teal oil paint + ochre trim stripe
-        const isStripe = Math.abs(v - splitLine) < 0.014 ? 1 : 0;
-        const pR = 0.15 + (macro - 0.5) * 0.06 + (grit - 0.5) * 0.06;
-        const pG = 0.30 + (macro - 0.5) * 0.09 + (grit - 0.5) * 0.07;
-        const pB = 0.29 + (macro - 0.5) * 0.08 + (grit - 0.5) * 0.07;
+        // Clean ochre/amber industrial divider stripe
+        const isStripe = Math.abs(v - splitLine) < 0.013 ? 1 : 0;
+        const pR = 0.14 + (macro - 0.5) * 0.05 + (mid - 0.5) * 0.03;
+        const pG = 0.28 + (macro - 0.5) * 0.07 + (mid - 0.5) * 0.04;
+        const pB = 0.29 + (macro - 0.5) * 0.07 + (mid - 0.5) * 0.04;
 
-        rr = plasterR + (pR - plasterR) * paintAlive;
-        gg = plasterR * 1.02 + (pG - plasterR * 1.02) * paintAlive;
-        bb = plasterR * 0.96 + (pB - plasterR * 0.96) * paintAlive;
+        rr = plasterTone * 0.96 + (pR - plasterTone * 0.96) * paintAlive;
+        gg = plasterTone * 1.00 + (pG - plasterTone * 1.00) * paintAlive;
+        bb = plasterTone * 1.01 + (pB - plasterTone * 1.01) * paintAlive;
 
         if (isStripe) {
-          rr = 0.58 * (0.7 + grit * 0.3);
-          gg = 0.42 * (0.7 + grit * 0.3);
-          bb = 0.16 * (0.7 + grit * 0.3);
+          rr = 0.56 * (0.85 + mid * 0.15);
+          gg = 0.41 * (0.85 + mid * 0.15);
+          bb = 0.16 * (0.85 + mid * 0.15);
         }
 
-        // Weeping rust streaks & damp stains from ceiling
-        const rustS = smoothstep(0.64, 0.85, streak) * (topGrad * 0.8 + 0.28);
-        rr = rr * (1 - rustS) + 0.36 * rustS;
-        gg = gg * (1 - rustS) + 0.16 * rustS;
-        bb = bb * (1 - rustS) + 0.08 * rustS;
+        const rustS = smoothstep(0.68, 0.88, streak) * (topGrad * 0.65 + 0.18);
+        rr = rr * (1 - rustS) + 0.34 * rustS;
+        gg = gg * (1 - rustS) + 0.17 * rustS;
+        bb = bb * (1 - rustS) + 0.10 * rustS;
 
-        const darken = Math.max(seam * 0.65, botGrad * 0.55);
+        const darken = Math.max(seam * 0.52, botGrad * 0.42);
         rr *= 1 - darken;
         gg *= 1 - darken;
         bb *= 1 - darken;
 
-        // Painted dado slightly semi-gloss (~0.52), peeled raw plaster dead chalky matte (~0.96)!
-        rough = 0.94 - paintAlive * 0.38 + grit * 0.06;
+        // Semi-gloss painted dado catches clean cyan/amber strip reflections vs matte plaster above!
+        rough = 0.88 - paintAlive * 0.42;
       } else {
-        // Rough poured precast concrete panels with horizontal formwork grain, air pockets & tie holes
-        const formGrain = tileFbm(u * 0.5, v * 5.0, 12, 3, 2311);
-        const pitRaw = tileNoise(u, v, 48, 2347);
-        const pit = pitRaw < 0.17 ? (0.17 - pitRaw) * 4.2 : 0;
-
+        // Architectural precast concrete panels with crisp recessed bevel seams & tie-rod holes
+        const formGrain = tileFbm(u * 0.5, v * 3.5, 8, 2, 2311);
         const px = (x % (size >> 1)) / (size >> 1);
         const py = (y % (size >> 1)) / (size >> 1);
         const edge = Math.min(px, 1 - px, py, 1 - py);
-        const seam = 1 - smoothstep(0.0, 0.025, edge + (grit - 0.5) * 0.008);
+        const seam = 1 - smoothstep(0.0, 0.022, edge);
 
-        // Recessed tie-rod bolt holes with weeping vertical rust!
         let hole = 0;
         let holeRust = 0;
         for (const [hx, hy] of [
@@ -404,38 +381,38 @@ export function createSovietWallTextures(anisotropy: number, variant: 'teal' | '
           [0.82, 0.8],
         ]) {
           const dHole = Math.hypot(px - hx, py - hy);
-          hole = Math.max(hole, 1 - smoothstep(0.018, 0.036, dHole));
-          if (py >= hy && py <= hy + 0.34) {
+          hole = Math.max(hole, 1 - smoothstep(0.016, 0.032, dHole));
+          if (py >= hy && py <= hy + 0.28) {
             const dx = Math.abs(px - hx);
-            const drop = 1 - smoothstep(0.0, 0.028 + (py - hy) * 0.09, dx);
-            holeRust = Math.max(holeRust, drop * (1 - (py - hy) / 0.34) * (0.45 + streak * 0.55));
+            const drop = 1 - smoothstep(0.0, 0.022 + (py - hy) * 0.07, dx);
+            holeRust = Math.max(holeRust, drop * (1 - (py - hy) / 0.28) * (0.4 + streak * 0.45));
           }
         }
 
-        h = 0.56 + (macro - 0.5) * 0.18 + (formGrain - 0.5) * 0.18 + (grit - 0.5) * 0.30 + (fine - 0.5) * 0.20;
-        h -= pit * 0.45 + seam * 0.58 + hole * 0.72;
+        h = 0.58 + (macro - 0.5) * 0.10 + (formGrain - 0.5) * 0.07;
+        h -= seam * 0.42 + hole * 0.56;
 
-        const panelShade = ((Math.floor(x / (size >> 1)) + Math.floor(y / (size >> 1)) * 3) % 3 - 1) * 0.03;
-        let tone = 0.36 + panelShade + (macro - 0.5) * 0.14 + (formGrain - 0.5) * 0.07 + (grit - 0.5) * 0.12 + (fine - 0.5) * 0.06;
-        tone -= pit * 0.14 + seam * 0.24 + hole * 0.3;
+        const panelShade = ((Math.floor(x / (size >> 1)) + Math.floor(y / (size >> 1)) * 3) % 3 - 1) * 0.022;
+        let tone = 0.35 + panelShade + (macro - 0.5) * 0.08 + (formGrain - 0.5) * 0.04;
+        tone -= seam * 0.18 + hole * 0.24;
 
-        rr = tone * 0.96;
+        rr = tone * 0.94;
         gg = tone * 0.99;
-        bb = tone * 1.02;
+        bb = tone * 1.04;
 
-        const rAmt = Math.max(holeRust * 0.78, smoothstep(0.66, 0.88, streak) * topGrad * 0.65);
-        rr = rr * (1 - rAmt) + 0.38 * rAmt;
-        gg = gg * (1 - rAmt) + 0.16 * rAmt;
-        bb = bb * (1 - rAmt) + 0.08 * rAmt;
+        const rAmt = Math.max(holeRust * 0.62, smoothstep(0.68, 0.88, streak) * topGrad * 0.45);
+        rr = rr * (1 - rAmt) + 0.34 * rAmt;
+        gg = gg * (1 - rAmt) + 0.17 * rAmt;
+        bb = bb * (1 - rAmt) + 0.10 * rAmt;
 
-        rr *= 1 - botGrad * 0.48;
-        gg *= 1 - botGrad * 0.48;
-        bb *= 1 - botGrad * 0.48;
-        rough = 0.86 + pit * 0.10 + grit * 0.08 + rAmt * 0.08;
+        rr *= 1 - botGrad * 0.4;
+        gg *= 1 - botGrad * 0.4;
+        bb *= 1 - botGrad * 0.4;
+        rough = 0.80 + seam * 0.14 + rAmt * 0.10;
       }
 
       hField[i] = Math.max(0, Math.min(1, h));
-      rField[i] = Math.max(0.28, Math.min(1.0, rough));
+      rField[i] = Math.max(0.32, Math.min(0.98, rough));
       const o = i * 4;
       aData[o] = clampByte(rr * 255);
       aData[o + 1] = clampByte(gg * 255);
@@ -446,7 +423,7 @@ export function createSovietWallTextures(anisotropy: number, variant: 'teal' | '
   aCtx.putImageData(aImg, 0, 0);
 
   const roughC = writeGrayFieldToCanvas(rField, size);
-  const normalC = heightFieldToNormalCanvas(hField, size, variant === 'brick' ? 5.6 : 4.8);
+  const normalC = heightFieldToNormalCanvas(hField, size, variant === 'brick' ? 2.1 : 1.7);
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
     normalMap: finalizeTexture(normalC, false, anisotropy),
@@ -455,7 +432,7 @@ export function createSovietWallTextures(anisotropy: number, variant: 'teal' | '
 }
 
 /**
- * Rough gritty waffle-ribbed precast ceiling slab with damp mold patches & coarse aggregate.
+ * Clean waffle-ribbed precast ceiling slab — crisp structural ribs, zero shimmering noise!
  */
 export function createCeilingTextures(anisotropy: number): PBRTextureSet {
   const size = 512;
@@ -470,9 +447,8 @@ export function createCeilingTextures(anisotropy: number): PBRTextureSet {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const i = y * size + x;
-      const macro = tileFbm(u, v, 4, 4, 3083);
-      const grit = tileFbm(u, v, 48, 2, 3121, 0.65);
-      const fine = hashTile(x, y, size, 3169);
+      const macro = tileFbm(u, v, 4, 3, 3083);
+      const mid = tileFbm(u, v, 10, 2, 3121, 0.45);
 
       const ry = y % 128;
       const rx = x % 256;
@@ -483,30 +459,30 @@ export function createCeilingTextures(anisotropy: number): PBRTextureSet {
 
       hField[i] = Math.max(
         0,
-        Math.min(1, 0.36 + isRib * 0.42 - seam * 0.25 + (grit - 0.5) * 0.28 + (fine - 0.5) * 0.16),
+        Math.min(1, 0.38 + isRib * 0.36 - seam * 0.2 + (mid - 0.5) * 0.08),
       );
-      let tone = 0.20 + isRib * 0.09 - seam * 0.10 + (macro - 0.5) * 0.12 + (grit - 0.5) * 0.10;
-      tone *= 1 - smoothstep(0.6, 0.85, macro) * 0.45;
+      let tone = 0.21 + isRib * 0.08 - seam * 0.08 + (macro - 0.5) * 0.08;
+      tone *= 1 - smoothstep(0.62, 0.88, macro) * 0.35;
       const o = i * 4;
-      aData[o] = clampByte(tone * 255 * 0.96);
-      aData[o + 1] = clampByte(tone * 255 * 1.0);
-      aData[o + 2] = clampByte(tone * 255 * 1.04);
+      aData[o] = clampByte(tone * 255 * 0.92);
+      aData[o + 1] = clampByte(tone * 255 * 0.99);
+      aData[o + 2] = clampByte(tone * 255 * 1.06);
       aData[o + 3] = 255;
-      rField[i] = 0.86 + grit * 0.12;
+      rField[i] = 0.82 + (1 - isRib) * 0.1;
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
-    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 4.4), false, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.55), false, anisotropy),
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
   };
 }
 
 /**
- * Gritty riveted/corroded steel & diamond tread plate with pixel-level flaky rust scabs,
- * scratched bare steel edges, dielectric iron oxide metalnessMap & sharp Sobel normals!
+ * Clean Alien: Isolation brushed industrial steel & diamond tread plate with raised domical rivets
+ * and calm matte rust patches (ZERO static sparkle!).
  */
 export function createRustedSteelTextures(anisotropy: number, diamondPlate = false): PBRTextureSet {
   const size = 512;
@@ -523,24 +499,18 @@ export function createRustedSteelTextures(anisotropy: number, diamondPlate = fal
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const i = y * size + x;
-      const macro = tileFbm(u, v, 5, 4, seed, 0.56);
-      const mid = tileFbm(u, v, 20, 3, seed + 41, 0.62);
-      const grit = tileFbm(u, v, 64, 2, seed + 83, 0.68);
-      const fine = hashTile(x, y, size, seed + 131);
+      const macro = tileFbm(u, v, 4, 3, seed, 0.5);
+      const mid = tileFbm(u, v, 10, 2, seed + 41, 0.48);
+      const brush = tileFbm(u * 0.5, v * 8.0, 12, 2, seed + 173, 0.45);
 
-      // Anisotropic brushed rolling-mill steel grain
-      const brush = tileFbm(u * 0.7, v * 12.0, 16, 2, seed + 173);
+      const rustMask = smoothstep(0.60, 0.72, macro * 0.7 + mid * 0.3);
 
-      // Organic flaky rust scab mask!
-      const rustRaw = macro * 0.6 + mid * 0.3 + grit * 0.1;
-      const rustMask = smoothstep(0.54, 0.66, rustRaw);
-
-      let h = 0.62 + (brush - 0.5) * 0.09 + (fine - 0.5) * 0.08;
-      let metal = 0.94;
-      let rough = 0.34 + (brush - 0.5) * 0.14;
-      let rC = 0.30 + (brush - 0.5) * 0.08;
-      let gC = 0.34 + (brush - 0.5) * 0.08;
-      let bC = 0.37 + (brush - 0.5) * 0.09;
+      let h = 0.62 + (brush - 0.5) * 0.04;
+      let metal = 0.92;
+      let rough = 0.36 + (brush - 0.5) * 0.08;
+      let rC = 0.31 + (brush - 0.5) * 0.05;
+      let gC = 0.36 + (brush - 0.5) * 0.05;
+      let bC = 0.40 + (brush - 0.5) * 0.06;
 
       if (diamondPlate) {
         const cell = 32;
@@ -551,26 +521,24 @@ export function createRustedSteelTextures(anisotropy: number, diamondPlate = fal
         const alt = (cx + cy) & 1;
         const rx = alt ? (lx + ly) * 0.7071 : (lx - ly) * 0.7071;
         const ry = alt ? (-lx + ly) * 0.7071 : (lx + ly) * 0.7071;
-        const lug = (1 - smoothstep(7.5, 9.8, Math.abs(rx))) * (1 - smoothstep(2.0, 3.6, Math.abs(ry)));
-        h += lug * 0.38;
-        rough = Math.max(0.18, rough - lug * 0.16);
-        rC += lug * 0.12;
-        gC += lug * 0.13;
-        bC += lug * 0.14;
+        const lug = (1 - smoothstep(7.2, 9.6, Math.abs(rx))) * (1 - smoothstep(1.9, 3.5, Math.abs(ry)));
+        h += lug * 0.30;
+        rough = Math.max(0.22, rough - lug * 0.14);
+        rC += lug * 0.10;
+        gC += lug * 0.11;
+        bC += lug * 0.12;
       } else {
-        // Welded panel seam + raised domical rivets with chipped rings
         const px = x % (size >> 1);
         const py = y % (size >> 1);
         const seamDist = Math.min(px, (size >> 1) - px, py, (size >> 1) - py);
-        const seam = 1 - smoothstep(0.0, 3.6, seamDist);
-        const wornEdge = smoothstep(3.2, 6.0, seamDist) * (1 - smoothstep(6.0, 12.0, seamDist));
-        h -= seam * 0.44;
-        rC += wornEdge * 0.12;
-        gC += wornEdge * 0.13;
-        bC += wornEdge * 0.14;
-        rough -= wornEdge * 0.14;
+        const seam = 1 - smoothstep(0.0, 3.4, seamDist);
+        const wornEdge = smoothstep(3.0, 5.8, seamDist) * (1 - smoothstep(5.8, 12.0, seamDist));
+        h -= seam * 0.36;
+        rC += wornEdge * 0.09;
+        gC += wornEdge * 0.10;
+        bC += wornEdge * 0.11;
+        rough -= wornEdge * 0.1;
 
-        // Domical rivets along panel border
         const rivetRow = py < 22 || py > (size >> 1) - 22 || px < 22 || px > (size >> 1) - 22;
         if (rivetRow) {
           const rx = ((px - 12) % 32 + 32) % 32 - 16;
@@ -578,29 +546,28 @@ export function createRustedSteelTextures(anisotropy: number, diamondPlate = fal
           const dRiv = Math.hypot(rx, ry);
           if (dRiv < 6.5) {
             const dome = Math.sqrt(Math.max(0, 1 - (dRiv / 6.5) ** 2));
-            h += dome * 0.32;
-            rC += dome * 0.16;
-            gC += dome * 0.17;
-            bC += dome * 0.18;
-            rough = Math.max(0.22, rough - dome * 0.12);
+            h += dome * 0.28;
+            rC += dome * 0.13;
+            gC += dome * 0.14;
+            bC += dome * 0.15;
+            rough = Math.max(0.24, rough - dome * 0.1);
           }
         }
       }
 
-      // Flaky scabbed iron-oxide rust (pitted low height, dead matte dielectric!)
-      h -= rustMask * (0.14 + (1 - grit) * 0.24 + fine * 0.08);
-      const rustR = 0.40 + (mid - 0.5) * 0.22 + (grit - 0.5) * 0.16;
-      const rustG = 0.17 + (mid - 0.5) * 0.10 + (grit - 0.5) * 0.08;
-      const rustB = 0.07 + (mid - 0.5) * 0.05;
+      h -= rustMask * 0.12;
+      const rustR = 0.36 + (mid - 0.5) * 0.12;
+      const rustG = 0.16 + (mid - 0.5) * 0.06;
+      const rustB = 0.09 + (mid - 0.5) * 0.03;
       rC = rC + (rustR - rC) * rustMask;
       gC = gC + (rustG - gC) * rustMask;
       bC = bC + (rustB - bC) * rustMask;
-      metal = metal * (1 - rustMask * 0.94);
-      rough = rough + (0.94 - rough) * rustMask;
+      metal = metal * (1 - rustMask * 0.88);
+      rough = rough + (0.90 - rough) * rustMask;
 
       hField[i] = Math.max(0, Math.min(1, h));
-      rField[i] = Math.max(0.16, Math.min(1, rough));
-      mField[i] = Math.max(0.04, Math.min(1, metal));
+      rField[i] = Math.max(0.2, Math.min(0.98, rough));
+      mField[i] = Math.max(0.08, Math.min(1, metal));
 
       const o = i * 4;
       aData[o] = clampByte(rC * 255);
@@ -613,14 +580,14 @@ export function createRustedSteelTextures(anisotropy: number, diamondPlate = fal
 
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
-    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 5.2), false, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.85), false, anisotropy),
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
     metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
   };
 }
 
 /**
- * Gritty painted rusted pipe with flanged weld collars, flaking oxide scabs & condensation streaks.
+ * Clean painted industrial pipe with flanged weld collars & subtle condensation streaks.
  */
 export function createPipeTextures(anisotropy: number, baseColor: string): PBRTextureSet {
   const size = 256;
@@ -638,21 +605,20 @@ export function createPipeTextures(anisotropy: number, baseColor: string): PBRTe
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const i = y * size + x;
-      const macro = tileFbm(u, v, 4, 4, seed);
-      const grit = tileFbm(u, v, 32, 2, seed + 71, 0.65);
-      const fine = hashTile(x, y, size, seed + 139);
-      const drip = smoothstep(0.68, 0.88, tileFbm(u * 4, v * 0.5, 6, 3, seed + 193));
+      const macro = tileFbm(u, v, 4, 3, seed);
+      const mid = tileFbm(u, v, 10, 2, seed + 71, 0.45);
+      const drip = smoothstep(0.68, 0.88, tileFbm(u * 3, v * 0.5, 4, 2, seed + 193));
 
-      const rust = smoothstep(0.54, 0.70, macro * 0.68 + grit * 0.32);
+      const rust = smoothstep(0.62, 0.78, macro * 0.7 + mid * 0.3);
       const collar = 1 - smoothstep(0, 6, Math.abs((y % 64) - 32));
 
-      hField[i] = Math.max(0, Math.min(1, 0.55 + collar * 0.38 - rust * 0.22 + (grit - 0.5) * 0.22 + (fine - 0.5) * 0.14));
-      let rC = col.r * (0.8 + grit * 0.4);
-      let gC = col.g * (0.8 + grit * 0.4);
-      let bC = col.b * (0.8 + grit * 0.4);
-      rC = rC + (0.40 - rC) * rust;
+      hField[i] = Math.max(0, Math.min(1, 0.56 + collar * 0.32 - rust * 0.12 + (mid - 0.5) * 0.06));
+      let rC = col.r * (0.9 + mid * 0.2);
+      let gC = col.g * (0.9 + mid * 0.2);
+      let bC = col.b * (0.9 + mid * 0.2);
+      rC = rC + (0.36 - rC) * rust;
       gC = gC + (0.16 - gC) * rust;
-      bC = bC + (0.07 - bC) * rust;
+      bC = bC + (0.09 - bC) * rust;
 
       const o = i * 4;
       aData[o] = clampByte(rC * 255);
@@ -660,15 +626,15 @@ export function createPipeTextures(anisotropy: number, baseColor: string): PBRTe
       aData[o + 2] = clampByte(bC * 255);
       aData[o + 3] = 255;
 
-      rField[i] = Math.max(0.18, Math.min(1, (0.58 + rust * 0.38) * (1 - drip * 0.55)));
-      mField[i] = Math.max(0.05, 0.65 + collar * 0.3 - rust * 0.6);
+      rField[i] = Math.max(0.22, Math.min(0.96, (0.46 + rust * 0.42) * (1 - drip * 0.4)));
+      mField[i] = Math.max(0.1, 0.7 + collar * 0.25 - rust * 0.55);
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
-    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 4.2), false, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.45), false, anisotropy),
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
     metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
   };
@@ -910,7 +876,7 @@ export function createPuddleDecalTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Coarse crushed-stone wet exterior asphalt with pixel-level gravel bump & tar crack seams.
+ * Smooth wet exterior asphalt road with gentle rain sheen & clean tar cracks — zero gravel snow!
  */
 export function createWetAsphaltTextures(anisotropy: number): PBRTextureSet {
   const size = 512;
@@ -926,28 +892,27 @@ export function createWetAsphaltTextures(anisotropy: number): PBRTextureSet {
       const u = x / size;
       const i = y * size + x;
       const macro = tileFbm(u, v, 4, 3, 9917);
-      const gravel = hashTile(x, y, size, 9949);
-      const pebble = tileFbm(u, v, 64, 2, 9973, 0.72);
-      const wet = smoothstep(0.50, 0.70, macro);
-      const crackN = Math.abs(tileFbm(u, v, 6, 4, 9991) - 0.5);
-      const crack = 1 - smoothstep(0.004, 0.018, crackN);
+      const mid = tileFbm(u, v, 14, 2, 9973, 0.45);
+      const wet = smoothstep(0.48, 0.70, macro);
+      const crackN = Math.abs(tileFbm(u, v, 5, 3, 9991) - 0.5);
+      const crack = (1 - smoothstep(0.003, 0.014, crackN)) * 0.65;
 
-      hField[i] = Math.max(0, Math.min(1, 0.45 + (pebble - 0.5) * 0.46 + (gravel - 0.5) * 0.34 - crack * 0.48));
-      const vTone = (0.10 + pebble * 0.11 + gravel * 0.06) * (1 - wet * 0.42) * (1 - crack * 0.65);
+      hField[i] = Math.max(0, Math.min(1, 0.52 + (mid - 0.5) * 0.14 - crack * 0.28));
+      const vTone = (0.12 + mid * 0.06) * (1 - wet * 0.36) * (1 - crack * 0.55);
       const o = i * 4;
-      aData[o] = clampByte(vTone * 255 * 0.96);
-      aData[o + 1] = clampByte(vTone * 255 * 1.0);
-      aData[o + 2] = clampByte(vTone * 255 * 1.05);
+      aData[o] = clampByte(vTone * 255 * 0.92);
+      aData[o + 1] = clampByte(vTone * 255 * 0.99);
+      aData[o + 2] = clampByte(vTone * 255 * 1.06);
       aData[o + 3] = 255;
 
-      rField[i] = Math.max(0.10, (0.76 + pebble * 0.20) * (1 - wet * 0.74));
+      rField[i] = Math.max(0.18, (0.76 + mid * 0.12) * (1 - wet * 0.65));
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
-    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 4.8), false, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.45), false, anisotropy),
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
   };
 }

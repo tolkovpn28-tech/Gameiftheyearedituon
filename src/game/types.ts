@@ -113,6 +113,7 @@ export interface CutsceneFrame {
   caption: string;
   timecode: string;
   progress: number;
+  fade?: number;
 }
 
 export interface RadarBlip {

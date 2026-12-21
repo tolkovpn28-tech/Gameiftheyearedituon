@@ -63,11 +63,19 @@ export function GameHud({
   if ((hud.phase === 'cutscene' || hud.phase === 'transform') && hud.cutscene) {
     const isTransform = hud.phase === 'transform';
     const accentColor = isTransform ? '#ff5542' : '#d1a35a';
+    const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+        {/* Impact eye-blink / smooth cinema fade */}
+        {fadeOpacity > 0.005 && (
+          <div
+            className="pointer-events-none fixed inset-0 bg-[#040608]"
+            style={{ opacity: fadeOpacity }}
+          />
+        )}
         {/* Top soft gradient letterbox */}
         <div
-          className="h-[13vh] min-h-[48px] w-full flex items-start justify-between px-5 sm:px-10 pt-3 sm:pt-5"
+          className="relative z-10 h-[13vh] min-h-[48px] w-full flex items-start justify-between px-5 sm:px-10 pt-3 sm:pt-5"
           style={{
             background: isTransform
               ? 'linear-gradient(to bottom, rgba(20,3,3,0.94) 0%, rgba(20,3,3,0.68) 62%, rgba(20,3,3,0) 100%)'
@@ -94,7 +102,7 @@ export function GameHud({
 
         {/* Bottom cinema caption gradient */}
         <div
-          className="h-[19vh] min-h-[76px] w-full flex flex-col items-center justify-end gap-2.5 px-5 sm:px-12 pb-4 sm:pb-6"
+          className="relative z-10 h-[19vh] min-h-[76px] w-full flex flex-col items-center justify-end gap-2.5 px-5 sm:px-12 pb-4 sm:pb-6"
           style={{
             background: isTransform
               ? 'linear-gradient(to top, rgba(20,3,3,0.96) 0%, rgba(20,3,3,0.7) 58%, rgba(20,3,3,0) 100%)'

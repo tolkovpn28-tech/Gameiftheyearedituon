@@ -192,6 +192,10 @@ export class FactoryGameEngine {
   private trenchGroanPlayed = false;
   private trenchCollapsePlayed = false;
   private trenchImpactPlayed = false;
+  private wakeGroanPlayed = false;
+  private ladderClimbPlayed = false;
+  private ladderClimbSecondPlayed = false;
+  private exhaustedGroanCooldown = 0;
   private lastCutsceneFrame: CutsceneFrame | null = null;
   private hudEmitAccum = 0;
   private radarSweepAngle = 0;
@@ -515,6 +519,12 @@ export class FactoryGameEngine {
     this.trenchGroanPlayed = false;
     this.trenchCollapsePlayed = false;
     this.trenchImpactPlayed = false;
+    this.wakeGroanPlayed = false;
+    this.ladderClimbPlayed = false;
+    this.ladderClimbSecondPlayed = false;
+    this.exhaustedGroanCooldown = 0;
+    this.audio.stopTapeVoice();
+    this.audio.setTapeDucked(false);
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
     this.powerRestored = false;
@@ -667,6 +677,7 @@ export class FactoryGameEngine {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
     this.keys.clear();
+    this.audio.setTapeDucked(true);
     this.exitPointerLockSafe();
     this.emitHud();
   }
@@ -674,6 +685,7 @@ export class FactoryGameEngine {
   public resumeGame() {
     if (this.phase !== 'paused') return;
     this.audio.unlock();
+    this.audio.setTapeDucked(false);
     this.activeNote = null;
     this.phase = 'playing';
     this.requestPointerLockSafe();
@@ -815,7 +827,7 @@ export class FactoryGameEngine {
     this.subtitle = { speaker, text, urgent };
     const maxDur = speaker === 'Кассета' ? 14.0 : 6.2;
     this.subtitleTimer = Math.max(3.6, Math.min(maxDur, text.length * 0.08));
-    if (speaker === 'Денчик' || speaker === 'Монстр Денис' || speaker === 'Саня' || speaker === 'Кассета') {
+    if (speaker === 'Денчик' || speaker === 'Монстр Денис' || speaker === 'Саня') {
       this.audio.speak(text, speaker);
     }
   }
@@ -1135,6 +1147,9 @@ export class FactoryGameEngine {
         }
         this.audio.playTapeClick();
         this.showSubtitle('Кассета', tp.transcript, false);
+        this.audio.playTapeVoice(tp.id, tp.transcript, (dur) => {
+          this.subtitleTimer = Math.max(this.subtitleTimer, dur);
+        });
         const denisDist = Math.hypot(this.denisX - tp.x, this.denisZ - tp.z);
         if (denisDist < 26) {
           this.noiseLevel = Math.max(this.noiseLevel, 0.55);
@@ -1545,6 +1560,7 @@ export class FactoryGameEngine {
         // ignore
       }
     }
+    this.audio.stopTapeVoice();
     this.audio.playPickup('fuse');
     this.showSubtitle('Завод', 'Вы вырвались с Завода №13! Ночная смена окончена.');
     this.emitHud();
@@ -1584,9 +1600,14 @@ export class FactoryGameEngine {
       const isCrouch = this.crouching || crouchHold;
       const wantSprint = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && moving && !isCrouch && this.stamina > 6;
 
+      this.exhaustedGroanCooldown = Math.max(0, this.exhaustedGroanCooldown - dt);
       this.sprinting = wantSprint;
       if (this.sprinting) {
         this.stamina = Math.max(0, this.stamina - STAMINA_DRAIN_PER_SEC * dt);
+        if (this.stamina <= 6 && this.exhaustedGroanCooldown <= 0) {
+          this.exhaustedGroanCooldown = 12.0;
+          this.audio.playWakeGroan(0.32);
+        }
       } else {
         this.stamina = Math.min(100, this.stamina + STAMINA_RECOVER_PER_SEC * dt);
       }
@@ -2254,6 +2275,25 @@ export class FactoryGameEngine {
         this.trenchImpactPlayed = true;
         this.audio.playTrenchImpact();
       }
+      if (this.cutsceneTime >= 14.3 && !this.wakeGroanPlayed) {
+        this.wakeGroanPlayed = true;
+        this.audio.playWakeGroan(0.84);
+      }
+      if (this.cutsceneTime >= 18.15 && !this.ladderClimbPlayed) {
+        this.ladderClimbPlayed = true;
+        this.audio.playLadderClimb(0.82);
+      }
+      if (this.cutsceneTime >= 19.05 && !this.ladderClimbSecondPlayed) {
+        this.ladderClimbSecondPlayed = true;
+        this.audio.playLadderClimb(0.76);
+      }
+      this.audio.updateAmbience(
+        this.simTime,
+        this.cutsceneTime >= 11.15 && this.cutsceneTime < 21.4 ? 0.35 : 0.08,
+        false,
+        false,
+        false,
+      );
       this.lastCutsceneFrame = evaluateIntroCutscene(
         this.cutsceneTime,
         this.map,

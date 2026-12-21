@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#06090c"/>
+  <rect x="34" y="34" width="444" height="444" fill="none" stroke="#c99d57" stroke-opacity="0.32" stroke-width="6"/>
+  <!-- Yellow Soviet hard hat dome -->
+  <path d="M126 236 C126 142 184 102 256 102 C328 102 386 142 386 236 Z" fill="#d4a124"/>
+  <rect x="240" y="96" width="32" height="92" rx="6" fill="#e6b83f"/>
+  <rect x="108" y="226" width="296" height="24" rx="10" fill="#b9891b"/>
+  <!-- Dark welding mask shield -->
+  <path d="M148 250 H364 L344 398 Q256 428 168 398 Z" fill="#181d22" stroke="#3c444c" stroke-width="8"/>
+  <!-- Glowing amber-red visor slit -->
+  <rect x="182" y="286" width="148" height="36" rx="6" fill="#ff4210"/>
+  <rect x="192" y="295" width="128" height="18" rx="4" fill="#ffb142"/>
+  <!-- Subtle grille lines -->
+  <rect x="210" y="352" width="92" height="10" rx="4" fill="#2e353d"/>
+  <rect x="224" y="372" width="64" height="10" rx="4" fill="#2e353d"/>
+</svg>

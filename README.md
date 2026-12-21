@@ -1,11 +1,72 @@
-<div align="center">
+# ДЕНИС: ПОСЛЕДНЯЯ СМЕНА (Завод №13)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Браузерный 3D-хоррор от первого лица на **React + TypeScript + Three.js + Vite** с поддержкой PWA, мобильного сенсорного управления и автоматической сборки Android APK через GitHub Actions.
 
-  <h1>Built with AI Studio</h2>
+## Быстрый запуск в VS Code
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. Установите **Node.js 20+** (если ещё не установлен).
+2. Откройте папку проекта в VS Code и выполните в терминале:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+```bash
+npm install
+npm run dev
+```
 
-</div>
+3. Откройте в браузере: `http://localhost:3000`
+
+### Проверка и сборка
+
+```bash
+npm run lint     # Проверка типов TypeScript
+npm run build    # Сборка продакшн-версии в папку dist/
+npm run preview  # Локальный просмотр собранной версии
+```
+
+## Сборка Android APK (GitHub Actions)
+
+В репозитории уже настроены `capacitor.config.json` и `.github/workflows/build-apk.yml`:
+1. Запушьте проект в свой репозиторий на GitHub.
+2. Откройте вкладку **Actions** → **Build Android APK** → нажмите **Run workflow**.
+3. После завершения скачайте готовый APK из раздела **Artifacts**.
+
+## Структура проекта
+
+```text
+├── index.html                  # Точка входа HTML и метатеги
+├── vite.config.ts              # Конфигурация Vite + PWA
+├── capacitor.config.json       # Конфигурация мобильного приложения (Android)
+├── .github/workflows/
+│   └── build-apk.yml           # Автосборка Android APK на GitHub Actions
+└── src/
+    ├── App.tsx                 # Корневой компонент и привязка игрового движка
+    ├── index.css               # Глобальные стили (Tailwind CSS)
+    ├── components/
+    │   ├── GameHud.tsx         # Игровой HUD, кассеты, подсказки, субтитры
+    │   ├── GameScreens.tsx     # Главное меню, пауза, настройки, победа/поражение
+    │   ├── MobileControls.tsx  # Сенсорный джойстик и кнопки для телефона
+    │   ├── PWAInstallButton.tsx# Установка игры на экран телефона (PWA)
+    │   └── RadarAndMap.tsx     # Радар и разворачиваемая схема завода (M)
+    └── game/
+        ├── engine.ts           # Главный цикл игры, камера, ИИ, физика, постобработка
+        ├── factoryMap.ts       # Архитектурная карта завода №13, навигация, коллизии
+        ├── factoryBuilder.ts   # Построение цехов, печей, кранов, мостика, света и частиц
+        ├── denisModel.ts       # Высокополигональная модель Дениса и его мутации
+        ├── playerBody.ts       # Видимое тело Сани от первого лица + фонарик в руке
+        ├── cutscene.ts         # Сюжетная вступительная катсцена и трансформация Дениса
+        ├── materials.ts        # Библиотека PBR-материалов
+        ├── textures.ts         # Процедурные текстуры 1K (бетон, кирпич, металл, ткань, кожа)
+        ├── signTextures.ts     # Процедурные советские вывески и таблички
+        ├── audio.ts            # Процедурный звук (реверберация, шаги, гул, сирена, кассеты)
+        ├── constants.ts        # Баланс, фразы персонажей, тексты кассет и записок
+        └── types.ts            # Типы TypeScript
+```
+
+## Управление (ПК)
+
+- `WASD` / стрелки — движение
+- Мышь — обзор (клик по экрану для захвата курсора)
+- `Shift` — бег, `C` / `Ctrl` — присед
+- `F` — фонарик, `E` — взаимодействие / прятаться в шкаф
+- `Space` — задержать дыхание в шкафу
+- `Q` — бросить болт (отвлечение), `V` — крикнуть
+- `M` / `Tab` — карта завода, `Esc` — пауза

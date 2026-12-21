@@ -1,0 +1,16 @@
+{
+  "appId": "com.factory13.shift",
+  "appName": "Завод 13: Смена",
+  "webDir": "dist",
+  "backgroundColor": "#06090c",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#06090c"
+  }
+}

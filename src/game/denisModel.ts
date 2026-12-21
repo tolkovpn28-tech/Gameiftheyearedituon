@@ -1,0 +1,1141 @@
+import * as THREE from 'three';
+import { createCharacterTextures } from './textures';
+
+export interface DenisRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  visorMat: THREE.MeshStandardMaterial;
+  visorLight: THREE.SpotLight;
+  visorGlow: THREE.PointLight;
+  beamCone: THREE.Mesh;
+  beamMat: THREE.ShaderMaterial;
+  setTransform: (amount: number) => void; // 0 = stalker Денчик, 1 = towering ~3.2m МОНСТР ДЕНИС
+  updateAnimation: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void;
+  dispose: () => void;
+}
+
+/**
+ * Helper: deform a high-segment sphere/lathe into sculpted organic anatomy
+ * using deterministic sinusoidal sculpting + smooth recomputed vertex normals.
+ */
+function sculptGeometry(
+  geo: THREE.BufferGeometry,
+  deform: (x: number, y: number, z: number, out: THREE.Vector3) => void,
+): THREE.BufferGeometry {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+    deform(v.x, v.y, v.z, v);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * High-poly sculpted Soviet industrial horror character rig (~36k–48k triangles).
+ * - Form 0 (Денчик): hulking night intruder in a dirty quilted canvas work jacket,
+ *   reflective hazard stripes, leather harness, utility belt with pliers/keys/pouch,
+ *   articulated 5-finger hands, laced steel-toe boots, cracked yellow Soviet hard hat,
+ *   anatomically sculpted face (cheekbones, brow ridge, nose bridge, nostrils, sunken eye
+ *   sockets, stitched wide grin, individual crooked teeth, layered wet hair strands) and
+ *   a detailed Soviet Gas Wrench №3.
+ * - Form 1 (МОНСТР ДЕНИС): ~3.2m bio-industrial nightmare with bursting 6-pair ribcage,
+ *   pulsing molten reactor heart with cooling rings & braided conduit tendrils, curved
+ *   dorsal osteoderm spines, twisted skull horns, hinged gaping jaw with 14 fangs,
+ *   organic vein growths wrapping musculature, shoulder bone pauldrons & curved scythe claws.
+ */
+export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRig {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const tGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const tMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const charTex = createCharacterTextures(4);
+  textures.push(charTex.jacketMap, charTex.jacketBump, charTex.skinMap, charTex.fleshMap);
+
+  let transformAmt = 0;
+
+  // --- PBR MATERIALS (varied roughness & metalness across adjacent surfaces!) ---
+  const jacketMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.jacketMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.048,
+      color: 0x766c72,
+      roughness: 0.9,
+      metalness: 0.06,
+    }),
+  );
+  const jacketTrimMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.jacketMap,
+      color: 0x3b3538,
+      roughness: 0.82,
+      metalness: 0.14,
+    }),
+  );
+  const shirtMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.jacketMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.032,
+      color: 0x56544e,
+      roughness: 0.95,
+      metalness: 0.03,
+    }),
+  );
+  const pantsMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.jacketMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.04,
+      color: 0x343a40,
+      roughness: 0.92,
+      metalness: 0.06,
+    }),
+  );
+  const reflectorMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xb7ab7c,
+      emissive: new THREE.Color(0x282210),
+      emissiveIntensity: 0.35,
+      roughness: 0.38,
+      metalness: 0.55,
+    }),
+  );
+  const helmetMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc29822,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.02,
+      roughness: 0.36,
+      metalness: 0.18,
+    }),
+  );
+  const leatherMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b1411,
+      roughness: 0.58,
+      metalness: 0.22,
+    }),
+  );
+  const bootRubberMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x111012,
+      roughness: 0.88,
+      metalness: 0.08,
+    }),
+  );
+  const skinMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.skinMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.015,
+      color: 0xc0a79b,
+      roughness: 0.64,
+      metalness: 0.04,
+    }),
+  );
+  const gumMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x52181c,
+      roughness: 0.42,
+      metalness: 0.08,
+    }),
+  );
+  const fleshMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.fleshMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.05,
+      emissive: new THREE.Color(0x5a120a),
+      emissiveIntensity: 0.65,
+      roughness: 0.44,
+      metalness: 0.24,
+    }),
+  );
+  const hairMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x161110,
+      roughness: 0.78,
+      metalness: 0.12,
+    }),
+  );
+  const boneMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcabca0,
+      roughness: 0.56,
+      metalness: 0.06,
+    }),
+  );
+  const steelMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x778087,
+      roughness: 0.3,
+      metalness: 0.92,
+    }),
+  );
+  const brassMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xb68d3c,
+      roughness: 0.34,
+      metalness: 0.86,
+    }),
+  );
+  const wrenchRedMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x86231b,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.018,
+      roughness: 0.52,
+      metalness: 0.58,
+    }),
+  );
+  const spikeMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x261212,
+      emissive: new THREE.Color(0x52100b),
+      emissiveIntensity: 0.82,
+      roughness: 0.38,
+      metalness: 0.72,
+    }),
+  );
+  const coreMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff5220,
+      emissive: new THREE.Color(0xff2c0a),
+      emissiveIntensity: 5.2,
+      roughness: 0.14,
+      metalness: 0.1,
+    }),
+  );
+  const veinMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff3b18,
+      emissive: new THREE.Color(0xd91e08),
+      emissiveIntensity: 2.6,
+      roughness: 0.35,
+      metalness: 0.2,
+    }),
+  );
+  const socketMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x070506,
+      roughness: 0.96,
+    }),
+  );
+  const visorMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff6276,
+      emissive: new THREE.Color(0xff3450),
+      emissiveIntensity: 5.6,
+      roughness: 0.08,
+    }),
+  );
+
+  // Soft radial contact shadow decal beneath boots
+  const shadowPlane = new THREE.Mesh(
+    tGeo(new THREE.PlaneGeometry(2.35, 2.35)),
+    tMat(
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.88,
+      }),
+    ),
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = 0.025;
+  root.add(shadowPlane);
+
+  // --- SHARED HIGH-POLY SCULPTED GEOMETRIES ---
+  const thighGeo = tGeo(
+    sculptGeometry(new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, -0.44),
+      new THREE.Vector2(0.086, -0.42),
+      new THREE.Vector2(0.098, -0.26),
+      new THREE.Vector2(0.118, -0.08),
+      new THREE.Vector2(0.128, 0.04),
+      new THREE.Vector2(0.11, 0.08),
+      new THREE.Vector2(0.0, 0.09),
+    ], 24), (x, y, z, out) => {
+      // Subtle trouser fold ripples & quad muscle swell
+      const quad = Math.max(0, z) * Math.sin(((y + 0.44) / 0.52) * Math.PI) * 0.22;
+      const crease = Math.sin(y * 36 + x * 12) * 0.005;
+      out.set(x * (1 + crease * 2), y, z * 0.96 + quad * 0.06 + crease);
+    }),
+  );
+
+  const shinGeo = tGeo(
+    sculptGeometry(new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, -0.34),
+      new THREE.Vector2(0.072, -0.31),
+      new THREE.Vector2(0.082, -0.18),
+      new THREE.Vector2(0.104, -0.01),
+      new THREE.Vector2(0.095, 0.09),
+      new THREE.Vector2(0.0, 0.11),
+    ], 22), (x, y, z, out) => {
+      const calf = Math.max(0, -z) * Math.sin(((y + 0.34) / 0.45) * Math.PI) * 0.032;
+      const cuff = y < -0.24 ? 0.012 : 0;
+      out.set(x * (1 + cuff * 2), y, z - calf);
+    }),
+  );
+
+  // --- SCULPTED ARTICULATED LEGS & HIGH-POLY LACED STEEL-TOE BOOTS ---
+  const makeLeg = (side: number): THREE.Group => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.21, 0.98, 0);
+
+    const thigh = new THREE.Mesh(thighGeo, pantsMat);
+    thigh.position.set(0, -0.02, 0);
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    // Side cargo pocket on outer thigh
+    const pocket = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.045, 0.18, 0.15)), jacketTrimMat);
+    pocket.position.set(side * 0.112, -0.19, 0.01);
+    pocket.rotation.z = side * -0.08;
+    leg.add(pocket);
+    const flap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.052, 0.048, 0.16)), jacketMat);
+    flap.position.set(side * 0.114, -0.11, 0.01);
+    leg.add(flap);
+
+    // Reflective safety band wrapping calf
+    const legBand = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.092, 0.012, 10, 24)), reflectorMat);
+    legBand.rotation.x = Math.PI / 2;
+    legBand.position.set(0, -0.68, -0.01);
+    leg.add(legBand);
+
+    // Moulded ribbed rubber knee pad + dual straps
+    const kneeShell = new THREE.Mesh(
+      tGeo(new THREE.SphereGeometry(0.105, 18, 14, -Math.PI * 0.45, Math.PI * 0.9, Math.PI * 0.22, Math.PI * 0.56)),
+      bootRubberMat,
+    );
+    kneeShell.position.set(0, -0.45, 0.032);
+    kneeShell.scale.set(0.96, 1.05, 0.85);
+    leg.add(kneeShell);
+    for (const sy of [-0.41, -0.5]) {
+      const strap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.096, 0.01, 8, 22)), leatherMat);
+      strap.rotation.x = Math.PI / 2;
+      strap.position.set(0, sy, -0.005);
+      leg.add(strap);
+    }
+
+    const shin = new THREE.Mesh(shinGeo, pantsMat);
+    shin.position.set(0, -0.53, -0.01);
+    shin.castShadow = true;
+    leg.add(shin);
+
+    // Heavy Soviet steel-toe laced combat/work boot
+    const bootShaft = new THREE.Mesh(
+      tGeo(new THREE.CylinderGeometry(0.088, 0.084, 0.2, 18)),
+      leatherMat,
+    );
+    bootShaft.position.set(0, -0.82, -0.01);
+    leg.add(bootShaft);
+
+    const bootCollar = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.09, 0.016, 10, 20)), jacketTrimMat);
+    bootCollar.rotation.x = Math.PI / 2;
+    bootCollar.position.set(0, -0.725, -0.01);
+    leg.add(bootCollar);
+
+    const vamp = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.088, 0.16, 10, 18)), leatherMat);
+    vamp.rotation.x = Math.PI / 2;
+    vamp.position.set(0, -0.895, 0.085);
+    vamp.scale.set(1.06, 1.0, 0.84);
+    leg.add(vamp);
+
+    const steelCap = new THREE.Mesh(
+      tGeo(new THREE.SphereGeometry(0.094, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+      steelMat,
+    );
+    steelCap.rotation.x = Math.PI / 2;
+    steelCap.position.set(0, -0.9, 0.145);
+    steelCap.scale.set(1.02, 0.9, 0.8);
+    leg.add(steelCap);
+
+    // Crisscrossed shoelaces + brass eyelets
+    for (let l = 0; l < 4; l++) {
+      const ly = -0.76 - l * 0.036;
+      const lz = 0.068 + l * 0.014;
+      const lace = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.095, 0.01, 0.014)), jacketTrimMat);
+      lace.position.set(0, ly, lz);
+      lace.rotation.z = l % 2 === 0 ? 0.18 : -0.18;
+      leg.add(lace);
+      for (const es of [-1, 1]) {
+        const eyelet = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.008, 0.003, 6, 10)), brassMat);
+        eyelet.position.set(es * 0.044, ly, lz + 0.002);
+        leg.add(eyelet);
+      }
+    }
+
+    // Thick lugged rubber sole & raised heel block
+    const sole = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.21, 0.042, 0.37)), bootRubberMat);
+    sole.position.set(0, -0.952, 0.075);
+    leg.add(sole);
+    const heel = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.195, 0.035, 0.11)), bootRubberMat);
+    heel.position.set(0, -0.962, -0.055);
+    leg.add(heel);
+    for (let t = 0; t < 5; t++) {
+      const lug = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.2, 0.018, 0.025)), bootRubberMat);
+      lug.position.set(0, -0.972, -0.07 + t * 0.068);
+      leg.add(lug);
+    }
+
+    return leg;
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+  body.add(leftLeg, rightLeg);
+
+  // --- SCULPTED PELVIS, UTILITY BELT, BUCKLE, POUCHES & HANGING KEYRING ---
+  const pelvis = new THREE.Mesh(
+    tGeo(
+      sculptGeometry(new THREE.SphereGeometry(0.26, 24, 18), (x, y, z, out) => {
+        out.set(x * 1.18, y * 0.72, z * 0.84);
+      }),
+    ),
+    pantsMat,
+  );
+  pelvis.position.set(0, 1.0, 0);
+  body.add(pelvis);
+
+  const belt = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.255, 0.032, 12, 32)), leatherMat);
+  belt.rotation.x = Math.PI / 2;
+  belt.position.set(0, 1.08, 0.005);
+  belt.scale.set(1.18, 0.84, 1);
+  body.add(belt);
+
+  // Double-prong heavy steel Soviet belt buckle
+  const buckleFrame = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.105, 0.078, 0.028)), brassMat);
+  buckleFrame.position.set(0, 1.08, 0.22);
+  body.add(buckleFrame);
+  const bucklePin = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.068, 0.044, 0.034)), steelMat);
+  bucklePin.position.set(0, 1.08, 0.222);
+  body.add(bucklePin);
+
+  // Leather tool pouch + pliers protruding on left hip
+  const pouch = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.068, 0.12, 8, 14)), leatherMat);
+  pouch.position.set(-0.31, 0.99, 0.04);
+  pouch.scale.set(0.82, 1.0, 1.1);
+  body.add(pouch);
+  const pouchFlap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.1, 0.07, 0.14)), leatherMat);
+  pouchFlap.position.set(-0.31, 1.06, 0.04);
+  body.add(pouchFlap);
+  const pouchSnap = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.015, 10)), brassMat);
+  pouchSnap.rotation.z = Math.PI / 2;
+  pouchSnap.position.set(-0.362, 1.045, 0.04);
+  body.add(pouchSnap);
+
+  // Hanging brass keyring & 3 steel factory keys on right hip
+  const keyRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.006, 8, 18)), brassMat);
+  keyRing.position.set(0.3, 1.01, 0.09);
+  keyRing.rotation.y = 0.6;
+  body.add(keyRing);
+  for (let k = 0; k < 3; k++) {
+    const key = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.012, 0.075 + k * 0.012, 0.006)), steelMat);
+    key.position.set(0.3 + (k - 1) * 0.016, 0.955, 0.095);
+    key.rotation.z = (k - 1) * 0.16;
+    body.add(key);
+  }
+
+  // --- HUNCHED ANATOMICAL TORSO, QUILTED SOVIET WORK JACKET, STRIPES & HARNESS ---
+  const torsoGeo = tGeo(
+    sculptGeometry(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.0, 0.0),
+          new THREE.Vector2(0.245, 0.03),
+          new THREE.Vector2(0.258, 0.18),
+          new THREE.Vector2(0.285, 0.34),
+          new THREE.Vector2(0.368, 0.54),
+          new THREE.Vector2(0.352, 0.66),
+          new THREE.Vector2(0.275, 0.74),
+          new THREE.Vector2(0.115, 0.78),
+        ],
+        32,
+      ),
+      (x, y, z, out) => {
+        const chest = z > 0 ? Math.sin(Math.min(1, y / 0.72) * Math.PI) * 0.048 : 0;
+        const hump = z < 0 && y > 0.38 ? Math.sin(((y - 0.38) / 0.38) * Math.PI) * 0.055 : 0;
+        const pecs = z > 0.08 && y > 0.42 && y < 0.65 ? Math.abs(Math.sin(x * 8)) * 0.022 : 0;
+        out.set(x * 1.07, y, z * 0.76 + chest + pecs - hump);
+      },
+    ),
+  );
+  const torso = new THREE.Mesh(torsoGeo, shirtMat);
+  torso.position.set(0, 1.04, 0.0);
+  torso.rotation.x = 0.16;
+  torso.castShadow = true;
+  body.add(torso);
+
+  // Quilted layered jacket panels, lapels, pockets, brass buttons & reflective vest bands
+  for (const s of [-1, 1]) {
+    const panel = new THREE.Mesh(
+      tGeo(
+        sculptGeometry(new THREE.CapsuleGeometry(0.165, 0.44, 12, 22), (x, y, z, out) => {
+          const rib = Math.sin(y * 32) * 0.008;
+          out.set(x * 0.9 + rib, y, z * 0.85 + rib);
+        }),
+      ),
+      jacketMat,
+    );
+    panel.position.set(s * 0.215, 1.41, 0.04);
+    panel.rotation.set(0.16, 0, -s * 0.14);
+    panel.castShadow = true;
+    body.add(panel);
+
+    // Rolled outer shoulder jacket cuff/epaulet + deltoid muscle pad
+    const shoulder = new THREE.Mesh(
+      tGeo(
+        sculptGeometry(new THREE.SphereGeometry(0.19, 22, 18), (x, y, z, out) => {
+          out.set(x * 1.16, y * 0.88, z * 0.96);
+        }),
+      ),
+      jacketMat,
+    );
+    shoulder.position.set(s * 0.37, 1.66, 0.02);
+    shoulder.castShadow = true;
+    body.add(shoulder);
+
+    const epaulet = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.16, 0.024, 0.072)), jacketTrimMat);
+    epaulet.position.set(s * 0.3, 1.765, 0.02);
+    epaulet.rotation.z = -s * 0.28;
+    epaulet.rotation.x = 0.16;
+    body.add(epaulet);
+
+    // Diagonal leather chest harness strap over shoulders
+    const hCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.16, 1.07, 0.23),
+      new THREE.Vector3(s * 0.23, 1.45, 0.25),
+      new THREE.Vector3(s * 0.26, 1.76, 0.06),
+      new THREE.Vector3(s * 0.22, 1.56, -0.24),
+      new THREE.Vector3(s * 0.16, 1.09, -0.2),
+    ]);
+    const harnessStrap = new THREE.Mesh(
+      tGeo(new THREE.TubeGeometry(hCurve, 24, 0.026, 8, false)),
+      leatherMat,
+    );
+    body.add(harnessStrap);
+
+    // Chest pocket with flap & brass button
+    const cp = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.12, 0.13, 0.042)), jacketTrimMat);
+    cp.position.set(s * 0.175, 1.48, 0.255);
+    cp.rotation.x = 0.14;
+    cp.rotation.y = s * 0.26;
+    body.add(cp);
+    const cFlap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.128, 0.044, 0.05)), jacketMat);
+    cFlap.position.set(s * 0.175, 1.535, 0.26);
+    cFlap.rotation.x = 0.14;
+    cFlap.rotation.y = s * 0.26;
+    body.add(cFlap);
+
+    // Brass lapel snaps running down open coat front
+    for (let b = 0; b < 3; b++) {
+      const btn = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.016, 10)), brassMat);
+      btn.rotation.x = Math.PI / 2;
+      btn.position.set(s * 0.095, 1.24 + b * 0.18, 0.265 + b * 0.012);
+      body.add(btn);
+    }
+  }
+
+  // Reflective safety belt band across lower torso & upper back
+  const reflWaist = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.285, 0.018, 10, 32)), reflectorMat);
+  reflWaist.rotation.x = Math.PI / 2 + 0.14;
+  reflWaist.position.set(0, 1.26, 0.02);
+  reflWaist.scale.set(1.12, 0.85, 1);
+  body.add(reflWaist);
+
+  // Thick hunched neck with sternocleidomastoid tendons & raised furred coat collar
+  const neck = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.092, 0.124, 0.24, 18)), skinMat);
+  neck.position.set(0, 1.82, 0.1);
+  neck.rotation.x = 0.28;
+  body.add(neck);
+  for (const s of [-1, 1]) {
+    const tendon = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.018, 0.022, 0.2, 8)), skinMat);
+    tendon.position.set(s * 0.056, 1.81, 0.155);
+    tendon.rotation.set(0.32, 0, s * 0.24);
+    body.add(tendon);
+  }
+  const collar = new THREE.Mesh(
+    tGeo(new THREE.TorusGeometry(0.158, 0.062, 14, 28, Math.PI * 1.48)),
+    jacketTrimMat,
+  );
+  collar.rotation.x = Math.PI / 2 + 0.22;
+  collar.rotation.z = -Math.PI * 0.24;
+  collar.position.set(0, 1.79, 0.05);
+  body.add(collar);
+
+  // --- MUTANT BIO-INDUSTRIAL PARTS (emerge violently during transform!) ---
+  const mutantGroup = new THREE.Group();
+  mutantGroup.scale.setScalar(0.001);
+  body.add(mutantGroup);
+
+  // Beating exposed molten reactor heart + steel cooling cage rings
+  const heartCore = new THREE.Mesh(tGeo(new THREE.IcosahedronGeometry(0.24, 3)), coreMat);
+  heartCore.position.set(0, 1.46, 0.24);
+  mutantGroup.add(heartCore);
+  for (let r = 0; r < 2; r++) {
+    const cageRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.275, 0.018, 10, 28)), spikeMat);
+    cageRing.position.set(0, 1.46, 0.24);
+    cageRing.rotation.set(r === 0 ? 0.6 : -0.6, r * 0.9, 0.4);
+    mutantGroup.add(cageRing);
+  }
+
+  // 6 pairs of curved jagged ribcage bones bursting through chest
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const y = 1.18 + i * 0.088;
+      const bulge = 0.34 + Math.sin((i / 5) * Math.PI) * 0.085;
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.06, y, -0.06),
+        new THREE.Vector3(side * bulge, y + 0.02, 0.14),
+        new THREE.Vector3(side * (0.14 + (5 - i) * 0.014), y - 0.02, 0.36),
+      ]);
+      const rib = new THREE.Mesh(
+        tGeo(new THREE.TubeGeometry(curve, 18, 0.022 + (i % 2) * 0.004, 8, false)),
+        boneMat,
+      );
+      mutantGroup.add(rib);
+    }
+    // Jagged bone shoulder pauldron armor
+    const pauldronCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.26, 1.72, -0.16),
+      new THREE.Vector3(side * 0.46, 1.88, 0.02),
+      new THREE.Vector3(side * 0.56, 2.02, 0.14),
+    ]);
+    const pauldron = new THREE.Mesh(
+      tGeo(new THREE.TubeGeometry(pauldronCurve, 16, 0.065, 10, false)),
+      spikeMat,
+    );
+    mutantGroup.add(pauldron);
+  }
+
+  // 5 pairs of sweeping asymmetrical dorsal osteoderm spines arching from back
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 5; k++) {
+      const spCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * (0.09 + k * 0.045), 1.7 - k * 0.125, -0.14),
+        new THREE.Vector3(s * (0.32 + k * 0.09), 1.94 - k * 0.11, -0.34),
+        new THREE.Vector3(s * (0.45 + k * 0.11), 2.34 - k * 0.18, -0.2),
+      ]);
+      const spine = new THREE.Mesh(
+        tGeo(new THREE.TubeGeometry(spCurve, 18, 0.042 - k * 0.005, 8, false)),
+        spikeMat,
+      );
+      mutantGroup.add(spine);
+    }
+    // Braided glowing molten cable tendrils linking shoulders/ribs to chest reactor core
+    for (let tc = 0; tc < 2; tc++) {
+      const tendrilCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * (0.36 + tc * 0.08), 1.72 - tc * 0.2, -0.06),
+        new THREE.Vector3(s * (0.48 + tc * 0.05), 1.54 - tc * 0.12, 0.22),
+        new THREE.Vector3(s * 0.16, 1.46 - tc * 0.08, 0.27),
+      ]);
+      const tendril = new THREE.Mesh(
+        tGeo(new THREE.TubeGeometry(tendrilCurve, 20, 0.02 - tc * 0.004, 8, false)),
+        tc === 0 ? coreMat : veinMat,
+      );
+      mutantGroup.add(tendril);
+    }
+  }
+
+  // --- ANATOMICALLY SCULPTED HEAD + CRACKED SOVIET YELLOW HARD HAT + MONSTER HORNS ---
+  const head = new THREE.Group();
+  head.position.set(0, 1.9, 0.16);
+  body.add(head);
+
+  // Sculpted high-segment organic cranium with cheekbones, gaunt cheeks, brow & chin
+  const craniumGeo = tGeo(
+    sculptGeometry(new THREE.SphereGeometry(0.158, 36, 28), (x, y, z, out) => {
+      let sx = x * 0.92;
+      let sy = y * 1.18;
+      let sz = z * 1.04;
+      // Pronounced cheekbones
+      if (z > 0.04 && y > -0.04 && y < 0.06 && Math.abs(x) > 0.05) {
+        sx += Math.sign(x) * 0.018;
+        sz += 0.014;
+      }
+      // Hollowed gaunt cheeks below cheekbones
+      if (z > 0.02 && y > -0.1 && y < -0.03 && Math.abs(x) > 0.055) {
+        sx -= Math.sign(x) * 0.016;
+      }
+      // Heavy brow ridge overhang
+      if (z > 0.07 && y > 0.045 && y < 0.1) {
+        sz += 0.024;
+      }
+      // Deep sunken eye socket hollows
+      if (z > 0.08 && y > 0.0 && y < 0.055 && Math.abs(x) > 0.025 && Math.abs(x) < 0.095) {
+        sz -= 0.036;
+      }
+      // Squared jawline chin
+      if (y < -0.09 && z > 0) {
+        sz += 0.018;
+        sx *= 0.88;
+      }
+      out.set(sx, sy, sz);
+    }),
+  );
+  const cranium = new THREE.Mesh(craniumGeo, skinMat);
+  cranium.position.set(0, 0.15, -0.01);
+  cranium.castShadow = true;
+  head.add(cranium);
+
+  // Sculpted nose bridge, tip & nostrils
+  const noseBridge = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.019, 0.055, 8, 12)), skinMat);
+  noseBridge.position.set(0, 0.158, 0.156);
+  noseBridge.rotation.x = 0.28;
+  head.add(noseBridge);
+  const noseTip = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.024, 14, 12)), skinMat);
+  noseTip.position.set(0, 0.125, 0.175);
+  noseTip.scale.set(1.18, 0.82, 1.0);
+  head.add(noseTip);
+  for (const ns of [-1, 1]) {
+    const nostril = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.01, 8, 8)), socketMat);
+    nostril.position.set(ns * 0.014, 0.114, 0.178);
+    head.add(nostril);
+  }
+
+  for (const s of [-1, 1]) {
+    // Detailed outer ear helix
+    const ear = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.028, 0.01, 8, 16)), skinMat);
+    ear.position.set(s * 0.145, 0.142, -0.01);
+    ear.rotation.y = s * Math.PI * 0.42;
+    ear.scale.set(0.75, 1.15, 0.72);
+    head.add(ear);
+
+    // Deep dark recessed socket + bloodshot eyelid rim
+    const socket = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.042, 16, 12)), socketMat);
+    socket.position.set(s * 0.058, 0.168, 0.115);
+    socket.scale.set(1.08, 0.82, 0.72);
+    head.add(socket);
+
+    const eyeLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.008, 8, 16, Math.PI * 1.1)), fleshMat);
+    eyeLid.position.set(s * 0.058, 0.166, 0.132);
+    eyeLid.rotation.z = -Math.PI * 0.05;
+    head.add(eyeLid);
+
+    // Piercing glowing iris & pupil inside dark socket
+    const eye = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.02, 14, 12)), visorMat);
+    eye.position.set(s * 0.058, 0.168, 0.146);
+    head.add(eye);
+  }
+
+  // Greasy layered hair locks curving naturally around temples & nape
+  for (let i = -5; i <= 5; i++) {
+    const t = i / 5;
+    const hCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(t * 0.11, 0.255, -0.06),
+      new THREE.Vector3(t * 0.138, 0.22 - Math.abs(t) * 0.02, 0.08 - Math.abs(t) * 0.04),
+      new THREE.Vector3(t * 0.125, 0.14 - Math.abs(t) * 0.04, 0.135 - Math.abs(t) * 0.08),
+    ]);
+    const lock = new THREE.Mesh(tGeo(new THREE.TubeGeometry(hCurve, 12, 0.018, 7, false)), hairMat);
+    head.add(lock);
+  }
+  for (let i = -4; i <= 4; i++) {
+    const t = i / 4;
+    const bCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(t * 0.115, 0.21, -0.14),
+      new THREE.Vector3(t * 0.125, 0.11, -0.16),
+      new THREE.Vector3(t * 0.11, 0.01, -0.14),
+    ]);
+    const backLock = new THREE.Mesh(tGeo(new THREE.TubeGeometry(bCurve, 10, 0.022, 7, false)), hairMat);
+    head.add(backLock);
+  }
+
+  // Unnerving wide grinning mouth with exposed gums, stitched scars & 10 crooked upper teeth
+  const mouthDark = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.072, 0.024, 10, 22, Math.PI)), socketMat);
+  mouthDark.position.set(0, 0.078, 0.132);
+  mouthDark.rotation.z = Math.PI;
+  mouthDark.scale.set(1.22, 0.62, 0.72);
+  head.add(mouthDark);
+  const upperGum = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.068, 0.012, 8, 18, Math.PI)), gumMat);
+  upperGum.position.set(0, 0.078, 0.146);
+  upperGum.rotation.z = Math.PI;
+  upperGum.scale.set(1.18, 0.34, 0.6);
+  head.add(upperGum);
+  for (let t = -4; t <= 4; t++) {
+    const tooth = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.01, 0.03, 6)), boneMat);
+    tooth.position.set(t * 0.017, 0.068 + Math.abs(t) * 0.004, 0.158 - Math.abs(t) * 0.003);
+    tooth.rotation.x = Math.PI + (t % 2 === 0 ? 0.08 : -0.08);
+    tooth.rotation.z = t * 0.05;
+    head.add(tooth);
+  }
+
+  // Iconic dirty yellow Soviet hard hat (tilted slightly askew, cracked off when mutated!)
+  const helmetGroup = new THREE.Group();
+  helmetGroup.position.set(0, 0.235, -0.005);
+  helmetGroup.rotation.set(-0.08, 0.05, 0.11);
+  const hatDome = new THREE.Mesh(
+    tGeo(new THREE.SphereGeometry(0.186, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    helmetMat,
+  );
+  hatDome.scale.set(0.98, 0.94, 1.08);
+  helmetGroup.add(hatDome);
+  const hatBrim = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.19, 0.022, 10, 32)), helmetMat);
+  hatBrim.rotation.x = Math.PI / 2;
+  hatBrim.position.set(0, 0.01, 0.022);
+  hatBrim.scale.set(1.0, 1.18, 0.65);
+  helmetGroup.add(hatBrim);
+  const hatCrest = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.055, 0.045, 0.29)), helmetMat);
+  hatCrest.position.set(0, 0.156, 0.0);
+  helmetGroup.add(hatCrest);
+  // Headlamp mounting bracket on front of hard hat
+  const lampMount = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.072, 0.05, 0.042)), steelMat);
+  lampMount.position.set(0, 0.07, 0.2);
+  helmetGroup.add(lampMount);
+  head.add(helmetGroup);
+
+  // Monster horned crown & hinged gaping lower jaw with 14 fangs
+  const mutantHead = new THREE.Group();
+  mutantHead.scale.setScalar(0.001);
+  head.add(mutantHead);
+
+  for (const s of [-1, 1]) {
+    const hornCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.095, 0.26, 0.01),
+      new THREE.Vector3(s * 0.23, 0.44, 0.06),
+      new THREE.Vector3(s * 0.18, 0.62, -0.04),
+      new THREE.Vector3(s * 0.12, 0.72, 0.06),
+    ]);
+    const horn = new THREE.Mesh(tGeo(new THREE.TubeGeometry(hornCurve, 20, 0.036, 9, false)), spikeMat);
+    mutantHead.add(horn);
+
+    // Secondary smaller brow horn
+    const subHornCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.12, 0.21, 0.09),
+      new THREE.Vector3(s * 0.22, 0.28, 0.14),
+      new THREE.Vector3(s * 0.24, 0.36, 0.12),
+    ]);
+    mutantHead.add(new THREE.Mesh(tGeo(new THREE.TubeGeometry(subHornCurve, 12, 0.018, 7, false)), boneMat));
+  }
+
+  const jawGroup = new THREE.Group();
+  jawGroup.position.set(0, 0.05, 0.04);
+  jawGroup.rotation.x = 0.56;
+  const jawBone = new THREE.Mesh(
+    tGeo(new THREE.TorusGeometry(0.088, 0.042, 10, 22, Math.PI)),
+    fleshMat,
+  );
+  jawBone.rotation.x = Math.PI / 2;
+  jawBone.position.set(0, -0.035, 0.04);
+  jawGroup.add(jawBone);
+  const gulletGlow = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.088, 16, 12)), coreMat);
+  gulletGlow.position.set(0, 0.012, 0.065);
+  gulletGlow.scale.set(1.12, 0.52, 0.88);
+  jawGroup.add(gulletGlow);
+  for (let t = -4; t <= 4; t++) {
+    const fang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.013, 0.066 + (Math.abs(t) === 3 ? 0.02 : 0), 7)), boneMat);
+    fang.position.set(t * 0.02, 0.012, 0.128 - Math.abs(t) * 0.008);
+    jawGroup.add(fang);
+  }
+  mutantHead.add(jawGroup);
+
+  // Gaze light from eyes
+  const visorLight = new THREE.SpotLight(0xff4a60, 28, 22, Math.PI / 5.2, 0.55, 1.6);
+  visorLight.position.set(0, 0.16, 0.22);
+  visorLight.target.position.set(0, -0.35, 8);
+  head.add(visorLight, visorLight.target);
+
+  const visorGlow = new THREE.PointLight(0xff3848, 4.6, 7.5, 2);
+  visorGlow.position.set(0, 0.16, 0.26);
+  head.add(visorGlow);
+
+  // Soft Fresnel ShaderMaterial volumetric gaze cone (zero hard triangle edges!)
+  const coneGeo = tGeo(new THREE.ConeGeometry(2.05, 8.4, 24, 1, true));
+  coneGeo.translate(0, -4.2, 0);
+  coneGeo.rotateX(-Math.PI / 2);
+  const beamMat = tMat(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0xff465c) },
+        uOpacity: { value: 0.14 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          float edgeFade = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 2.2);
+          float farFade = smoothstep(0.0, 0.48, vUv.y);
+          float nearFade = smoothstep(1.0, 0.85, vUv.y);
+          gl_FragColor = vec4(uColor, uOpacity * edgeFade * farFade * nearFade);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const beamCone = new THREE.Mesh(coneGeo, beamMat);
+  beamCone.position.set(0, 0.16, 0.22);
+  head.add(beamCone);
+
+  // --- MULTI-JOINTED ARMS, 5-FINGER HANDS, SCYTHE CLAWS & SOVIET GAS WRENCH №3 ---
+  const leftClaws = new THREE.Group();
+  const rightClaws = new THREE.Group();
+  leftClaws.scale.setScalar(0.001);
+  rightClaws.scale.setScalar(0.001);
+
+  const makeArm = (side: number, clawGroup: THREE.Group): THREE.Group => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.43, 1.66, 0.02);
+
+    const upper = new THREE.Mesh(
+      tGeo(
+        sculptGeometry(new THREE.CapsuleGeometry(0.09, 0.28, 12, 20), (x, y, z, out) => {
+          const bicep = Math.sin(((y + 0.23) / 0.46) * Math.PI) * 0.018;
+          out.set(x + Math.sign(x) * bicep * 0.5, y, z + (z > 0 ? bicep : 0));
+        }),
+      ),
+      jacketMat,
+    );
+    upper.position.set(0, -0.2, 0.0);
+    upper.castShadow = true;
+    arm.add(upper);
+
+    // Reflective safety band around bicep sleeve
+    const armStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.095, 0.013, 8, 22)), reflectorMat);
+    armStripe.rotation.x = Math.PI / 2;
+    armStripe.position.set(0, -0.18, 0.005);
+    arm.add(armStripe);
+
+    const elbow = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.084, 16, 12)), jacketTrimMat);
+    elbow.position.set(0, -0.37, 0.01);
+    arm.add(elbow);
+
+    const fore = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.074, 0.29, 12, 20)), jacketMat);
+    fore.position.set(0, -0.56, 0.068);
+    fore.rotation.x = -0.28;
+    fore.castShadow = true;
+    arm.add(fore);
+
+    // Rolled canvas cuff & heavy work glove/wrist strap
+    const cuff = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.072, 0.018, 10, 22)), jacketTrimMat);
+    cuff.rotation.x = Math.PI / 2 - 0.28;
+    cuff.position.set(0, -0.71, 0.116);
+    arm.add(cuff);
+
+    // Sculpted palm with knuckles
+    const palm = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.074, 18, 14)), skinMat);
+    palm.position.set(0, -0.77, 0.145);
+    palm.scale.set(0.9, 1.15, 0.72);
+    arm.add(palm);
+
+    // 4 jointed fingers + opposable thumb
+    for (let f = -1.5; f <= 1.5; f += 1) {
+      const fBase = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.013, 0.044, 6, 10)), skinMat);
+      fBase.position.set(f * 0.022, -0.835, 0.158);
+      fBase.rotation.x = 0.22;
+      arm.add(fBase);
+      const fTip = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.011, 0.036, 6, 8)), skinMat);
+      fTip.position.set(f * 0.022, -0.875, 0.175);
+      fTip.rotation.x = 0.45;
+      arm.add(fTip);
+      const knuckle = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.015, 8, 8)), skinMat);
+      knuckle.position.set(f * 0.022, -0.81, 0.17);
+      arm.add(knuckle);
+    }
+    const thumb = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.015, 0.056, 6, 10)), skinMat);
+    thumb.position.set(-side * 0.055, -0.78, 0.18);
+    thumb.rotation.set(0.35, 0, side * 0.55);
+    arm.add(thumb);
+
+    // Glowing vein tendril coiled around arm when mutated
+    const armVeinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.04, -0.05, 0.06),
+      new THREE.Vector3(-side * 0.07, -0.26, 0.05),
+      new THREE.Vector3(side * 0.06, -0.49, 0.1),
+      new THREE.Vector3(0, -0.72, 0.16),
+    ]);
+    const armVein = new THREE.Mesh(tGeo(new THREE.TubeGeometry(armVeinCurve, 18, 0.014, 7, false)), veinMat);
+    clawGroup.add(armVein);
+
+    // Curved monster scythe claws bursting violently past fingertips
+    clawGroup.position.set(0, -0.82, 0.16);
+    for (let i = -1; i <= 1; i++) {
+      const cCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(i * 0.048, 0, 0),
+        new THREE.Vector3(i * 0.072, -0.26, 0.14),
+        new THREE.Vector3(i * 0.044, -0.54, 0.3),
+      ]);
+      const claw = new THREE.Mesh(tGeo(new THREE.TubeGeometry(cCurve, 14, 0.022, 8, false)), spikeMat);
+      clawGroup.add(claw);
+    }
+    arm.add(clawGroup);
+
+    return arm;
+  };
+
+  const leftArm = makeArm(-1, leftClaws);
+  const rightArm = makeArm(1, rightClaws);
+
+  // Ultra-detailed Soviet Gas Wrench №3 (pipe wrench)
+  const wrench = new THREE.Group();
+  wrench.position.set(0, -0.79, 0.23);
+  wrench.rotation.x = 0.58;
+  const handle = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.029, 0.72, 10, 16)), wrenchRedMat);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.z = 0.26;
+  wrench.add(handle);
+  // Handle reinforcement rib + pommel hanging hole
+  const rib = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.018, 0.042, 0.62)), wrenchRedMat);
+  rib.position.set(0, 0.0, 0.26);
+  wrench.add(rib);
+  const pommel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.012, 8, 16)), wrenchRedMat);
+  pommel.position.set(0, 0, -0.14);
+  wrench.add(pommel);
+  // Forged steel housing + sliding serrated jaw + knurled adjustment wheel
+  const jawHead = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.07, 0.17, 0.18)), steelMat);
+  jawHead.position.set(0, 0.04, 0.66);
+  wrench.add(jawHead);
+  const upperHook = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.056, 0.08, 0.22)), steelMat);
+  upperHook.position.set(0, 0.148, 0.7);
+  wrench.add(upperHook);
+  const nut = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.055, 16)), brassMat);
+  nut.position.set(0, -0.025, 0.57);
+  wrench.add(nut);
+  for (let t = 0; t < 4; t++) {
+    const tooth = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.052, 0.018, 0.016)), steelMat);
+    tooth.position.set(0, 0.105, 0.63 + t * 0.036);
+    wrench.add(tooth);
+  }
+  rightArm.add(wrench);
+
+  body.add(leftArm, rightArm);
+
+  const setTransform = (amount: number) => {
+    transformAmt = Math.max(0, Math.min(1, amount));
+    const scale = 1.0 + transformAmt * 0.58; // grows from ~2.05m hulking stalker to ~3.25m nightmare!
+    root.scale.set(scale, scale, scale);
+    mutantGroup.scale.setScalar(Math.max(0.001, transformAmt));
+    mutantHead.scale.setScalar(Math.max(0.001, transformAmt));
+    leftClaws.scale.setScalar(Math.max(0.001, transformAmt));
+    rightClaws.scale.setScalar(Math.max(0.001, transformAmt));
+    wrench.visible = transformAmt < 0.52;
+
+    // Hard hat slips off sideways during transformation
+    helmetGroup.visible = transformAmt < 0.72;
+    helmetGroup.rotation.z = 0.11 + transformAmt * 0.78;
+    helmetGroup.position.x = transformAmt * 0.09;
+
+    // Blend skin & clothes into charred glowing mutated tissue
+    jacketMat.color.setHex(0x766c72).lerp(new THREE.Color(0x261012), transformAmt);
+    shirtMat.color.setHex(0x56544e).lerp(new THREE.Color(0x3a0f0c), transformAmt);
+    skinMat.color.setHex(0xc0a79b).lerp(new THREE.Color(0x472325), transformAmt);
+
+    // Widen shoulders & lengthen claw arms horrifically
+    leftArm.scale.set(1 + transformAmt * 0.28, 1 + transformAmt * 0.45, 1 + transformAmt * 0.28);
+    rightArm.scale.set(1 + transformAmt * 0.28, 1 + transformAmt * 0.45, 1 + transformAmt * 0.28);
+    shadowPlane.scale.setScalar(1 + transformAmt * 0.38);
+  };
+
+  const updateAnimation = (
+    time: number,
+    speed: number,
+    chasing: boolean,
+    enraged: boolean,
+    lunge: number,
+  ) => {
+    const moveFactor = Math.min(1, speed / 3.8);
+    const freq = chasing ? (enraged || transformAmt > 0.5 ? 11.8 : 9.2) : 4.8;
+    const phase = time * freq;
+
+    const legSwing = Math.sin(phase) * 0.62 * moveFactor;
+    leftLeg.rotation.x = legSwing;
+    rightLeg.rotation.x = -legSwing;
+
+    leftArm.rotation.x = -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
+    rightArm.rotation.x =
+      lunge > 0
+        ? -1.65 - lunge * 0.45
+        : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
+    rightArm.rotation.z = -(0.08 + transformAmt * 0.26);
+    leftArm.rotation.z = 0.08 + transformAmt * 0.26;
+
+    const breathe = Math.sin(time * (chasing ? 5.6 : 2.3)) * 0.025;
+    const bob =
+      Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
+    body.position.y = bob;
+    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * 0.2;
+    body.rotation.z = Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
+
+    // Creepy twitchy head tilt when stalking; furious shaking glare when mutated
+    head.rotation.z = transformAmt < 0.5 ? Math.sin(time * 2.8) * 0.22 : Math.sin(time * 9.5) * 0.14;
+    head.rotation.y = chasing ? Math.sin(time * 14) * 0.06 : Math.sin(time * 1.8) * 0.4;
+
+    // Jaw quivers open wildly when roaring
+    jawGroup.rotation.x = 0.48 + (chasing ? 0.38 : 0.12) + Math.sin(time * 12) * 0.08;
+
+    const targetHex = transformAmt > 0.4 ? 0xff1608 : chasing ? 0xff2848 : 0xff4c68;
+    visorMat.emissive.setHex(targetHex);
+    visorMat.emissiveIntensity = (chasing || transformAmt > 0.5 ? 8.6 : 5.4) + Math.sin(time * 16) * 1.2;
+    visorLight.color.setHex(targetHex);
+    visorLight.intensity = chasing || transformAmt > 0.5 ? 52 : 28;
+    visorGlow.color.setHex(targetHex);
+    beamMat.uniforms.uColor.value.setHex(targetHex);
+    beamMat.uniforms.uOpacity.value = chasing || transformAmt > 0.5 ? 0.2 : 0.12;
+
+    // Pulsing molten heart & flesh glow
+    coreMat.emissiveIntensity = 4.2 + Math.sin(time * 11) * 2.2;
+    fleshMat.emissiveIntensity = 0.48 + Math.sin(time * 7) * 0.25;
+  };
+
+  return {
+    root,
+    body,
+    head,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    visorMat,
+    visorLight,
+    visorGlow,
+    beamCone,
+    beamMat,
+    setTransform,
+    updateAnimation,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}

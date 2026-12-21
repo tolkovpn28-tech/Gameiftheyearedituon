@@ -1277,55 +1277,78 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       apronFlaps[2].rotation.x = 0.1 + Math.abs(legSwing) * 0.3;
     }
 
-    leftArm.rotation.x =
-      lunge > 0.5
-        ? -1.45 - lunge * 0.3 + Math.sin(time * 28) * 0.14
-        : -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
-    rightArm.rotation.x =
-      lunge > 0
-        ? -1.75 - lunge * 0.48 + Math.sin(time * 32) * 0.12
-        : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
-    rightArm.rotation.z = -(0.08 + transformAmt * 0.26);
-    leftArm.rotation.z = 0.08 + transformAmt * 0.26;
+    const isScare = lunge > 0.85;
+    leftArm.rotation.x = isScare
+      ? -1.85 + Math.sin(time * 38) * 0.22
+      : lunge > 0.5
+      ? -1.45 - lunge * 0.3 + Math.sin(time * 28) * 0.14
+      : -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
+    rightArm.rotation.x = isScare
+      ? -2.02 + Math.cos(time * 41) * 0.24
+      : lunge > 0
+      ? -1.75 - lunge * 0.48 + Math.sin(time * 32) * 0.12
+      : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
+    // Pull both arms slightly INWARD during jumpscare as if lunging straight at your throat!
+    rightArm.rotation.z = isScare
+      ? 0.22 + Math.sin(time * 35) * 0.1
+      : -(0.08 + transformAmt * 0.26);
+    leftArm.rotation.z = isScare
+      ? -0.22 + Math.cos(time * 33) * 0.1
+      : 0.08 + transformAmt * 0.26;
 
     const breathe = Math.sin(time * (chasing ? 5.6 : 2.3)) * 0.025;
     const bob =
       Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
-    body.position.y = bob;
-    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * 0.22;
-    body.rotation.z = Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
+    body.position.y = bob + (isScare ? Math.sin(time * 44) * 0.045 : 0);
+    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * (isScare ? 0.3 : 0.22);
+    body.rotation.z = isScare
+      ? Math.sin(time * 39) * 0.09
+      : Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
 
-    // Creepy twitchy head tilt when stalking; furious shaking glare during lunge/jumpscare
-    head.rotation.z =
-      lunge > 0.8
-        ? Math.sin(time * 42) * 0.24
-        : transformAmt < 0.5
-        ? Math.sin(time * 2.8) * 0.22
-        : Math.sin(time * 9.5) * 0.14;
-    head.rotation.y =
-      lunge > 0.8
-        ? Math.sin(time * 36) * 0.16
-        : chasing
-        ? Math.sin(time * 14) * 0.06
-        : Math.sin(time * 1.8) * 0.4;
+    // Creepy twitchy head tilt when stalking; violent erratic multi-axis spasms during jumpscare!
+    head.rotation.x = isScare ? Math.sin(time * 48) * 0.14 + Math.cos(time * 31) * 0.08 - 0.06 : 0;
+    head.rotation.z = isScare
+      ? Math.sin(time * 52) * 0.3 + Math.cos(time * 27) * 0.14
+      : transformAmt < 0.5
+      ? Math.sin(time * 2.8) * 0.22
+      : Math.sin(time * 9.5) * 0.14;
+    head.rotation.y = isScare
+      ? Math.sin(time * 43) * 0.24 + Math.cos(time * 29) * 0.1
+      : chasing
+      ? Math.sin(time * 14) * 0.06
+      : Math.sin(time * 1.8) * 0.4;
 
-    // Both human & monster jaws unhinge wildly during chasing/jumpscare lunge!
-    humanJawGroup.rotation.x =
-      lunge > 0.8
-        ? 0.58 + Math.sin(time * 34) * 0.1
-        : chasing
-        ? 0.32 + Math.sin(time * 10) * 0.06
-        : 0.08 + Math.sin(time * 2.5) * 0.03;
-    jawGroup.rotation.x = 0.48 + (chasing ? 0.42 : 0.12) + (lunge > 0.8 ? 0.24 : 0) + Math.sin(time * 12) * 0.08;
+    // Both human & monster jaws rip unnaturally wide with frenetic scream chatter during jumpscare!
+    humanJawGroup.rotation.x = isScare
+      ? 0.84 + Math.sin(time * 46) * 0.14
+      : chasing
+      ? 0.32 + Math.sin(time * 10) * 0.06
+      : 0.08 + Math.sin(time * 2.5) * 0.03;
+    jawGroup.rotation.x = isScare
+      ? 1.02 + Math.sin(time * 42) * 0.16
+      : 0.48 + (chasing ? 0.42 : 0.12) + Math.sin(time * 12) * 0.08;
 
-    // Natural unsettling ember-amber/crimson glint instead of neon pink headlights
-    const targetHex = transformAmt > 0.4 ? 0xff2808 : chasing ? 0xff4214 : 0xe86c28;
+    // Natural unsettling ember-amber/crimson glint; blazing violent strobe surge during jumpscare!
+    const eyeStrobe = isScare ? (Math.sin(time * 62) > -0.15 ? 1.9 : 0.75) : 1.0;
+    const targetHex = isScare
+      ? Math.sin(time * 54) > 0.35
+        ? 0xff1608
+        : transformAmt > 0.4
+        ? 0xff3b10
+        : 0xff6b24
+      : transformAmt > 0.4
+      ? 0xff2808
+      : chasing
+      ? 0xff4214
+      : 0xe86c28;
     visorMat.emissive.setHex(targetHex);
-    visorMat.emissiveIntensity = (lunge > 0.8 ? 6.8 : chasing || transformAmt > 0.5 ? 5.2 : 3.2) + Math.sin(time * 12) * 0.65;
+    visorMat.emissiveIntensity =
+      ((isScare ? 8.2 : chasing || transformAmt > 0.5 ? 5.2 : 3.2) + Math.sin(time * 12) * 0.65) *
+      eyeStrobe;
     visorLight.color.setHex(targetHex);
-    visorLight.intensity = transformAmt > 0.5 ? 5.4 : chasing ? 3.6 : 1.7;
+    visorLight.intensity = isScare ? 7.5 * eyeStrobe : transformAmt > 0.5 ? 5.4 : chasing ? 3.6 : 1.7;
     visorGlow.color.setHex(targetHex);
-    visorGlow.intensity = transformAmt > 0.5 ? 2.4 : chasing ? 1.8 : 1.1;
+    visorGlow.intensity = isScare ? 3.8 * eyeStrobe : transformAmt > 0.5 ? 2.4 : chasing ? 1.8 : 1.1;
     beamMat.uniforms.uColor.value.setHex(targetHex);
     beamMat.uniforms.uOpacity.value = 0.0;
     beamCone.visible = false;

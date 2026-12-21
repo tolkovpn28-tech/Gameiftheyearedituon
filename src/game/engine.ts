@@ -195,6 +195,7 @@ export class FactoryGameEngine {
   private wakeGroanPlayed = false;
   private ladderClimbPlayed = false;
   private ladderClimbSecondPlayed = false;
+  private introDenisVoicePlayed = false;
   private exhaustedGroanCooldown = 0;
   private lastCutsceneFrame: CutsceneFrame | null = null;
   private hudEmitAccum = 0;
@@ -274,7 +275,7 @@ export class FactoryGameEngine {
   private denisStuckTimer = 0;
   private denisSideDir = 1;
   private jumpscareTime = 0;
-  private readonly jumpscareDuration = 1.55;
+  private readonly jumpscareDuration = 1.85;
   private jumpscareFlash = 0;
   private jumpscareCamDirX = 0;
   private jumpscareCamDirZ = 1;
@@ -522,8 +523,10 @@ export class FactoryGameEngine {
     this.wakeGroanPlayed = false;
     this.ladderClimbPlayed = false;
     this.ladderClimbSecondPlayed = false;
+    this.introDenisVoicePlayed = false;
     this.exhaustedGroanCooldown = 0;
     this.audio.stopTapeVoice();
+    this.audio.stopCharacterVoice();
     this.audio.setTapeDucked(false);
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
@@ -651,6 +654,7 @@ export class FactoryGameEngine {
     this.transformTime = 0;
     this.hidingLocker = null;
     this.keys.clear();
+    this.audio.stopCharacterVoice();
     this.audio.playTransformRoar();
     this.scene.fog = new THREE.FogExp2(0x160606, 0.03);
     this.hemiLight.color.setHex(0x88322c);
@@ -693,6 +697,9 @@ export class FactoryGameEngine {
   }
 
   public closeNote() {
+    if (this.activeNote?.title === 'Дневник Сани') {
+      this.audio.stopCharacterVoice();
+    }
     this.activeNote = null;
     if (this.phase === 'playing') {
       this.requestPointerLockSafe();
@@ -828,7 +835,21 @@ export class FactoryGameEngine {
     const maxDur = speaker === 'Кассета' ? 14.0 : 6.2;
     this.subtitleTimer = Math.max(3.6, Math.min(maxDur, text.length * 0.08));
     if (speaker === 'Денчик' || speaker === 'Монстр Денис' || speaker === 'Саня') {
-      this.audio.speak(text, speaker);
+      const dist =
+        speaker === 'Саня'
+          ? 0
+          : this.phase === 'cutscene' || this.phase === 'caught' || this.phase === 'jumpscare'
+          ? 0.12
+          : Math.min(1, Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) / 36);
+      this.audio.speak(
+        text,
+        speaker,
+        (dur) => {
+          this.subtitleTimer = Math.max(this.subtitleTimer, dur);
+        },
+        undefined,
+        dist,
+      );
     }
   }
 
@@ -1170,6 +1191,14 @@ export class FactoryGameEngine {
           // ignore
         }
         this.audio.playPickup('note');
+        if (n.title === 'Дневник Сани') {
+          this.audio.playCharacterVoiceKey('sanya_diary', {
+            volume: 0.96,
+            dry: 1.0,
+            wet: 0.22,
+            echo: 0.0,
+          });
+        }
         this.activeNote = n;
         this.exitPointerLockSafe();
         this.emitHud();
@@ -1526,6 +1555,7 @@ export class FactoryGameEngine {
     this.denis.root.position.set(this.denisX, 0, this.denisZ);
     this.denis.root.rotation.y = this.denisYaw;
 
+    this.audio.stopCharacterVoice();
     this.audio.playJumpscare(this.denisForm === 'monster');
     try {
       navigator.vibrate?.([140, 40, 260, 50, 180]);
@@ -1561,6 +1591,7 @@ export class FactoryGameEngine {
       }
     }
     this.audio.stopTapeVoice();
+    this.audio.stopCharacterVoice();
     this.audio.playPickup('fuse');
     this.showSubtitle('Завод', 'Вы вырвались с Завода №13! Ночная смена окончена.');
     this.emitHud();
@@ -2287,6 +2318,25 @@ export class FactoryGameEngine {
         this.ladderClimbSecondPlayed = true;
         this.audio.playLadderClimb(0.76);
       }
+      if (this.cutsceneTime >= 21.4 && !this.introDenisVoicePlayed) {
+        this.introDenisVoicePlayed = true;
+        this.audio.playCharacterVoiceKey('denis_intro_1', {
+          volume: 1.0,
+          dry: 0.85,
+          wet: 0.92,
+          echo: 0.54,
+          onEnded: () => {
+            if (this.phase === 'cutscene') {
+              this.audio.playCharacterVoiceKey('denis_intro_2', {
+                volume: 1.0,
+                dry: 0.85,
+                wet: 0.92,
+                echo: 0.54,
+              });
+            }
+          },
+        });
+      }
       this.audio.updateAmbience(
         this.simTime,
         this.cutsceneTime >= 11.15 && this.cutsceneTime < 21.4 ? 0.35 : 0.08,
@@ -2338,46 +2388,75 @@ export class FactoryGameEngine {
       const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
       this.audio.maybePlayRadarPing(this.simTime, denisDist < 38, this.denisDanger);
     } else if (this.phase === 'jumpscare') {
-      // Bulletproof head-tracked screaming lunge straight into camera — ZERO walls blocking, ZERO clipping!
+      // 3-phase visceral jumpscare: whip-snap grab -> screaming face rattle -> slam to concrete floor!
       this.jumpscareTime += dt;
-      const p = Math.min(1, this.jumpscareTime / this.jumpscareDuration);
+      const t = this.jumpscareTime;
+      const p = Math.min(1, t / this.jumpscareDuration);
       const isM = this.denisForm === 'monster';
 
       this.denis.root.position.set(this.denisX, 0, this.denisZ);
       this.denis.root.rotation.y = this.denisYaw;
-      this.denis.updateAnimation(this.simTime * 1.45, 0, true, true, 1);
+      this.denis.updateAnimation(this.simTime * 1.9, 0, true, true, 1.0);
       this.denis.root.updateMatrixWorld(true);
       this.denis.head.getWorldPosition(_headWorldPos);
 
-      // Frame slightly lower looking straight into his screaming eyes, goggles, scar & unhinged jaw!
-      const dist = THREE.MathUtils.lerp(isM ? 1.68 : 1.24, isM ? 1.22 : 0.88, Math.min(1, p * 2.2));
-      const shakeAmp = 0.042 + (1 - p) * 0.055;
-      const sx = (Math.random() - 0.5) * shakeAmp;
-      const sy = (Math.random() - 0.5) * shakeAmp;
+      // Phase 1 (0..0.22s): brutal whip-zoom grab straight into his eyes
+      // Phase 2 (0.22..1.40s): screaming face fills viewport with erratic lunge rattle
+      // Phase 3 (1.40..1.85s): violent yank sideways & slam toward the concrete floor!
+      const snapK = Math.min(1, t / 0.22);
+      const snapEase = 1 - Math.pow(1 - snapK, 3);
+      const slamK = t > 1.4 ? Math.min(1, (t - 1.4) / 0.45) : 0;
+      const slamEase = slamK * slamK;
+
+      const baseDist = THREE.MathUtils.lerp(
+        isM ? 2.15 : 1.72,
+        isM ? 1.02 : 0.74,
+        snapEase,
+      );
+      const pulseZoom = t > 0.22 && t < 1.4 ? Math.sin((t - 0.22) * 26) * 0.065 : 0;
+      const dist = Math.max(0.58, baseDist + pulseZoom + slamEase * 0.32);
+
+      const shakeAmp = t < 0.22 ? 0.14 : 0.065 + (1 - p) * 0.055;
+      const sx = (Math.random() - 0.5) * shakeAmp * 1.4;
+      const sy = (Math.random() - 0.5) * shakeAmp * 1.1;
+
+      const camYOffset = -0.07 - slamEase * 0.65;
       this.camera.position.set(
         _headWorldPos.x + this.jumpscareCamDirX * dist + sx,
-        _headWorldPos.y - 0.05 + sy,
+        _headWorldPos.y + camYOffset + sy,
         _headWorldPos.z + this.jumpscareCamDirZ * dist,
       );
       this.camera.lookAt(
-        _headWorldPos.x + sx * 0.35,
-        _headWorldPos.y - 0.02 + sy * 0.35,
+        _headWorldPos.x + sx * 0.28 + slamEase * 0.35,
+        _headWorldPos.y - 0.03 + sy * 0.28 - slamEase * 0.85,
         _headWorldPos.z,
       );
-      this.camera.rotateZ(Math.sin(this.jumpscareTime * 36) * 0.11 * (1 - p * 0.3));
-      this.camera.fov = 56 + Math.sin(this.jumpscareTime * 28) * 3.5;
+      const roll =
+        (1 - snapEase) * 0.28 +
+        Math.sin(t * 48) * 0.14 * (1 - slamEase * 0.5) +
+        slamEase * 0.58;
+      this.camera.rotateZ(roll);
+
+      const targetFov =
+        t < 0.22
+          ? THREE.MathUtils.lerp(94, 48, snapEase)
+          : 49 + Math.sin(t * 36) * 5.2 + slamEase * 14;
+      this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
 
-      // Stark high-contrast close-up strobe right on his face!
-      const strobe = Math.sin(this.jumpscareTime * 42) > 0.1 ? 1 : 0.55;
-      this.jumpscareFlash =
-        this.jumpscareTime < 0.11
-          ? 1
-          : this.jumpscareTime > 0.22 && this.jumpscareTime < 0.32
-          ? 0.85
-          : strobe * 0.42 * (1 - p * 0.45);
-      this.jumpscareLight.color.setHex(isM ? 0xff7848 : 0xffe4c4);
-      this.jumpscareLight.intensity = 10.5 + strobe * 11.0;
+      // Dramatic dying-bulb chiaroscuro under-lighting so face shadows, scars & unhinged jaw carve sharply
+      const strobeFast = Math.sin(t * 58) > 0.05 ? 1 : 0.28;
+      const impact = t < 0.09 || (t > 0.32 && t < 0.39) || (t > 0.68 && t < 0.74);
+      this.jumpscareFlash = impact ? 1.0 : strobeFast * 0.48 * (1 - slamEase);
+      this.jumpscareLight.position.set(
+        Math.sin(t * 32) * 0.28,
+        -0.22 + Math.cos(t * 24) * 0.08,
+        0.12,
+      );
+      this.jumpscareLight.color.setHex(
+        impact ? 0xfff0df : isM ? 0xff4620 : Math.sin(t * 40) > 0.3 ? 0xffd0a0 : 0xff4e2a,
+      );
+      this.jumpscareLight.intensity = (impact ? 32.0 : 9.0 + strobeFast * 18.0) * (1 - slamEase * 0.6);
 
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
@@ -2385,7 +2464,7 @@ export class FactoryGameEngine {
       this.updateWorldEffects(dt);
       this.audio.updateAmbience(this.simTime, 1, this.powerRestored, false);
 
-      if (this.jumpscareTime >= this.jumpscareDuration) {
+      if (t >= this.jumpscareDuration) {
         this.finishJumpscare();
       }
     } else if (this.phase === 'caught') {

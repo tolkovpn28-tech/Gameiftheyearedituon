@@ -54,10 +54,100 @@ const AUDIO_FILES = {
   transformRoar: 'ElevenLabs_audio_elevenlabs-sound-effects-v3_Violent_monster_2026-12-21T14_12_44_e2af6c23.mp3',
   jumpscareSlam: 'ElevenLabs_audio_elevenlabs-sound-effects-v3_Brutal_loud_hor_2026-12-21T14_13_07_0ff883d1.mp3',
   jumpscareScream: 'ElevenLabs_audio_elevenlabs-sound-effects-v3_Extreme_terrify_2026-12-21T14_13_24_430fffb1.mp3',
+
+  // Саня (Omin - Simple guy)
+  sanya_shout_1: 'ElevenLabs_2026-12-21T15_28_22_Omin_-_Simple_guy_pvc_s50_sim75_v4_381e4e7d.mp3',
+  sanya_shout_2: 'ElevenLabs_2026-12-21T15_29_05_Omin_-_Simple_guy_pvc_s50_sim75_v4_2cb44d68.mp3',
+  sanya_shout_3: 'ElevenLabs_2026-12-21T15_29_34_Omin_-_Simple_guy_pvc_s50_sim75_v4_34f7288a.mp3',
+  sanya_shout_4: 'ElevenLabs_2026-12-21T15_30_38_Omin_-_Simple_guy_pvc_s50_sim75_v4_063304e8.mp3',
+  sanya_diary: 'ElevenLabs_2026-12-21T15_31_30_Omin_-_Simple_guy_pvc_s50_sim75_v4_0a38fde7.mp3',
+
+  // Денчик — человек (Dr. Neuro)
+  denis_intro_1: 'ElevenLabs_2026-12-21T15_32_28_Dr._Neuro_pvc_s50_sim75_v4_81c46a42.mp3',
+  denis_intro_2: 'ElevenLabs_2026-12-21T15_33_08_Dr._Neuro_pvc_s50_sim75_v4_6dfc92a2.mp3',
+  denis_skip: 'ElevenLabs_2026-12-21T15_34_18_Dr._Neuro_pvc_s50_sim75_v4_3172717c.mp3',
+  denis_patrol_1: 'ElevenLabs_2026-12-21T15_35_07_Dr._Neuro_pvc_s50_sim75_v4_e427deed.mp3',
+  denis_patrol_2: 'ElevenLabs_2026-12-21T15_35_53_Dr._Neuro_pvc_s50_sim75_v4_b0fc1946.mp3',
+  denis_patrol_3: 'ElevenLabs_2026-12-21T15_36_28_Dr._Neuro_pvc_s50_sim75_v4_0c63be11.mp3',
+  denis_patrol_4: 'ElevenLabs_2026-12-21T15_37_20_Dr._Neuro_pvc_s50_sim75_v4_779dcc2e.mp3',
+  denis_patrol_5: 'ElevenLabs_2026-12-21T15_37_44_Dr._Neuro_pvc_s50_sim75_v4_9a4d0a22.mp3',
+  denis_patrol_6: 'ElevenLabs_2026-12-21T15_38_09_Dr._Neuro_pvc_s50_sim75_v4_2292a609.mp3',
+  denis_inv_1: 'ElevenLabs_2026-12-21T15_38_34_Dr._Neuro_pvc_s50_sim75_v4_272b5c4b.mp3',
+  denis_inv_2: 'ElevenLabs_2026-12-21T15_39_05_Dr._Neuro_pvc_s50_sim75_v4_bd9f810b.mp3',
+  denis_inv_3: 'ElevenLabs_2026-12-21T15_39_32_Dr._Neuro_pvc_s50_sim75_v4_1e9e6bc7.mp3',
+  denis_inv_4: 'ElevenLabs_2026-12-21T15_40_02_Dr._Neuro_pvc_s50_sim75_v4_15cf6898.mp3',
+  denis_hunt_1: 'ElevenLabs_2026-12-21T15_40_38_Dr._Neuro_pvc_s50_sim75_v4_f103b2fa.mp3',
+  denis_hunt_2: 'ElevenLabs_2026-12-21T15_41_04_Dr._Neuro_pvc_s50_sim75_v4_37c40901.mp3',
+  denis_hunt_3: 'ElevenLabs_2026-12-21T15_41_31_Dr._Neuro_pvc_s50_sim75_v4_6c8d0753.mp3',
+  denis_hunt_4: 'ElevenLabs_2026-12-21T15_41_52_Dr._Neuro_pvc_s50_sim75_v4_988c6bc6.mp3',
+  denis_search_1: 'ElevenLabs_2026-12-21T15_42_20_Dr._Neuro_pvc_s50_sim75_v4_f8a28745.mp3',
+  denis_search_2: 'ElevenLabs_2026-12-21T15_42_50_Dr._Neuro_pvc_s50_sim75_v4_e1ebcb15.mp3',
+  denis_search_3: 'ElevenLabs_2026-12-21T15_43_24_Dr._Neuro_pvc_s50_sim75_v4_519b6ae2.mp3',
+  denis_power_on: 'ElevenLabs_2026-12-21T15_44_15_Dr._Neuro_pvc_s50_sim75_v4_4eaf466a.mp3',
+  denis_caught: 'ElevenLabs_2026-12-21T15_44_53_Dr._Neuro_pvc_s50_sim75_v4_6965fd01.mp3',
+
+  // Монстр Денис (Azrak - Menacing Monster)
+  monster_transform: 'ElevenLabs_2026-12-21T15_45_50_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_c348809b.mp3',
+  monster_patrol_1: 'ElevenLabs_2026-12-21T15_46_13_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_4a5f710b.mp3',
+  monster_patrol_2: 'ElevenLabs_2026-12-21T15_46_40_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_69f7b054.mp3',
+  monster_patrol_3: 'ElevenLabs_2026-12-21T15_47_05_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_8f9fe2b7.mp3',
+  monster_hunt_1: 'ElevenLabs_2026-12-21T15_48_13_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_5fbfb7b2.mp3',
+  monster_hunt_2: 'ElevenLabs_2026-12-21T15_48_36_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_d7e465d3.mp3',
+  monster_hunt_3: 'ElevenLabs_2026-12-21T15_48_59_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_46c7895b.mp3',
+  monster_power_on: 'ElevenLabs_2026-12-21T15_49_35_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_55f93daa.mp3',
+  monster_caught: 'ElevenLabs_2026-12-21T15_50_11_Azrak_-_Menacing_Monster_pvc_s50_sim75_v4_4c262a2f.mp3',
 } as const;
 
 type AudioKey = keyof typeof AUDIO_FILES;
 type LoopKey = 'ambMenu' | 'ambDark' | 'ambIndustrial' | 'siren';
+
+type VoiceSpeaker = 'Денчик' | 'Монстр Денис' | 'Саня';
+
+const VOICE_TEXT_TO_KEY: Record<VoiceSpeaker, Record<string, AudioKey>> = {
+  'Саня': {
+    'Денчик, отвали от завода, псих долбаный!': 'sanya_shout_1',
+    'Да пошёл ты нахрен, я щас щиток врублю и свалю!': 'sanya_shout_2',
+    'Эй, я вообще приехал трубы чинить, а не бегать от дебила!': 'sanya_shout_3',
+    'Гляди, Денчик, у тебя каска сползла! (да пошёл ты)': 'sanya_shout_4',
+    'Я просто приехал в ночную спасти наш родной завод... Никогда больше не буду брать смены по объявлению в газете. Пора включить свет и сваливать отсюда, пока он не дотянулся.':
+      'sanya_diary',
+  },
+  'Денчик': {
+    'Очнулся, Саня? Значит, не зря я эту канаву готовил.': 'denis_intro_1',
+    'Смена ещё не закрыта. Попробуешь сбежать — найду.': 'denis_intro_2',
+    'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.': 'denis_skip',
+    'Саня-а-а... Зря ты вообще через эту проходную зашёл.': 'denis_patrol_1',
+    'Вылезай, хрен ли ты по углам щемишься? Я всё равно каждый шкаф вскрою.': 'denis_patrol_2',
+    'Смена у тебя сегодня, Саня, одна — и она, походу, последняя.': 'denis_patrol_3',
+    'Я эту срань всю ночь сторожу. Чё молчишь, ссыкотно?': 'denis_patrol_4',
+    'Ты думаешь, в темноте тебя не видно? Я тебя по дыханию найду.': 'denis_patrol_5',
+    'Ох, Саня... Знал бы ты, что с прошлым слесарем тут случилось.': 'denis_patrol_6',
+    'Эй! Кто там гремит, как ведро с болтами? А ну выйди на свет!': 'denis_inv_1',
+    'Чё за херня там брякнула?! Я щас туда зайду — мало не покажется!': 'denis_inv_2',
+    'Опа, крыса спалилась! Не дёргайся, я уже рядом.': 'denis_inv_3',
+    'Слышал я тебя! Щас проверю, кто тут самый смелый.': 'denis_inv_4',
+    'А-НУ СТОЯТЬ, САША! КУДА ПОПЁР?!': 'denis_hunt_1',
+    'НЕ УЙДЁШЬ! ЗАВОД ЗАПЕРТ, ТЫ МОЙ!': 'denis_hunt_2',
+    'ПОПАЛСЯ, ГАДЁНЫШ! ДЕРЖИСЬ ЗА ЖОПУ!': 'denis_hunt_3',
+    'СЮДА ИДИ, САНЯ! ХВАТИТ БЕГАТЬ!': 'denis_hunt_4',
+    'Свалил, гад... Ну ничего, у меня времени до утра.': 'denis_search_1',
+    'В шкафу сидишь, да? Дыши тише, а то дверцу с петель сорву.': 'denis_search_2',
+    'Чёрт, куда он делся... Я весь этот цех вверх дном переверну!': 'denis_search_3',
+    'ТЫ ВСЁ-ТАКИ ВРУБИЛ ПОДСТАНЦИЮ?! НУ ВСЁ, САША, ТЕБЕ ХАНА — НЕ УЙДЁШЬ!': 'denis_power_on',
+    'Попался, Саня! Кричи сколько влезет — с этого завода живым никто не уходит.': 'denis_caught',
+  },
+  'Монстр Денис': {
+    'ИДИ СЮДА, САНЯ! РАЗОРВУ!': 'monster_transform',
+    'С-С-САНЯ... ТЕПЕРЬ ТВОИ КОСТИ ХРУСТНУТ ПЕРВЫМИ...': 'monster_patrol_1',
+    'ГДЕ ТЫ, МРАЗЬ... Я ЧУЮ, КАК ТЫ ТРЯСЁШЬСЯ...': 'monster_patrol_2',
+    'З-ЗАВОД СДОХ... И ТЫ... СДОХНЕШЬ ВМЕСТЕ С НИМ...': 'monster_patrol_3',
+    'С-С-САША-А-А! РАЗОРВУ!': 'monster_hunt_1',
+    'ИДИ СЮДА, СУКА, НЕ СБЕЖИШЬ!': 'monster_hunt_2',
+    'БЕГИ, САНЯ, БЕГИ! ВСЁ РАВНО ПОРВУ!': 'monster_hunt_3',
+    'ТЫ ВСЁ-ТАКИ ВРУБИЛ ПОДСТАНЦИЮ?! НУ ВСЁ, САША, ТЕБЕ ХАНА — НЕ УЙДЁШЬ!': 'monster_power_on',
+    'С-САНЯ... КОНЕЦ СМЕНЫ. ТЕПЕРЬ ТЫ ОСТАНЕШЬСЯ ЗДЕСЬ НАВСЕГДА...': 'monster_caught',
+  },
+};
 
 // Priority order so menu music, dark ambience, footsteps, and intro cutscene cues are ready almost instantly
 const PRELOAD_ORDER: AudioKey[] = [
@@ -68,6 +158,9 @@ const PRELOAD_ORDER: AudioKey[] = [
   'trenchImpact',
   'wakeGroan',
   'ladderClimb',
+  'denis_intro_1',
+  'denis_intro_2',
+  'denis_skip',
   'stepPlayer',
   'stepHeavy',
   'flashlightClick',
@@ -99,6 +192,39 @@ const PRELOAD_ORDER: AudioKey[] = [
   'tape_1',
   'tape_2',
   'tape_3',
+  'sanya_shout_1',
+  'sanya_shout_2',
+  'sanya_shout_3',
+  'sanya_shout_4',
+  'sanya_diary',
+  'denis_patrol_1',
+  'denis_patrol_2',
+  'denis_patrol_3',
+  'denis_patrol_4',
+  'denis_patrol_5',
+  'denis_patrol_6',
+  'denis_inv_1',
+  'denis_inv_2',
+  'denis_inv_3',
+  'denis_inv_4',
+  'denis_hunt_1',
+  'denis_hunt_2',
+  'denis_hunt_3',
+  'denis_hunt_4',
+  'denis_search_1',
+  'denis_search_2',
+  'denis_search_3',
+  'denis_power_on',
+  'denis_caught',
+  'monster_transform',
+  'monster_patrol_1',
+  'monster_patrol_2',
+  'monster_patrol_3',
+  'monster_hunt_1',
+  'monster_hunt_2',
+  'monster_hunt_3',
+  'monster_power_on',
+  'monster_caught',
 ];
 
 interface LoopChannel {
@@ -111,6 +237,10 @@ export class HorrorAudioEngine {
   private masterGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbGain: GainNode | null = null;
+  private voiceReverbNode: ConvolverNode | null = null;
+  private voiceReverbGain: GainNode | null = null;
+  private voiceEchoIn: GainNode | null = null;
+  private voiceEchoOut: GainNode | null = null;
   private droneGain: GainNode | null = null;
   private rumbleGain: GainNode | null = null;
   private menuPadGain: GainNode | null = null;
@@ -123,9 +253,14 @@ export class HorrorAudioEngine {
   private loading = new Map<AudioKey, Promise<AudioBuffer | null>>();
   private loops = new Map<LoopKey, LoopChannel>();
   private activeTapeSource: AudioBufferSourceNode | null = null;
+  private activeTapeNoise: AudioBufferSourceNode | null = null;
   private activeTapeGain: GainNode | null = null;
   private activeTapeKey: AudioKey | null = null;
   private tapeToken = 0;
+
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeVoiceGain: GainNode | null = null;
+  private voiceToken = 0;
 
   private volume = 0.72;
   private voiceEnabled = true;
@@ -136,16 +271,42 @@ export class HorrorAudioEngine {
   private lastPing = 0;
   private nextAmbientSting = 6.5;
 
-  private createImpulseResponse(ctx: AudioContext, seconds = 2.6, decay = 2.8): AudioBuffer {
+  private createImpulseResponse(
+    ctx: AudioContext,
+    seconds = 2.6,
+    decay = 2.8,
+    metallic = false,
+  ): AudioBuffer {
     const rate = ctx.sampleRate;
     const len = Math.floor(rate * seconds);
     const buffer = ctx.createBuffer(2, len, rate);
     for (let ch = 0; ch < 2; ch++) {
       const data = buffer.getChannelData(ch);
+      let lp = 0;
       for (let i = 0; i < len; i++) {
-        const env = Math.pow(1 - i / len, decay);
-        const early = i < rate * 0.045 && i % 420 < 40 ? 1.8 : 1.0;
-        data[i] = (Math.random() * 2 - 1) * env * early * 0.55;
+        const t = i / len;
+        const env = Math.pow(1 - t, decay);
+        // Strong discrete early wall reflections so the concrete steel hall reads unmistakably
+        let refl = 1.0;
+        if (metallic) {
+          const ms = (i / rate) * 1000;
+          if (
+            (ms > 34 && ms < 39) ||
+            (ms > 79 && ms < 86) ||
+            (ms > 132 && ms < 141) ||
+            (ms > 205 && ms < 216) ||
+            (ms > 290 && ms < 302)
+          ) {
+            refl = 2.8;
+          }
+        } else if (i < rate * 0.045 && i % 420 < 40) {
+          refl = 1.8;
+        }
+        const white = Math.random() * 2 - 1;
+        // Slightly darken tail over time just like concrete walls absorbing highs
+        const alpha = metallic ? Math.max(0.18, 0.72 - t * 0.48) : 1.0;
+        lp = lp + alpha * (white - lp);
+        data[i] = lp * env * refl * (metallic ? 0.85 : 0.55);
       }
     }
     return buffer;
@@ -194,13 +355,90 @@ export class HorrorAudioEngine {
       this.masterGain.gain.value = this.volume;
       this.masterGain.connect(comp);
 
-      // Huge damp concrete Soviet factory-hall convolution reverb
+      // Huge damp concrete Soviet factory-hall convolution reverb (for SFX)
       this.reverbNode = ctx.createConvolver();
-      this.reverbNode.buffer = this.createImpulseResponse(ctx, 2.5, 2.7);
+      this.reverbNode.buffer = this.createImpulseResponse(ctx, 2.5, 2.7, false);
       this.reverbGain = ctx.createGain();
-      this.reverbGain.gain.value = 0.36;
+      this.reverbGain.gain.value = 0.42;
       this.reverbNode.connect(this.reverbGain);
       this.reverbGain.connect(this.masterGain);
+
+      // Dedicated massive cavernous hall reverb + stereo slapback echo specifically for VOICES
+      this.voiceReverbNode = ctx.createConvolver();
+      this.voiceReverbNode.buffer = this.createImpulseResponse(ctx, 3.9, 1.9, true);
+      const voiceRevLp = ctx.createBiquadFilter();
+      voiceRevLp.type = 'lowpass';
+      voiceRevLp.frequency.value = 3400;
+      this.voiceReverbGain = ctx.createGain();
+      this.voiceReverbGain.gain.value = 1.05;
+      this.voiceReverbNode.connect(voiceRevLp);
+      voiceRevLp.connect(this.voiceReverbGain);
+      this.voiceReverbGain.connect(this.masterGain);
+
+      // Multi-tap industrial steel-hall slapback echo (bounces between left & right walls!)
+      this.voiceEchoIn = ctx.createGain();
+      this.voiceEchoIn.gain.value = 1.0;
+      this.voiceEchoOut = ctx.createGain();
+      this.voiceEchoOut.gain.value = 0.85;
+      this.voiceEchoOut.connect(this.masterGain);
+
+      const delayL = ctx.createDelay(1.0);
+      delayL.delayTime.value = 0.255;
+      const delayR = ctx.createDelay(1.0);
+      delayR.delayTime.value = 0.395;
+
+      const echoLpL = ctx.createBiquadFilter();
+      echoLpL.type = 'lowpass';
+      echoLpL.frequency.value = 2350;
+      const echoLpR = ctx.createBiquadFilter();
+      echoLpR.type = 'lowpass';
+      echoLpR.frequency.value = 1950;
+
+      const echoHp = ctx.createBiquadFilter();
+      echoHp.type = 'highpass';
+      echoHp.frequency.value = 210;
+
+      const fbL = ctx.createGain();
+      fbL.gain.value = 0.42;
+      const fbR = ctx.createGain();
+      fbR.gain.value = 0.38;
+
+      const hasStereoPanner = typeof ctx.createStereoPanner === 'function';
+      if (hasStereoPanner) {
+        const panL = ctx.createStereoPanner();
+        panL.pan.value = -0.58;
+        const panR = ctx.createStereoPanner();
+        panR.pan.value = 0.58;
+        this.voiceEchoIn.connect(echoHp);
+        echoHp.connect(delayL);
+        delayL.connect(echoLpL);
+        echoLpL.connect(panL);
+        panL.connect(this.voiceEchoOut);
+        echoLpL.connect(fbL);
+        fbL.connect(delayR);
+        delayR.connect(echoLpR);
+        echoLpR.connect(panR);
+        panR.connect(this.voiceEchoOut);
+        echoLpR.connect(fbR);
+        fbR.connect(delayL);
+      } else {
+        this.voiceEchoIn.connect(echoHp);
+        echoHp.connect(delayL);
+        delayL.connect(echoLpL);
+        echoLpL.connect(this.voiceEchoOut);
+        echoLpL.connect(fbL);
+        fbL.connect(delayR);
+        delayR.connect(echoLpR);
+        echoLpR.connect(this.voiceEchoOut);
+        echoLpR.connect(fbR);
+        fbR.connect(delayL);
+      }
+
+      // Feed a touch of the slapback echoes into the massive hall reverb too!
+      const echoToRev = ctx.createGain();
+      echoToRev.gain.value = 0.42;
+      this.voiceEchoOut.connect(echoToRev);
+      echoToRev.connect(this.voiceReverbNode);
 
       this.noiseBuffer = this.createNoiseBuffer(ctx, 2.5);
 
@@ -474,9 +712,122 @@ export class HorrorAudioEngine {
     this.voiceEnabled = enabled;
     if (!enabled) {
       this.stopTapeVoice();
+      this.stopCharacterVoice();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+    }
+  }
+
+  public stopCharacterVoice() {
+    this.voiceToken++;
+    if (this.activeVoiceSource) {
+      try {
+        this.activeVoiceSource.stop();
+      } catch {
+        // already stopped
+      }
+      this.activeVoiceSource.disconnect();
+      this.activeVoiceSource = null;
+    }
+    if (this.activeVoiceGain) {
+      this.activeVoiceGain.disconnect();
+      this.activeVoiceGain = null;
+    }
+  }
+
+  private routeVoice(node: AudioNode, dry = 0.88, reverbSend = 0.85, echoSend = 0.5) {
+    if (!this.ctx || !this.masterGain) return;
+    if (dry > 0) {
+      const dg = this.ctx.createGain();
+      dg.gain.value = dry;
+      node.connect(dg);
+      dg.connect(this.masterGain);
+    }
+    if (this.voiceReverbNode && reverbSend > 0) {
+      const rg = this.ctx.createGain();
+      rg.gain.value = reverbSend;
+      node.connect(rg);
+      rg.connect(this.voiceReverbNode);
+    }
+    if (this.voiceEchoIn && echoSend > 0) {
+      const eg = this.ctx.createGain();
+      eg.gain.value = echoSend;
+      node.connect(eg);
+      eg.connect(this.voiceEchoIn);
+    }
+  }
+
+  public playCharacterVoiceKey(
+    key: AudioKey,
+    opts?: {
+      volume?: number;
+      wet?: number;
+      echo?: number;
+      dry?: number;
+      lowpassHz?: number;
+      onDuration?: (seconds: number) => void;
+      onEnded?: () => void;
+    },
+  ) {
+    this.stopCharacterVoice();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (!this.voiceEnabled || this.disposed) return;
+
+    const token = ++this.voiceToken;
+    const startBuffer = (buf: AudioBuffer | null) => {
+      if (token !== this.voiceToken || this.disposed || !this.voiceEnabled) return;
+      if (!buf || !this.ctx || !this.masterGain) {
+        opts?.onEnded?.();
+        return;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+
+      let tail: AudioNode = src;
+      if (opts?.lowpassHz && opts.lowpassHz < 16000) {
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = opts.lowpassHz;
+        tail.connect(lp);
+        tail = lp;
+      }
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = opts?.volume ?? 0.96;
+      tail.connect(gain);
+
+      this.routeVoice(gain, opts?.dry ?? 0.88, opts?.wet ?? 0.85, opts?.echo ?? 0.48);
+
+      // Duck active cassette gently so both remain intelligible if overlapping
+      if (this.activeTapeSource) {
+        this.setTapeDucked(true);
+      }
+
+      src.onended = () => {
+        if (this.activeVoiceSource === src) {
+          this.activeVoiceSource = null;
+          this.activeVoiceGain = null;
+          if (this.activeTapeSource) {
+            this.setTapeDucked(false);
+          }
+          opts?.onEnded?.();
+        }
+      };
+
+      this.activeVoiceSource = src;
+      this.activeVoiceGain = gain;
+      src.start(0);
+      opts?.onDuration?.(buf.duration + 0.55);
+    };
+
+    const cached = this.buffers.get(key);
+    if (cached) {
+      startBuffer(cached);
+    } else {
+      void this.loadBuffer(key).then(startBuffer);
     }
   }
 
@@ -497,11 +848,39 @@ export class HorrorAudioEngine {
       this.activeTapeSource.disconnect();
       this.activeTapeSource = null;
     }
+    if (this.activeTapeNoise) {
+      try {
+        this.activeTapeNoise.stop();
+      } catch {
+        // already stopped
+      }
+      this.activeTapeNoise.disconnect();
+      this.activeTapeNoise = null;
+    }
     if (this.activeTapeGain) {
       this.activeTapeGain.disconnect();
       this.activeTapeGain = null;
     }
     this.activeTapeKey = null;
+  }
+
+  private playRadioSquelch(bus: AudioNode, ctx: AudioContext, delay = 0, duration = 0.085, level = 0.09) {
+    if (!this.noiseBuffer) return;
+    const now = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2150, now);
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(level, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(bus);
+    src.start(now, Math.random() * 0.6, duration + 0.02);
   }
 
   public playTapeVoice(
@@ -529,21 +908,104 @@ export class HorrorAudioEngine {
         this.speak(fallbackTranscript, 'Кассета');
         return;
       }
-      const src = this.ctx.createBufferSource();
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource();
       src.buffer = buf;
-      const gain = this.ctx.createGain();
-      gain.gain.value = 1.0;
-      src.connect(gain);
-      this.route(gain, 0.08);
+
+      // Walkie-talkie / radio bus so voice, static hiss & squelch duck together on pause
+      const radioBus = ctx.createGain();
+      radioBus.gain.value = 1.0;
+
+      // Narrowband radio EQ: cut muddy lows & crisp highs, boost nasal midrange speaker cone
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 480;
+      hp.Q.value = 0.85;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2850;
+      lp.Q.value = 1.05;
+
+      const midPeak = ctx.createBiquadFilter();
+      midPeak.type = 'peaking';
+      midPeak.frequency.value = 1650;
+      midPeak.Q.value = 1.5;
+      midPeak.gain.value = 6.5;
+
+      // Subtle radio overdrive grit while keeping Russian speech intelligible
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.createDistortionCurve(14);
+      shaper.oversample = '2x';
+
+      // Broadcast compressor to flatten dynamics like a handheld transceiver
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -24;
+      comp.knee.value = 10;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
+
+      // Makeup gain to compensate for bandpass filtering
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.value = 1.45;
+
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(midPeak);
+      midPeak.connect(shaper);
+      shaper.connect(comp);
+      comp.connect(voiceGain);
+      voiceGain.connect(radioBus);
+
+      // Quiet continuous radio static hiss while transmission is active
+      let noiseSrc: AudioBufferSourceNode | null = null;
+      if (this.noiseBuffer) {
+        noiseSrc = ctx.createBufferSource();
+        noiseSrc.buffer = this.noiseBuffer;
+        noiseSrc.loop = true;
+        const staticBp = ctx.createBiquadFilter();
+        staticBp.type = 'bandpass';
+        staticBp.frequency.value = 1950;
+        staticBp.Q.value = 1.15;
+        const staticGain = ctx.createGain();
+        staticGain.gain.value = 0.032;
+        noiseSrc.connect(staticBp);
+        staticBp.connect(staticGain);
+        staticGain.connect(radioBus);
+        noiseSrc.start(0);
+      }
+
+      // Opening radio squelch burst
+      this.playRadioSquelch(radioBus, ctx, 0, 0.09, 0.11);
+
+      this.route(radioBus, 0.09);
+
       src.onended = () => {
         if (this.activeTapeSource === src) {
+          this.playRadioSquelch(radioBus, ctx, 0, 0.11, 0.09);
+          if (noiseSrc) {
+            try {
+              noiseSrc.stop(ctx.currentTime + 0.12);
+            } catch {
+              // already stopped
+            }
+          }
+          window.setTimeout(() => {
+            if (this.activeTapeGain === radioBus) {
+              radioBus.disconnect();
+              this.activeTapeGain = null;
+            }
+          }, 160);
           this.activeTapeSource = null;
-          this.activeTapeGain = null;
+          this.activeTapeNoise = null;
           this.activeTapeKey = null;
         }
       };
+
       this.activeTapeSource = src;
-      this.activeTapeGain = gain;
+      this.activeTapeNoise = noiseSrc;
+      this.activeTapeGain = radioBus;
       this.activeTapeKey = key;
       src.start(0);
       if (onDuration) onDuration(buf.duration + 0.6);
@@ -1137,73 +1599,74 @@ export class HorrorAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
+    // Real ElevenLabs slam + scream routed straight into the massive hall reverb too!
     const playedSlam = this.playSample('jumpscareSlam', {
-      volume: isMonster ? 1.0 : 0.92,
-      rate: isMonster ? 0.92 : 1.0,
-      wet: 0.32,
+      volume: isMonster ? 1.0 : 0.96,
+      rate: isMonster ? 0.9 : 1.02,
+      wet: 0.72,
     });
     const playedScream = this.playSample('jumpscareScream', {
-      volume: isMonster ? 1.0 : 0.9,
-      rate: isMonster ? 0.86 : 1.0,
-      wet: 0.36,
-      delay: 0.02,
+      volume: isMonster ? 1.0 : 0.95,
+      rate: isMonster ? 0.84 : 1.04,
+      wet: 0.8,
+      delay: 0.015,
+    });
+    // Second gut-punch growl/roar surge slightly after impact so the scare stays terrifying!
+    this.playSample('monsterGrowl', {
+      volume: isMonster ? 0.92 : 0.78,
+      rate: isMonster ? 0.82 : 1.08,
+      wet: 0.9,
+      delay: 0.16,
     });
 
-    if (playedSlam || playedScream) {
-      // Subtle sub-bass chest punch layer underneath the real horror SFX
+    // Always layer brutal sub-bass chest punch + screeching discordant metal horror chord!
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.createDistortionCurve(isMonster ? 64 : 46);
+    shaper.oversample = '2x';
+    const stingBus = ctx.createGain();
+    const stingVol = playedSlam || playedScream ? 0.56 : 0.95;
+    stingBus.gain.setValueAtTime(stingVol, now);
+    stingBus.gain.exponentialRampToValueAtTime(0.001, now + 2.25);
+    stingBus.connect(shaper);
+    this.routeVoice(shaper, 0.82, 0.92, 0.45);
+
+    // Double sub-bass chest slam (impact + rattle hit)
+    [0, 0.24].forEach((offset, idx) => {
       const sub = ctx.createOscillator();
       const subGain = ctx.createGain();
       sub.type = 'sine';
-      sub.frequency.setValueAtTime(isMonster ? 96 : 118, now);
-      sub.frequency.exponentialRampToValueAtTime(24, now + 0.5);
-      subGain.gain.setValueAtTime(0.45, now);
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      const t0 = now + offset;
+      sub.frequency.setValueAtTime(isMonster ? (idx === 0 ? 118 : 92) : idx === 0 ? 142 : 108, t0);
+      sub.frequency.exponentialRampToValueAtTime(22, t0 + (idx === 0 ? 0.52 : 0.65));
+      subGain.gain.setValueAtTime(idx === 0 ? 0.92 : 0.62, t0);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t0 + (idx === 0 ? 0.62 : 0.78));
       sub.connect(subGain);
-      subGain.connect(this.masterGain);
-      sub.start(now);
-      sub.stop(now + 0.7);
-      return;
-    }
+      subGain.connect(this.masterGain!);
+      sub.start(t0);
+      sub.stop(t0 + 0.82);
+    });
 
-    // Full procedural fallback if samples haven't decoded yet
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = this.createDistortionCurve(isMonster ? 68 : 48);
-    shaper.oversample = '2x';
-    const scareBus = ctx.createGain();
-    scareBus.gain.setValueAtTime(0.95, now);
-    scareBus.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
-    scareBus.connect(shaper);
-    shaper.connect(this.masterGain);
-    this.route(shaper, 0.65);
-
-    const sub = ctx.createOscillator();
-    const subGain = ctx.createGain();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(isMonster ? 112 : 138, now);
-    sub.frequency.exponentialRampToValueAtTime(22, now + 0.48);
-    subGain.gain.setValueAtTime(0.95, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
-    sub.connect(subGain);
-    subGain.connect(scareBus);
-    sub.start(now);
-    sub.stop(now + 0.78);
-
-    const shriekFreqs = isMonster
+    // Dissonant screeching brass/metal shriek (slices through phone & laptop speakers!)
+    const shriekFreqs = playedSlam || playedScream
+      ? isMonster
+        ? [103.8, 277.2, 622.3, 932.3, 1396.9]
+        : [155.6, 349.2, 587.3, 830.6, 1244.5]
+      : isMonster
       ? [69.3, 103.8, 196.0, 277.2, 415.3, 622.3, 932.3]
       : [82.4, 155.6, 233.1, 349.2, 587.3, 830.6, 1244.5];
     shriekFreqs.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      osc.type = idx % 3 === 0 ? 'square' : 'sawtooth';
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
       osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.48, now + 1.5);
+      osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 0.52 : 0.74), now + 1.55);
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.11, now + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+      g.gain.linearRampToValueAtTime(playedSlam || playedScream ? 0.068 : 0.11, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
       osc.connect(g);
-      g.connect(scareBus);
+      g.connect(stingBus);
       osc.start(now);
-      osc.stop(now + 1.6);
+      osc.stop(now + 1.65);
     });
   }
 
@@ -1344,10 +1807,58 @@ export class HorrorAudioEngine {
     });
   }
 
-  public speak(text: string, speaker: 'Денчик' | 'Монстр Денис' | 'Саня' | 'Кассета') {
-    if (!this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    // Skip robotic TTS when a real ElevenLabs cassette recording is already playing
-    if (this.activeTapeSource) return;
+  public speak(
+    text: string,
+    speaker: 'Денчик' | 'Монстр Денис' | 'Саня' | 'Кассета',
+    onDuration?: (seconds: number) => void,
+    onEnded?: () => void,
+    distanceFactor = 0.25,
+  ) {
+    if (!this.voiceEnabled) return;
+
+    // Real ElevenLabs voiceover lookup for Sanya, Denchik & Monster Denis
+    if (speaker !== 'Кассета') {
+      const key = VOICE_TEXT_TO_KEY[speaker]?.[text];
+      if (key) {
+        const d = Math.max(0, Math.min(1, distanceFactor));
+        if (speaker === 'Монстр Денис') {
+          this.playCharacterVoiceKey(key, {
+            volume: 1.0 - d * 0.14,
+            dry: 0.9 - d * 0.28,
+            wet: 0.98 + d * 0.22,
+            echo: 0.68 + d * 0.22,
+            lowpassHz: 15000 - d * 10500,
+            onDuration,
+            onEnded,
+          });
+        } else if (speaker === 'Денчик') {
+          this.playCharacterVoiceKey(key, {
+            volume: 0.98 - d * 0.16,
+            dry: 0.86 - d * 0.3,
+            wet: 0.86 + d * 0.26,
+            echo: 0.52 + d * 0.26,
+            lowpassHz: 15000 - d * 11000,
+            onDuration,
+            onEnded,
+          });
+        } else {
+          // Саня (shout inside huge factory hall)
+          this.playCharacterVoiceKey(key, {
+            volume: 0.94,
+            dry: 0.94,
+            wet: 0.62,
+            echo: 0.34,
+            onDuration,
+            onEnded,
+          });
+        }
+        return;
+      }
+    }
+
+    // Fallback robotic TTS only if a line has no MP3 mapping
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.activeTapeSource || this.activeVoiceSource) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
@@ -1381,6 +1892,7 @@ export class HorrorAudioEngine {
   public dispose() {
     this.disposed = true;
     this.stopTapeVoice();
+    this.stopCharacterVoice();
     for (const ch of this.loops.values()) {
       try {
         ch.source.stop();

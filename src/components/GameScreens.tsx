@@ -277,37 +277,68 @@ export function GameScreens({
 
   // --- JUMPSCARE (full-screen visceral lunge strobe BEFORE death screen!) ---
   if (hud.phase === 'jumpscare') {
-    const blackout = hud.jumpscareProgress > 0.87 ? (hud.jumpscareProgress - 0.87) / 0.13 : 0;
-    const impactFlash = hud.jumpscareProgress < 0.08 ? (1 - hud.jumpscareProgress / 0.08) * 0.45 : 0;
-    const edgePulse = 0.28 + hud.jumpscareFlash * 0.42;
+    const p = hud.jumpscareProgress;
+    const blackout = p > 0.78 ? (p - 0.78) / 0.22 : 0;
+    const impactHit = p < 0.055 || (p > 0.175 && p < 0.21) || (p > 0.365 && p < 0.4);
+    const impactAlpha = impactHit ? (p < 0.055 ? 0.62 : 0.34) : 0;
+    const edgePulse = 0.36 + hud.jumpscareFlash * 0.48;
+    const tearY1 = `${((Math.sin(p * 190) * 0.5 + 0.5) * 18 + 2).toFixed(1)}%`;
+    const tearY2 = `${((Math.cos(p * 230) * 0.5 + 0.5) * 18 + 78).toFixed(1)}%`;
     return (
       <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
-        {/* Edge-only crimson framing so Denis's face, eyes & jaw remain 100% visible in center! */}
+        {/* Tightening crimson tunnel framing — center stays 100% open on Denis's screaming face! */}
         <div
           className="absolute inset-0"
           style={{
-            background: `radial-gradient(ellipse 68% 68% at center, rgba(0, 0, 0, 0) 40%, rgba(165, 14, 8, ${(edgePulse * 0.55).toFixed(2)}) 78%, rgba(10, 0, 0, 0.92) 100%)`,
+            background: `radial-gradient(ellipse 58% 62% at center, rgba(0, 0, 0, 0) 32%, rgba(155, 8, 4, ${(edgePulse * 0.68).toFixed(2)}) 70%, rgba(8, 0, 0, 0.96) 100%)`,
           }}
         />
-        {impactFlash > 0.01 && (
+        {/* Brief high-contrast strobe impact hits */}
+        {impactAlpha > 0.01 && (
           <div
             className="absolute inset-0"
-            style={{ background: `rgba(255, 224, 210, ${impactFlash.toFixed(2)})` }}
+            style={{
+              background:
+                p < 0.055
+                  ? `rgba(255, 226, 210, ${impactAlpha.toFixed(2)})`
+                  : `rgba(220, 28, 18, ${impactAlpha.toFixed(2)})`,
+            }}
           />
         )}
-        {/* Subtle CRT scanlines */}
+        {/* Rapid VHS / signal tear bars strictly on outer top & bottom bands */}
+        {hud.jumpscareFlash > 0.35 && (
+          <>
+            <div
+              className="absolute left-0 right-0 h-2 opacity-60"
+              style={{
+                top: tearY1,
+                background:
+                  'linear-gradient(90deg, rgba(255,40,20,0.85) 0%, rgba(255,255,255,0.45) 45%, rgba(20,0,0,0.9) 100%)',
+              }}
+            />
+            <div
+              className="absolute left-0 right-0 h-3 opacity-55"
+              style={{
+                top: tearY2,
+                background:
+                  'linear-gradient(90deg, rgba(10,0,0,0.9) 0%, rgba(255,60,35,0.8) 60%, rgba(255,220,200,0.4) 100%)',
+              }}
+            />
+          </>
+        )}
+        {/* CRT scanlines */}
         <div
-          className="absolute inset-0 opacity-20"
+          className="absolute inset-0 opacity-28"
           style={{
             backgroundImage:
-              'repeating-linear-gradient(0deg, rgba(0,0,0,0.55) 0px, rgba(0,0,0,0.55) 1px, transparent 1px, transparent 4px)',
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.62) 0px, rgba(0,0,0,0.62) 1px, transparent 1px, transparent 3px)',
           }}
         />
-        {/* Hard slam to black right before death screen appears */}
+        {/* Brutal slam to pitch black right before death screen */}
         {blackout > 0 && (
           <div
-            className="absolute inset-0 bg-[#050101]"
-            style={{ opacity: Math.min(1, blackout * 1.15) }}
+            className="absolute inset-0 bg-[#040000]"
+            style={{ opacity: Math.min(1, blackout * blackout * 1.35) }}
           />
         )}
       </div>

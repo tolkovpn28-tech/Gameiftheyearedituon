@@ -29,6 +29,16 @@ npm run preview  # Локальный просмотр собранной вер
 2. Откройте вкладку **Actions** → **Build Android APK** → нажмите **Run workflow**.
 3. После завершения скачайте готовый APK из раздела **Artifacts**.
 
+## Сборка Windows EXE (GitHub Actions)
+
+Для ПК настроена автосборка через Electron (`.github/workflows/build-exe.yml`):
+1. Запушьте проект в свой репозиторий на GitHub.
+2. Откройте вкладку **Actions** → **Build Windows EXE** → нажмите **Run workflow**.
+3. После завершения скачайте архив `Factory13-Shift-Windows-EXE` из раздела **Artifacts** — внутри будут:
+   - `Factory13-Shift-Portable.exe` (запуск без установки)
+   - `Factory13-Shift-Setup.exe` (установщик с ярлыком на рабочий стол)
+4. В самой игре на ПК `F11` или `Alt+Enter` переключает полноэкранный режим.
+
 ## Структура проекта
 
 ```text

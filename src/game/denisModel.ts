@@ -71,108 +71,161 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   };
 
   const charTex = createCharacterTextures(4);
-  textures.push(charTex.jacketMap, charTex.jacketBump, charTex.skinMap, charTex.fleshMap);
+  textures.push(
+    charTex.jacketMap,
+    charTex.jacketBump,
+    charTex.jacketNormal,
+    charTex.jacketRough,
+    charTex.skinMap,
+    charTex.skinNormal,
+    charTex.skinRough,
+    charTex.fleshMap,
+    charTex.fleshNormal,
+    charTex.fleshRough,
+    charTex.eyeMap,
+    charTex.helmetMap,
+    charTex.helmetNormal,
+  );
 
   let transformAmt = 0;
 
-  // --- PBR MATERIALS (varied roughness & metalness across adjacent surfaces!) ---
+  // --- PBR MATERIALS (real Sobel normal & roughness maps across cloth, skin, flesh & metal!) ---
   const jacketMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.056,
-      color: 0x4f4944,
-      roughness: 0.92,
-      metalness: 0.06,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: charTex.jacketRough,
+      color: 0x5c554f,
+      roughness: 1.0,
+      metalness: 0.08,
     }),
   );
   const jacketTrimMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      color: 0x2a2523,
-      roughness: 0.85,
-      metalness: 0.14,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      color: 0x2c2724,
+      roughness: 0.82,
+      metalness: 0.16,
     }),
   );
   const shirtMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.036,
-      color: 0x3b3833,
-      roughness: 0.96,
-      metalness: 0.04,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      color: 0x3e3a34,
+      roughness: 0.94,
+      metalness: 0.05,
     }),
   );
   const pantsMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.044,
-      color: 0x262b30,
-      roughness: 0.93,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: charTex.jacketRough,
+      color: 0x282e35,
+      roughness: 1.0,
       metalness: 0.06,
     }),
   );
   const reflectorMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x8b825d,
-      emissive: new THREE.Color(0x161208),
-      emissiveIntensity: 0.18,
-      roughness: 0.48,
-      metalness: 0.46,
+      color: 0xa89f6d,
+      emissive: new THREE.Color(0x26200b),
+      emissiveIntensity: 0.24,
+      roughness: 0.36,
+      metalness: 0.56,
     }),
   );
   const helmetMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x9b791c,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.028,
-      roughness: 0.46,
-      metalness: 0.15,
+      map: charTex.helmetMap,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      color: 0xd2a832,
+      roughness: 0.42,
+      metalness: 0.18,
     }),
   );
   const leatherMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1b1411,
-      roughness: 0.58,
+      color: 0x1e1612,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.52,
       metalness: 0.22,
     }),
   );
   const bootRubberMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x111012,
-      roughness: 0.88,
+      color: 0x121113,
+      roughness: 0.86,
       metalness: 0.08,
     }),
   );
   const skinMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.skinMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.015,
-      color: 0xc0a79b,
-      roughness: 0.64,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: charTex.skinRough,
+      color: 0xcbb2a5,
+      roughness: 1.0,
       metalness: 0.04,
+    }),
+  );
+  const eyeBallMat = tMat(
+    new THREE.MeshPhysicalMaterial({
+      map: charTex.eyeMap,
+      color: 0xffffff,
+      emissive: new THREE.Color(0x4a1208),
+      emissiveIntensity: 0.52,
+      roughness: 0.08,
+      metalness: 0.02,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
     }),
   );
   const gumMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x52181c,
-      roughness: 0.42,
-      metalness: 0.08,
+      color: 0x5c181d,
+      roughness: 0.28,
+      metalness: 0.12,
+    }),
+  );
+  const salivaMat = tMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xebe1d5,
+      transparent: true,
+      opacity: 0.62,
+      roughness: 0.05,
+      metalness: 0.05,
+      clearcoat: 1.0,
     }),
   );
   const fleshMat = tMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: charTex.fleshMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.05,
-      emissive: new THREE.Color(0x5a120a),
-      emissiveIntensity: 0.65,
-      roughness: 0.44,
-      metalness: 0.24,
+      normalMap: charTex.fleshNormal,
+      normalScale: new THREE.Vector2(2.1, 2.1),
+      roughnessMap: charTex.fleshRough,
+      emissive: new THREE.Color(0x6e140b),
+      emissiveIntensity: 0.78,
+      roughness: 1.0,
+      metalness: 0.22,
+      clearcoat: 0.68,
+      clearcoatRoughness: 0.16,
     }),
+  );
+  const scarMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b1210, roughness: 0.78, metalness: 0.05 }),
+  );
+  const stitchMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.9 }),
   );
   const hairMat = tMat(
     new THREE.MeshStandardMaterial({
@@ -809,28 +862,31 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     ear.scale.set(0.75, 1.15, 0.72);
     head.add(ear);
 
-    // Deep dark recessed socket + bruised eyelid rim + tiny piercing pinpoint pupil
-    const socket = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.045, 16, 12)), socketMat);
-    socket.position.set(s * 0.058, 0.168, 0.112);
-    socket.scale.set(1.12, 0.84, 0.78);
+    // Deep recessed socket + bruised upper/lower eyelids + glossy bloodshot eyeball facing camera!
+    const socket = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.046, 18, 14)), socketMat);
+    socket.position.set(s * 0.056, 0.168, 0.108);
+    socket.scale.set(1.16, 0.88, 0.78);
     head.add(socket);
 
-    const eyeLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.009, 8, 16, Math.PI * 1.15)), jacketTrimMat);
-    eyeLid.position.set(s * 0.058, 0.166, 0.13);
-    eyeLid.rotation.z = -Math.PI * 0.08;
-    head.add(eyeLid);
+    const upperLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.0085, 8, 18, Math.PI * 1.1)), jacketTrimMat);
+    upperLid.position.set(s * 0.056, 0.172, 0.132);
+    upperLid.rotation.z = -Math.PI * 0.05;
+    head.add(upperLid);
+    const lowerLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.033, 0.0065, 8, 16, Math.PI * 0.95)), scarMat);
+    lowerLid.position.set(s * 0.056, 0.157, 0.132);
+    lowerLid.rotation.z = Math.PI * 1.02;
+    head.add(lowerLid);
 
-    // Subtle dark sclera + tiny eerie ember pinpoint recessed inside socket (no neon headlight balls!)
-    const irisRim = new THREE.Mesh(
-      tGeo(new THREE.SphereGeometry(0.017, 12, 10)),
-      tMat(new THREE.MeshStandardMaterial({ color: 0x3b120c, roughness: 0.4 })),
-    );
-    irisRim.position.set(s * 0.058, 0.168, 0.138);
-    head.add(irisRim);
+    // High-gloss bloodshot eyeball oriented forward so iris & pinpoint pupil lock straight onto player!
+    const eyeSphere = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0255, 20, 16)), eyeBallMat);
+    eyeSphere.position.set(s * 0.056, 0.167, 0.131);
+    eyeSphere.rotation.y = -Math.PI * 0.5;
+    head.add(eyeSphere);
 
-    const eye = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0095, 12, 10)), visorMat);
-    eye.position.set(s * 0.058, 0.168, 0.149);
-    head.add(eye);
+    // Subtle tiny ember glint tucked right at center of dark iris (terrifying close-up readability)
+    const eyeGlint = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0052, 10, 8)), visorMat);
+    eyeGlint.position.set(s * 0.056, 0.167, 0.156);
+    head.add(eyeGlint);
   }
 
   // Greasy layered hair locks curving naturally around temples & nape
@@ -856,12 +912,6 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   }
 
   // Heavy furrowed frown brow ridge + stitched scar across left cheek & dried grime streaks
-  const scarMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b1210, roughness: 0.78, metalness: 0.05 }),
-  );
-  const stitchMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.9 }),
-  );
   for (const s of [-1, 1]) {
     const brow = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.015, 0.056, 6, 10)), skinMat);
     brow.position.set(s * 0.056, 0.205, 0.148);
@@ -929,6 +979,17 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   }
   head.add(humanJawGroup);
 
+  // Glistening wet saliva threads stretching across the unhinged grinning mouth
+  for (const sx of [-0.042, -0.012, 0.028, 0.048]) {
+    const strand = new THREE.Mesh(
+      tGeo(new THREE.CylinderGeometry(0.0018, 0.0024, 0.068, 6)),
+      salivaMat,
+    );
+    strand.position.set(sx, 0.048, 0.156 - Math.abs(sx) * 0.25);
+    strand.rotation.z = sx * 1.4;
+    head.add(strand);
+  }
+
   // Iconic dirty yellow Soviet hard hat (tilted slightly askew, cracked off when mutated!)
   const helmetGroup = new THREE.Group();
   helmetGroup.position.set(0, 0.235, -0.005);
@@ -947,10 +1008,32 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const hatCrest = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.055, 0.045, 0.29)), helmetMat);
   hatCrest.position.set(0, 0.156, 0.0);
   helmetGroup.add(hatCrest);
-  // Headlamp mounting bracket on front of hard hat
-  const lampMount = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.072, 0.05, 0.042)), steelMat);
+  // Detailed Soviet mining headlamp housing, aluminum bezel, glowing bulb & cable on front of hard hat
+  const lampMount = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.074, 0.052, 0.044)), steelMat);
   lampMount.position.set(0, 0.07, 0.2);
   helmetGroup.add(lampMount);
+  const lampHousing = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.036, 0.03, 0.05, 16)), steelMat);
+  lampHousing.rotation.x = Math.PI / 2;
+  lampHousing.position.set(0, 0.075, 0.228);
+  helmetGroup.add(lampHousing);
+  const lampBulbMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffe4aa,
+      emissive: new THREE.Color(0xffb44c),
+      emissiveIntensity: 2.2,
+      roughness: 0.1,
+    }),
+  );
+  const lampLens = new THREE.Mesh(tGeo(new THREE.CircleGeometry(0.03, 14)), lampBulbMat);
+  lampLens.position.set(0, 0.075, 0.254);
+  helmetGroup.add(lampLens);
+  const cableCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.036, 0.072, 0.205),
+    new THREE.Vector3(0.14, 0.06, 0.12),
+    new THREE.Vector3(0.18, 0.03, -0.06),
+    new THREE.Vector3(0.14, -0.14, -0.16),
+  ]);
+  helmetGroup.add(new THREE.Mesh(tGeo(new THREE.TubeGeometry(cableCurve, 14, 0.006, 6, false)), bootRubberMat));
   // Protective safety goggles pushed crookedly up onto the hard hat dome
   const goggleStrap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.184, 0.011, 8, 28)), leatherMat);
   goggleStrap.rotation.x = Math.PI / 2 - 0.14;
@@ -1012,11 +1095,18 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   gulletGlow.scale.set(1.12, 0.52, 0.88);
   jawGroup.add(gulletGlow);
   for (let t = -4; t <= 4; t++) {
-    const fang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.013, 0.066 + (Math.abs(t) === 3 ? 0.02 : 0), 7)), boneMat);
-    fang.position.set(t * 0.02, 0.012, 0.128 - Math.abs(t) * 0.008);
+    const fang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.013, 0.072 + (Math.abs(t) === 3 ? 0.024 : 0), 7)), boneMat);
+    fang.position.set(t * 0.02, 0.014, 0.128 - Math.abs(t) * 0.008);
     jawGroup.add(fang);
   }
   mutantHead.add(jawGroup);
+  // Upper monster needle fangs curving straight down from brow jaw
+  for (let t = -4; t <= 4; t++) {
+    const uFang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.012, 0.062 + (Math.abs(t) === 2 ? 0.022 : 0), 7)), boneMat);
+    uFang.position.set(t * 0.021, 0.078, 0.16 - Math.abs(t) * 0.009);
+    uFang.rotation.x = Math.PI + 0.1;
+    mutantHead.add(uFang);
+  }
 
   // Restrained eerie close-range ember eye glow (catches cheekbones, brow & grin — NO blinding pink laser!)
   const visorLight = new THREE.SpotLight(0xff4c1a, 1.6, 7.2, Math.PI / 6.5, 0.85, 2.0);
@@ -1246,9 +1336,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     helmetGroup.position.x = transformAmt * 0.09;
 
     // Blend skin & clothes into charred glowing mutated tissue
-    jacketMat.color.setHex(0x4f4944).lerp(new THREE.Color(0x220d0e), transformAmt);
-    shirtMat.color.setHex(0x3b3833).lerp(new THREE.Color(0x330c08), transformAmt);
-    skinMat.color.setHex(0xc0a79b).lerp(new THREE.Color(0x472325), transformAmt);
+    jacketMat.color.setHex(0x5c554f).lerp(new THREE.Color(0x280d0e), transformAmt);
+    shirtMat.color.setHex(0x3e3a34).lerp(new THREE.Color(0x360c08), transformAmt);
+    skinMat.color.setHex(0xcbb2a5).lerp(new THREE.Color(0x5e2b2d), transformAmt);
 
     // Widen shoulders & lengthen claw arms horrifically
     leftArm.scale.set(1 + transformAmt * 0.28, 1 + transformAmt * 0.45, 1 + transformAmt * 0.28);
@@ -1305,35 +1395,32 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       ? Math.sin(time * 39) * 0.09
       : Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
 
-    // Creepy twitchy head tilt when stalking; violent erratic multi-axis spasms during jumpscare!
-    head.rotation.x = isScare ? Math.sin(time * 48) * 0.14 + Math.cos(time * 31) * 0.08 - 0.06 : 0;
+    // Keep Denis's face locked tightly toward camera during jumpscare with tense predatory micro-tremor
+    head.rotation.x = isScare ? Math.sin(time * 42) * 0.055 - 0.02 : 0;
     head.rotation.z = isScare
-      ? Math.sin(time * 52) * 0.3 + Math.cos(time * 27) * 0.14
+      ? Math.sin(time * 36) * 0.1 + Math.cos(time * 21) * 0.045
       : transformAmt < 0.5
       ? Math.sin(time * 2.8) * 0.22
       : Math.sin(time * 9.5) * 0.14;
     head.rotation.y = isScare
-      ? Math.sin(time * 43) * 0.24 + Math.cos(time * 29) * 0.1
+      ? Math.sin(time * 33) * 0.08 + Math.cos(time * 19) * 0.035
       : chasing
       ? Math.sin(time * 14) * 0.06
       : Math.sin(time * 1.8) * 0.4;
 
     // Both human & monster jaws rip unnaturally wide with frenetic scream chatter during jumpscare!
     humanJawGroup.rotation.x = isScare
-      ? 0.84 + Math.sin(time * 46) * 0.14
+      ? 0.78 + Math.sin(time * 42) * 0.1
       : chasing
       ? 0.32 + Math.sin(time * 10) * 0.06
       : 0.08 + Math.sin(time * 2.5) * 0.03;
     jawGroup.rotation.x = isScare
-      ? 1.02 + Math.sin(time * 42) * 0.16
+      ? 0.94 + Math.sin(time * 38) * 0.12
       : 0.48 + (chasing ? 0.42 : 0.12) + Math.sin(time * 12) * 0.08;
 
-    // Natural unsettling ember-amber/crimson glint; blazing violent strobe surge during jumpscare!
-    const eyeStrobe = isScare ? (Math.sin(time * 62) > -0.15 ? 1.9 : 0.75) : 1.0;
+    // Controlled menacing ember glint (never blasts whitebloom over eyes & sculpted cheeks!)
     const targetHex = isScare
-      ? Math.sin(time * 54) > 0.35
-        ? 0xff1608
-        : transformAmt > 0.4
+      ? transformAmt > 0.4
         ? 0xff3b10
         : 0xff6b24
       : transformAmt > 0.4
@@ -1342,13 +1429,14 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       ? 0xff4214
       : 0xe86c28;
     visorMat.emissive.setHex(targetHex);
-    visorMat.emissiveIntensity =
-      ((isScare ? 8.2 : chasing || transformAmt > 0.5 ? 5.2 : 3.2) + Math.sin(time * 12) * 0.65) *
-      eyeStrobe;
+    visorMat.emissiveIntensity = isScare
+      ? 3.8 + Math.sin(time * 24) * 0.6
+      : (chasing || transformAmt > 0.5 ? 3.4 : 2.1) + Math.sin(time * 12) * 0.45;
+    eyeBallMat.emissiveIntensity = isScare ? 0.85 : 0.42;
     visorLight.color.setHex(targetHex);
-    visorLight.intensity = isScare ? 7.5 * eyeStrobe : transformAmt > 0.5 ? 5.4 : chasing ? 3.6 : 1.7;
+    visorLight.intensity = isScare ? 2.4 : transformAmt > 0.5 ? 4.2 : chasing ? 2.8 : 1.5;
     visorGlow.color.setHex(targetHex);
-    visorGlow.intensity = isScare ? 3.8 * eyeStrobe : transformAmt > 0.5 ? 2.4 : chasing ? 1.8 : 1.1;
+    visorGlow.intensity = isScare ? 1.6 : transformAmt > 0.5 ? 2.2 : chasing ? 1.5 : 1.0;
     beamMat.uniforms.uColor.value.setHex(targetHex);
     beamMat.uniforms.uOpacity.value = 0.0;
     beamCone.visible = false;

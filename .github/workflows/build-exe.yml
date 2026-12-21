@@ -1,0 +1,101 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-exe:
+    name: Assemble Factory 13 Windows EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Stage isolated Electron packaging directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path pc-build/electron | Out-Null
+          New-Item -ItemType Directory -Force -Path pc-build/assets | Out-Null
+          Copy-Item -Recurse -Force dist pc-build/dist
+          Copy-Item -Force electron/main.cjs pc-build/electron/main.cjs
+          Copy-Item -Force public/pwa-512x512.png pc-build/assets/icon.png
+
+          $pkg = @'
+          {
+            "name": "factory13-shift",
+            "productName": "Factory 13 Shift",
+            "version": "1.0.0",
+            "description": "3D first-person horror game Factory 13: Last Shift",
+            "main": "electron/main.cjs",
+            "author": "Factory 13",
+            "scripts": {
+              "dist": "electron-builder --win --x64"
+            },
+            "build": {
+              "appId": "com.factory13.shift",
+              "productName": "Factory 13 Shift",
+              "directories": {
+                "output": "release"
+              },
+              "files": [
+                "dist/**/*",
+                "electron/**/*",
+                "assets/**/*"
+              ],
+              "asar": false,
+              "win": {
+                "icon": "assets/icon.png",
+                "target": [
+                  { "target": "portable", "arch": ["x64"] },
+                  { "target": "nsis", "arch": ["x64"] }
+                ]
+              },
+              "portable": {
+                "artifactName": "Factory13-Shift-Portable.exe"
+              },
+              "nsis": {
+                "oneClick": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "artifactName": "Factory13-Shift-Setup.exe"
+              }
+            }
+          }
+          '@
+          Set-Content -Path pc-build/package.json -Value $pkg -Encoding utf8NoBOM
+
+      - name: Install Electron & electron-builder in staging directory
+        working-directory: pc-build
+        run: npm install --save-dev --no-audit --no-fund electron@^35 electron-builder@^26
+
+      - name: Package Windows Portable & Setup EXE
+        working-directory: pc-build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Factory13-Shift-Windows-EXE
+          path: |
+            pc-build/release/Factory13-Shift-Portable.exe
+            pc-build/release/Factory13-Shift-Setup.exe
+          retention-days: 30

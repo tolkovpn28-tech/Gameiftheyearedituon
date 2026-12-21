@@ -310,29 +310,29 @@ export function GameScreens({
   if (hud.phase === 'jumpscare') {
     const p = hud.jumpscareProgress;
     const blackout = p > 0.78 ? (p - 0.78) / 0.22 : 0;
-    const impactHit = p < 0.055 || (p > 0.175 && p < 0.21) || (p > 0.365 && p < 0.4);
-    const impactAlpha = impactHit ? (p < 0.055 ? 0.62 : 0.34) : 0;
-    const edgePulse = 0.36 + hud.jumpscareFlash * 0.48;
-    const tearY1 = `${((Math.sin(p * 190) * 0.5 + 0.5) * 18 + 2).toFixed(1)}%`;
-    const tearY2 = `${((Math.cos(p * 230) * 0.5 + 0.5) * 18 + 78).toFixed(1)}%`;
+    const impactHit = p < 0.032 || (p > 0.19 && p < 0.215);
+    const impactAlpha = impactHit ? (p < 0.032 ? 0.28 : 0.14) : 0;
+    const edgePulse = 0.28 + hud.jumpscareFlash * 0.36;
+    const tearY1 = `${((Math.sin(p * 190) * 0.5 + 0.5) * 14 + 2).toFixed(1)}%`;
+    const tearY2 = `${((Math.cos(p * 230) * 0.5 + 0.5) * 14 + 82).toFixed(1)}%`;
     return (
       <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
-        {/* Tightening crimson tunnel framing — center stays 100% open on Denis's screaming face! */}
+        {/* Subtle outer crimson vignette framing — center stays crystal clear on Denis's face! */}
         <div
           className="absolute inset-0"
           style={{
-            background: `radial-gradient(ellipse 58% 62% at center, rgba(0, 0, 0, 0) 32%, rgba(155, 8, 4, ${(edgePulse * 0.68).toFixed(2)}) 70%, rgba(8, 0, 0, 0.96) 100%)`,
+            background: `radial-gradient(ellipse 68% 72% at center, rgba(0, 0, 0, 0) 42%, rgba(145, 10, 6, ${(edgePulse * 0.55).toFixed(2)}) 78%, rgba(6, 0, 0, 0.9) 100%)`,
           }}
         />
-        {/* Brief high-contrast strobe impact hits */}
+        {/* Brief restrained impact kick (never washes out the face!) */}
         {impactAlpha > 0.01 && (
           <div
             className="absolute inset-0"
             style={{
               background:
-                p < 0.055
-                  ? `rgba(255, 226, 210, ${impactAlpha.toFixed(2)})`
-                  : `rgba(220, 28, 18, ${impactAlpha.toFixed(2)})`,
+                p < 0.032
+                  ? `rgba(255, 226, 200, ${impactAlpha.toFixed(2)})`
+                  : `rgba(205, 24, 14, ${impactAlpha.toFixed(2)})`,
             }}
           />
         )}

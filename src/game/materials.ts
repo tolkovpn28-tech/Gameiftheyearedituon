@@ -1,5 +1,14 @@
 import * as THREE from 'three';
+import texCeilingSlab from '../assets/images/tex_ceiling_slab_1797869515862.jpg';
+import texDiamondPlate from '../assets/images/tex_diamond_plate_1797869517726.jpg';
+import texRustedSteel from '../assets/images/tex_rusted_steel_1797869490094.jpg';
+import texWallBrick from '../assets/images/tex_wall_brick_1797869491017.jpg';
+import texWallConcrete from '../assets/images/tex_wall_concrete_1797869492048.jpg';
+import texWallTeal from '../assets/images/tex_wall_teal_1797869491191.jpg';
+import texWetAsphalt from '../assets/images/tex_wet_asphalt_1797869493047.jpg';
+import texWetConcrete from '../assets/images/tex_wet_concrete_1797869491171.jpg';
 import {
+  applyImageToPbrSet,
   createCeilingTextures,
   createContactShadowTexture,
   createGateTexture,
@@ -131,8 +140,8 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Dry slabs stay calm matte (~0.84), wet puddles glide smoothly (~0.18) with zero pixel sparkle!
-        roughnessFactor = mix(max(roughnessFactor, 0.78), 0.18, indPuddleMask);
+        // Preserve dry aggregate/crack roughness detail from photo roughnessMap while puddles stay wet (~0.20)
+        roughnessFactor = mix(max(roughnessFactor, 0.72), 0.20, indPuddleMask);
         `,
       )
       .replace(
@@ -140,8 +149,8 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         /* glsl */ `
         #include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
-          material.clearcoat = saturate(mix(0.0, 0.58, indPuddleMask));
-          material.clearcoatRoughness = clamp(mix(0.72, 0.14, indPuddleMask) + geometryRoughness * 0.5, 0.12, 1.0);
+          material.clearcoat = saturate(mix(0.0, 0.52, indPuddleMask));
+          material.clearcoatRoughness = clamp(mix(0.88, 0.14, indPuddleMask) + geometryRoughness * 0.5, 0.12, 1.0);
         #endif
         `,
       );
@@ -186,9 +195,9 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Damp bottom half of walls catches subtle low specular glints from flashlight & beacons
-        float dampBand = 1.0 - smoothstep(0.0, 1.15, vIndWorldPos.y);
-        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.38), dampBand * 0.68);
+        // Subtle dampness along lower concrete/plaster base without making walls look slick or plastic
+        float dampBand = 1.0 - smoothstep(0.0, 0.9, vIndWorldPos.y);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.54), dampBand * 0.48);
         `,
       );
   };
@@ -239,33 +248,93 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const puddleDecalTex = createPuddleDecalTexture();
   const noteTex = createNotePaperTexture();
 
-  // Concrete floor: clean Alien: Isolation matte panels vs smooth silky damp puddle sheen
+  // Immediately upgrade all primary surfaces from procedural fallback to real photorealistic Soviet JPG PBR sets!
+  applyImageToPbrSet(floorTex, texWetConcrete, {
+    normalStrength: 3.4,
+    roughMin: 0.48,
+    roughMax: 0.97,
+    invertRoughness: true,
+    albedoGain: 0.92,
+  });
+  applyImageToPbrSet(asphaltTex, texWetAsphalt, {
+    normalStrength: 3.6,
+    roughMin: 0.36,
+    roughMax: 0.96,
+    invertRoughness: true,
+    albedoGain: 0.88,
+  });
+  applyImageToPbrSet(wallTealTex, texWallTeal, {
+    normalStrength: 3.8,
+    roughMin: 0.58,
+    roughMax: 0.98,
+    invertRoughness: true,
+    albedoGain: 0.92,
+  });
+  applyImageToPbrSet(wallConcTex, texWallConcrete, {
+    normalStrength: 3.4,
+    roughMin: 0.66,
+    roughMax: 0.98,
+    invertRoughness: true,
+    albedoGain: 0.9,
+  });
+  applyImageToPbrSet(wallBrickTex, texWallBrick, {
+    normalStrength: 4.2,
+    roughMin: 0.72,
+    roughMax: 0.99,
+    invertRoughness: true,
+    albedoGain: 0.92,
+  });
+  applyImageToPbrSet(ceilTex, texCeilingSlab, {
+    normalStrength: 3.6,
+    roughMin: 0.72,
+    roughMax: 0.98,
+    invertRoughness: true,
+    albedoGain: 0.86,
+  });
+  applyImageToPbrSet(rustTex, texRustedSteel, {
+    normalStrength: 3.6,
+    roughMin: 0.32,
+    roughMax: 0.96,
+    invertRoughness: true,
+    metalMode: 'steel',
+    albedoGain: 0.96,
+  });
+  applyImageToPbrSet(diamondTex, texDiamondPlate, {
+    normalStrength: 4.2,
+    roughMin: 0.24,
+    roughMax: 0.92,
+    invertRoughness: true,
+    metalMode: 'diamond',
+    albedoGain: 0.98,
+  });
+
+  // Concrete floor: real cracked/pitted concrete slabs + localized damp puddle clearcoat sheen
   const floor = new THREE.MeshPhysicalMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(1.45, 1.45),
     roughnessMap: floorTex.roughnessMap,
-    roughness: 0.9,
+    roughness: 1.0,
     metalness: 0.04,
-    clearcoat: 0.52,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 1.25,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.15,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v4', 0.58);
+  applyWetFloorShader(floor, 'ind_wet_floor_v5', 0.6);
 
-  // Rain-slick exterior asphalt road
+  // Rain-slick cracked exterior asphalt road
   const wetAsphalt = new THREE.MeshPhysicalMaterial({
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(1.55, 1.55),
     roughnessMap: asphaltTex.roughnessMap,
-    roughness: 0.9,
+    roughness: 1.0,
     metalness: 0.05,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.2,
-    envMapIntensity: 1.2,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.1,
   });
-  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v3', 0.5);
+  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v4', 0.54);
 
   // Smooth standing oil/water puddle decal with calm sheen (no harsh mirror aliasing)
   const puddleDecal = new THREE.MeshPhysicalMaterial({
@@ -290,139 +359,143 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallTeal = new THREE.MeshStandardMaterial({
     map: wallTealTex.map,
     normalMap: wallTealTex.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(1.7, 1.7),
     roughnessMap: wallTealTex.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.08,
-    envMapIntensity: 0.92,
+    roughness: 1.0,
+    metalness: 0.04,
+    envMapIntensity: 0.85,
   });
-  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v3');
+  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v4');
 
   const wallConcrete = new THREE.MeshStandardMaterial({
     map: wallConcTex.map,
     normalMap: wallConcTex.normalMap,
-    normalScale: new THREE.Vector2(0.78, 0.78),
+    normalScale: new THREE.Vector2(1.65, 1.65),
     roughnessMap: wallConcTex.roughnessMap,
-    roughness: 0.9,
-    metalness: 0.06,
-    envMapIntensity: 0.88,
+    roughness: 1.0,
+    metalness: 0.04,
+    envMapIntensity: 0.82,
   });
-  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v3');
+  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v4');
 
   const wallBrick = new THREE.MeshStandardMaterial({
     map: wallBrickTex.map,
     normalMap: wallBrickTex.normalMap,
-    normalScale: new THREE.Vector2(0.92, 0.92),
+    normalScale: new THREE.Vector2(2.05, 2.05),
     roughnessMap: wallBrickTex.roughnessMap,
-    roughness: 0.94,
-    metalness: 0.04,
-    envMapIntensity: 0.8,
+    roughness: 1.0,
+    metalness: 0.02,
+    envMapIntensity: 0.74,
   });
-  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v3');
+  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v4');
 
-  // Waffle-ribbed concrete ceiling slab with macro soot variation
+  // Coffered stained concrete ceiling slab with macro soot variation
   const ceiling = new THREE.MeshStandardMaterial({
     map: ceilTex.map,
     normalMap: ceilTex.normalMap,
-    normalScale: new THREE.Vector2(0.82, 0.82),
+    normalScale: new THREE.Vector2(1.85, 1.85),
     roughnessMap: ceilTex.roughnessMap,
-    roughness: 0.9,
-    metalness: 0.14,
-    envMapIntensity: 0.82,
+    roughness: 1.0,
+    metalness: 0.08,
+    envMapIntensity: 0.78,
   });
   applyCeilingWeatheringShader(ceiling);
 
-  // Brushed riveted steel (Sevastopol cool industrial gleam) vs calm matte rust patches
+  // Riveted weathered steel plates vs gritty matte rust patches
   const steelDark = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.72, 0.72),
+    normalScale: new THREE.Vector2(1.55, 1.55),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
     color: 0x9aaab6,
-    roughness: 0.86,
-    metalness: 0.92,
-    envMapIntensity: 1.45,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.38,
   });
 
   const steelRusted = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.78, 0.78),
+    normalScale: new THREE.Vector2(1.65, 1.65),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    roughness: 0.9,
-    metalness: 0.88,
-    envMapIntensity: 1.38,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.32,
   });
 
   const diamondPlate = new THREE.MeshStandardMaterial({
     map: diamondTex.map,
     normalMap: diamondTex.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(1.9, 1.9),
     roughnessMap: diamondTex.roughnessMap,
     metalnessMap: diamondTex.metalnessMap,
-    roughness: 0.82,
-    metalness: 0.94,
-    envMapIntensity: 1.5,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.45,
   });
 
   const pipeWarm = new THREE.MeshStandardMaterial({
     map: pipeWarmTex.map,
     normalMap: pipeWarmTex.normalMap,
-    normalScale: new THREE.Vector2(0.58, 0.58),
+    normalScale: new THREE.Vector2(1.55, 1.55),
     roughnessMap: pipeWarmTex.roughnessMap,
     metalnessMap: pipeWarmTex.metalnessMap,
-    roughness: 0.86,
-    metalness: 0.84,
-    envMapIntensity: 1.38,
+    roughness: 0.94,
+    metalness: 0.92,
+    envMapIntensity: 1.48,
   });
 
   const pipeCool = new THREE.MeshStandardMaterial({
     map: pipeCoolTex.map,
     normalMap: pipeCoolTex.normalMap,
-    normalScale: new THREE.Vector2(0.58, 0.58),
+    normalScale: new THREE.Vector2(1.55, 1.55),
     roughnessMap: pipeCoolTex.roughnessMap,
     metalnessMap: pipeCoolTex.metalnessMap,
-    roughness: 0.84,
-    metalness: 0.88,
-    envMapIntensity: 1.48,
+    roughness: 0.92,
+    metalness: 0.94,
+    envMapIntensity: 1.55,
   });
 
   const hazard = new THREE.MeshStandardMaterial({
     map: hazardTex,
-    roughness: 0.62,
-    metalness: 0.18,
-    envMapIntensity: 1.0,
+    normalMap: rustTex.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughness: 0.66,
+    metalness: 0.28,
+    envMapIntensity: 1.08,
   });
 
   const lockerBody = new THREE.MeshStandardMaterial({
     map: rustTex.map,
+    normalMap: rustTex.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    color: 0x5c727c,
-    roughness: 0.92,
-    metalness: 0.85,
-    envMapIntensity: 1.25,
+    color: 0x627a86,
+    roughness: 1.0,
+    metalness: 0.92,
+    envMapIntensity: 1.35,
   });
 
   const lockerDoor = new THREE.MeshStandardMaterial({
     map: lockerDoorTex,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.52,
+    normalScale: new THREE.Vector2(1.3, 1.3),
+    roughness: 0.56,
     metalness: 0.62,
-    envMapIntensity: 1.25,
+    envMapIntensity: 1.35,
   });
 
   const gateMat = new THREE.MeshStandardMaterial({
     map: gateTex,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
+    normalScale: new THREE.Vector2(1.65, 1.65),
     metalnessMap: rustTex.metalnessMap,
     roughness: 0.72,
-    metalness: 0.84,
-    envMapIntensity: 1.35,
+    metalness: 0.88,
+    envMapIntensity: 1.4,
   });
 
   const furnaceGlow = new THREE.MeshStandardMaterial({

@@ -138,17 +138,15 @@ export function GameHud({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
-      {/* Locker horizontal louver vent overlay when hiding */}
+      {/* Subtle interior steel edge frame when hiding — center sightlines stay wide open through real 3D locker grate slats! */}
       {hud.hiding && (
-        <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between bg-transparent">
-          <div className="h-[24vh] w-full bg-[#06090b]" />
-          <div className="flex-1 flex flex-col justify-between">
-            {[0, 1, 2, 3, 4].map((idx) => (
-              <div key={idx} className="h-[6.5vh] w-full bg-[#070b0d]/95 border-y border-[#1a2428]" />
-            ))}
-          </div>
-          <div className="h-[24vh] w-full bg-[#06090b]" />
-        </div>
+        <div
+          className="pointer-events-none fixed inset-0 z-10"
+          style={{
+            background:
+              'linear-gradient(to bottom, rgba(4,7,9,0.72) 0%, rgba(4,7,9,0) 14%, rgba(4,7,9,0) 86%, rgba(4,7,9,0.78) 100%), linear-gradient(to right, rgba(4,7,9,0.74) 0%, rgba(4,7,9,0) 14%, rgba(4,7,9,0) 86%, rgba(4,7,9,0.74) 100%)',
+          }}
+        />
       )}
 
       {/* Subtle corner edge vignette */}

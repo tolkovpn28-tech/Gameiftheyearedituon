@@ -169,9 +169,148 @@ function finalizeTexture(
   return tex;
 }
 
+export interface ImagePbrBakeOptions {
+  /** Sobel tangent-space normal intensity (higher = sharper cracks/pits/rivets). */
+  normalStrength: number;
+  /** Roughness range mapped from image luminance [minRough, maxRough]. */
+  roughMin: number;
+  roughMax: number;
+  /** Invert luminance for roughness (true when darker crevices are rougher & bright worn metal/paint edges are smoother). */
+  invertRoughness?: boolean;
+  /** Optional metalness bake options (for rusted steel / diamond plate). */
+  metalMode?: 'steel' | 'diamond';
+  /** Maximum canvas dimension for baked data maps (albedo uses up to 1024). */
+  mapSize?: number;
+  /** Color tint / brightness multiplier baked into albedo (default 1.0). */
+  albedoGain?: number;
+}
+
 /**
- * Clean Alien: Isolation-inspired industrial concrete floor slabs:
- * crisp beveled expansion joints, subtle smooth oil/damp variation, calm matte grain — ZERO shimmering!
+ * Loads a bundled photorealistic JPG texture and bakes matching full-contrast
+ * albedo + Sobel tangent-space normalMap + roughnessMap (+ optional metalnessMap)
+ * directly onto the existing THREE.CanvasTexture instances so repeat/wrap/anisotropy
+ * and shader bindings stay 100% intact with zero flicker or 404s.
+ */
+export function applyImageToPbrSet(
+  set: PBRTextureSet,
+  url: string,
+  opts: ImagePbrBakeOptions,
+): void {
+  const img = new Image();
+  img.decoding = 'async';
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const albedoSize = Math.min(1024, Math.max(512, opts.mapSize ?? 1024));
+    const dataSize = 512;
+
+    // 1. High-resolution crisp albedo canvas (preserves real photo detail!)
+    const albedoCanvas = set.map.image as HTMLCanvasElement;
+    albedoCanvas.width = albedoSize;
+    albedoCanvas.height = albedoSize;
+    const aCtx = albedoCanvas.getContext('2d');
+    if (aCtx) {
+      aCtx.drawImage(img, 0, 0, albedoSize, albedoSize);
+      const gain = opts.albedoGain ?? 1.0;
+      if (Math.abs(gain - 1.0) > 0.01) {
+        const imgData = aCtx.getImageData(0, 0, albedoSize, albedoSize);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = clampByte(d[i] * gain);
+          d[i + 1] = clampByte(d[i + 1] * gain);
+          d[i + 2] = clampByte(d[i + 2] * gain);
+        }
+        aCtx.putImageData(imgData, 0, 0);
+      }
+      set.map.needsUpdate = true;
+    }
+
+    // 2. Sample luminance & rust/chroma on 512x512 working buffer for Sobel PBR maps
+    const [workC, workCtx] = makeCanvas(dataSize);
+    workCtx.drawImage(img, 0, 0, dataSize, dataSize);
+    const src = workCtx.getImageData(0, 0, dataSize, dataSize).data;
+
+    const total = dataSize * dataSize;
+    const hField = new Float32Array(total);
+    const rField = new Float32Array(total);
+    const mField = set.metalnessMap && opts.metalMode ? new Float32Array(total) : null;
+
+    // Compute luminance stats for strong dynamic range in normal/roughness maps
+    let minL = 1;
+    let maxL = 0;
+    for (let i = 0; i < total; i++) {
+      const o = i * 4;
+      const lum = (src[o] * 0.299 + src[o + 1] * 0.587 + src[o + 2] * 0.114) / 255;
+      hField[i] = lum;
+      if (lum < minL) minL = lum;
+      if (lum > maxL) maxL = lum;
+    }
+    const span = Math.max(0.18, maxL - minL);
+
+    for (let i = 0; i < total; i++) {
+      const o = i * 4;
+      const r = src[o] / 255;
+      const g = src[o + 1] / 255;
+      const b = src[o + 2] / 255;
+      const lumNorm = Math.max(0, Math.min(1, (hField[i] - minL) / span));
+      hField[i] = lumNorm;
+
+      // Roughness contrast derived from real surface cavities / rust vs worn edges
+      const rNorm = opts.invertRoughness ? 1 - lumNorm : lumNorm;
+      let rough = opts.roughMin + rNorm * (opts.roughMax - opts.roughMin);
+
+      if (mField && opts.metalMode) {
+        // Detect orange/brown rust (high red relative to blue) -> non-metallic & rough!
+        const rustness = smoothstep(0.08, 0.28, r - b) * smoothstep(0.03, 0.16, r - g * 0.85);
+        if (opts.metalMode === 'diamond') {
+          const lugBright = smoothstep(0.32, 0.72, lumNorm);
+          mField[i] = Math.max(0.12, (0.72 + lugBright * 0.28) * (1 - rustness * 0.85));
+          rough = Math.max(0.18, Math.min(0.96, rough * (1 - lugBright * 0.35) + rustness * 0.42));
+        } else {
+          mField[i] = Math.max(0.10, (0.86 - (1 - lumNorm) * 0.18) * (1 - rustness * 0.88));
+          rough = Math.max(0.22, Math.min(0.98, rough + rustness * 0.46));
+        }
+      }
+      rField[i] = Math.max(0.14, Math.min(0.99, rough));
+    }
+
+    // 3. Bake crisp multi-scale Sobel tangent-space normal map in place
+    const normalCanvas = set.normalMap.image as HTMLCanvasElement;
+    normalCanvas.width = dataSize;
+    normalCanvas.height = dataSize;
+    const nCtx = normalCanvas.getContext('2d');
+    if (nCtx) {
+      const bakedNormal = heightFieldToNormalCanvas(hField, dataSize, opts.normalStrength);
+      nCtx.drawImage(bakedNormal, 0, 0);
+      set.normalMap.needsUpdate = true;
+    }
+
+    // 4. Bake roughness map in place
+    const roughCanvas = set.roughnessMap.image as HTMLCanvasElement;
+    roughCanvas.width = dataSize;
+    roughCanvas.height = dataSize;
+    const rCtx = roughCanvas.getContext('2d');
+    if (rCtx) {
+      rCtx.drawImage(writeGrayFieldToCanvas(rField, dataSize), 0, 0);
+      set.roughnessMap.needsUpdate = true;
+    }
+
+    // 5. Bake metalness map in place if present
+    if (set.metalnessMap && mField) {
+      const metalCanvas = set.metalnessMap.image as HTMLCanvasElement;
+      metalCanvas.width = dataSize;
+      metalCanvas.height = dataSize;
+      const mCtx = metalCanvas.getContext('2d');
+      if (mCtx) {
+        mCtx.drawImage(writeGrayFieldToCanvas(mField, dataSize), 0, 0);
+        set.metalnessMap.needsUpdate = true;
+      }
+    }
+  };
+  img.src = url;
+}
+
+/**
+ * Gritty industrial concrete floor slabs (instant procedural fallback before photo texture decode).
  */
 export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
   const size = 512;
@@ -190,42 +329,37 @@ export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
       // 2x2 slab variation
       const sx = x < size * 0.5 ? 0 : 1;
       const sy = y < size * 0.5 ? 0 : 1;
-      const slabBias = ((sx * 7 + sy * 13) % 5 - 2) * 0.022;
+      const slabBias = ((sx * 7 + sy * 13) % 5 - 2) * 0.028;
 
-      // Smooth band-limited noise (zero 1-px white-noise static!)
-      const macro = tileFbm(u, v, 4, 3, 1301, 0.5);
-      const mid = tileFbm(u, v, 12, 2, 1399, 0.48);
+      const macro = tileFbm(u, v, 4, 4, 1301, 0.54);
+      const mid = tileFbm(u, v, 16, 3, 1399, 0.56);
+      const grit = hashTile(x, y, size, 1777) - 0.5;
 
       // Clean beveled expansion joints at 0 and 0.5
       const jx = Math.min(x % (size >> 1), (size >> 1) - (x % (size >> 1)));
       const jy = Math.min(y % (size >> 1), (size >> 1) - (y % (size >> 1)));
-      const jDist = Math.min(jx, jy) + (mid - 0.5) * 1.4;
-      const joint = 1 - smoothstep(0.0, 3.8, jDist);
-      const lip = smoothstep(3.2, 5.2, jDist) * (1 - smoothstep(5.2, 8.2, jDist));
+      const jDist = Math.min(jx, jy) + (mid - 0.5) * 2.2;
+      const joint = 1 - smoothstep(0.0, 4.5, jDist);
+      const lip = smoothstep(3.5, 5.8, jDist) * (1 - smoothstep(5.8, 9.0, jDist));
 
-      // Subtle hairline expansion crack (smooth, never jagged noisy snow)
-      const crackN = Math.abs(tileFbm(u, v, 4, 3, 1523, 0.5) - 0.5);
-      const crack = (1 - smoothstep(0.002, 0.011, crackN)) * 0.55;
-
-      // Soft damp/oil basin patches
+      const crackN = Math.abs(tileFbm(u, v, 5, 4, 1523, 0.54) - 0.5);
+      const crack = (1 - smoothstep(0.002, 0.015, crackN)) * 0.72;
       const stain = smoothstep(0.54, 0.78, tileFbm(u + 0.17, v + 0.31, 3, 2, 1607));
 
-      // Calm continuous heightfield
-      let h = 0.56 + (macro - 0.5) * 0.14 + (mid - 0.5) * 0.08;
-      h -= joint * 0.42;
-      h += lip * 0.06;
-      h -= crack * 0.24;
+      let h = 0.55 + (macro - 0.5) * 0.22 + (mid - 0.5) * 0.18 + grit * 0.08;
+      h -= joint * 0.52;
+      h += lip * 0.09;
+      h -= crack * 0.34;
       hField[i] = Math.max(0, Math.min(1, h));
 
-      // Clean cool-slate industrial concrete palette
-      let base = 0.29 + slabBias + (macro - 0.5) * 0.09 + (mid - 0.5) * 0.05;
-      base -= joint * 0.15;
-      base += lip * 0.03;
-      base -= crack * 0.10;
+      let base = 0.28 + slabBias + (macro - 0.5) * 0.12 + (mid - 0.5) * 0.08 + grit * 0.04;
+      base -= joint * 0.18;
+      base += lip * 0.04;
+      base -= crack * 0.12;
       base *= 1 - stain * 0.26;
-      const rC = clampByte(base * 255 * 0.94);
+      const rC = clampByte(base * 255 * 0.96);
       const gC = clampByte(base * 255 * 0.99);
-      const bC = clampByte(base * 255 * 1.03);
+      const bC = clampByte(base * 255 * 1.01);
 
       const o = i * 4;
       aData[o] = rC;
@@ -233,15 +367,14 @@ export function createWetConcreteTextures(anisotropy: number): PBRTextureSet {
       aData[o + 2] = bC;
       aData[o + 3] = 255;
 
-      // Smooth readable roughness contrast: calm matte concrete (~0.80) vs smooth damp sheen (~0.28)
-      const dryR = 0.74 + mid * 0.12 + joint * 0.14;
-      rField[i] = Math.max(0.22, Math.min(0.98, dryR * (1 - stain * 0.58)));
+      const dryR = 0.8 + mid * 0.14 + joint * 0.12;
+      rField[i] = Math.max(0.24, Math.min(0.98, dryR * (1 - stain * 0.54)));
     }
   }
   aCtx.putImageData(aImg, 0, 0);
 
   const roughC = writeGrayFieldToCanvas(rField, size);
-  const normalC = heightFieldToNormalCanvas(hField, size, 1.65);
+  const normalC = heightFieldToNormalCanvas(hField, size, 3.1);
   return {
     map: finalizeTexture(albedoC, true, anisotropy),
     normalMap: finalizeTexture(normalC, false, anisotropy),
@@ -646,69 +779,308 @@ export function createPipeTextures(anisotropy: number, baseColor: string): PBRTe
 export function createCharacterTextures(anisotropy: number): {
   jacketMap: THREE.CanvasTexture;
   jacketBump: THREE.CanvasTexture;
+  jacketNormal: THREE.CanvasTexture;
+  jacketRough: THREE.CanvasTexture;
   skinMap: THREE.CanvasTexture;
+  skinNormal: THREE.CanvasTexture;
+  skinRough: THREE.CanvasTexture;
   fleshMap: THREE.CanvasTexture;
+  fleshNormal: THREE.CanvasTexture;
+  fleshRough: THREE.CanvasTexture;
+  eyeMap: THREE.CanvasTexture;
+  helmetMap: THREE.CanvasTexture;
+  helmetNormal: THREE.CanvasTexture;
 } {
   const rng = mulberry32(7713);
 
-  const [jc, jCtx] = makeCanvas(512);
-  const [jb, jbCtx] = makeCanvas(512);
-  jCtx.fillStyle = '#2d2429';
-  jCtx.fillRect(0, 0, 512, 512);
-  jbCtx.fillStyle = '#808080';
-  jbCtx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 3) {
-    jCtx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
-    jCtx.fillRect(0, y, 512, 1.5);
-    jbCtx.fillStyle = y % 6 === 0 ? '#a8a8a8' : '#585858';
-    jbCtx.fillRect(0, y, 512, 1.5);
-  }
-  for (let i = 0; i < 160; i++) {
-    jCtx.fillStyle = `rgba(18, 12, 10, ${0.14 + rng() * 0.25})`;
-    jCtx.beginPath(); jCtx.arc(rng() * 512, rng() * 512, 8 + rng() * 30, 0, Math.PI * 2); jCtx.fill();
-  }
-  jCtx.strokeStyle = 'rgba(130, 108, 92, 0.42)';
-  jCtx.setLineDash([8, 6]);
-  jCtx.lineWidth = 3;
-  jCtx.strokeRect(18, 18, 476, 476);
+  // --- 1. QUILTED CANVAS WORK JACKET (512x512 weave + oil stains + stitching + Sobel normal/rough) ---
+  const jSize = 512;
+  const [jc, jCtx] = makeCanvas(jSize);
+  const [jb, jbCtx] = makeCanvas(jSize);
+  const jH = new Float32Array(jSize * jSize);
+  const jR = new Float32Array(jSize * jSize);
 
-  const [sc, sCtx] = makeCanvas(256);
-  sCtx.fillStyle = '#ab9588';
-  sCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 240; i++) {
-    sCtx.fillStyle = rng() > 0.5 ? 'rgba(92, 62, 58, 0.16)' : 'rgba(215, 195, 180, 0.12)';
-    sCtx.beginPath(); sCtx.arc(rng() * 256, rng() * 256, 3 + rng() * 14, 0, Math.PI * 2); sCtx.fill();
+  jCtx.fillStyle = '#383331';
+  jCtx.fillRect(0, 0, jSize, jSize);
+  jbCtx.fillStyle = '#808080';
+  jbCtx.fillRect(0, 0, jSize, jSize);
+
+  // Cross-hatched heavy Soviet canvas weave & vertical quilted ribs
+  for (let y = 0; y < jSize; y += 3) {
+    jCtx.fillStyle = y % 6 === 0 ? 'rgba(255,250,240,0.065)' : 'rgba(0,0,0,0.16)';
+    jCtx.fillRect(0, y, jSize, 1.5);
+    jbCtx.fillStyle = y % 6 === 0 ? '#a8a8a8' : '#585858';
+    jbCtx.fillRect(0, y, jSize, 1.5);
   }
-  sCtx.strokeStyle = 'rgba(72, 42, 48, 0.32)';
-  sCtx.lineWidth = 1.2;
-  for (let i = 0; i < 16; i++) {
-    let x = rng() * 256; let y = rng() * 256;
+  for (let x = 0; x < jSize; x += 4) {
+    jCtx.fillStyle = x % 8 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.11)';
+    jCtx.fillRect(x, 0, 1.5, jSize);
+  }
+  // Quilted horizontal stitch channels
+  for (let q = 32; q < jSize; q += 64) {
+    jCtx.strokeStyle = 'rgba(18, 15, 13, 0.55)';
+    jCtx.lineWidth = 4;
+    jCtx.beginPath(); jCtx.moveTo(0, q); jCtx.lineTo(jSize, q); jCtx.stroke();
+    jCtx.strokeStyle = 'rgba(170, 155, 136, 0.36)';
+    jCtx.setLineDash([7, 6]);
+    jCtx.lineWidth = 1.6;
+    jCtx.beginPath(); jCtx.moveTo(0, q + 3); jCtx.lineTo(jSize, q + 3); jCtx.stroke();
+    jCtx.setLineDash([]);
+  }
+  // Grease, soot, dried rust & grime splatters
+  for (let i = 0; i < 220; i++) {
+    const gx = rng() * jSize;
+    const gy = rng() * jSize;
+    const gr = 6 + rng() * 32;
+    const g = jCtx.createRadialGradient(gx, gy, 1, gx, gy, gr);
+    const tone = rng() > 0.72 ? 'rgba(68, 28, 18,' : 'rgba(14, 12, 11,';
+    g.addColorStop(0, `${tone}${0.22 + rng() * 0.34})`);
+    g.addColorStop(1, `${tone}0)`);
+    jCtx.fillStyle = g;
+    jCtx.beginPath(); jCtx.arc(gx, gy, gr, 0, Math.PI * 2); jCtx.fill();
+  }
+  // Double-stitched seam border
+  jCtx.strokeStyle = 'rgba(160, 134, 108, 0.48)';
+  jCtx.setLineDash([9, 6]);
+  jCtx.lineWidth = 3;
+  jCtx.strokeRect(18, 18, jSize - 36, jSize - 36);
+  jCtx.setLineDash([]);
+
+  for (let y = 0; y < jSize; y++) {
+    const v = y / jSize;
+    const quiltWave = Math.abs(Math.sin((y / 64) * Math.PI));
+    for (let x = 0; x < jSize; x++) {
+      const u = x / jSize;
+      const idx = y * jSize + x;
+      const weave = (Math.sin(x * 1.15) * Math.cos(y * 1.15)) * 0.04;
+      const grime = tileFbm(u, v, 6, 3, 7723);
+      jH[idx] = Math.max(0, Math.min(1, 0.36 + quiltWave * 0.38 + weave + (grime - 0.5) * 0.14));
+      jR[idx] = Math.max(0.46, Math.min(0.98, 0.88 - smoothstep(0.58, 0.8, grime) * 0.32));
+    }
+  }
+
+  // --- 2. SCARRED MOTTLED HUMAN SKIN (512x512 pores, veins, stubble shadow, grime & Sobel normal) ---
+  const sSize = 512;
+  const [sc, sCtx] = makeCanvas(sSize);
+  const sH = new Float32Array(sSize * sSize);
+  const sR = new Float32Array(sSize * sSize);
+  sCtx.fillStyle = '#b49788';
+  sCtx.fillRect(0, 0, sSize, sSize);
+
+  // Mottled gaunt pallor, bruised cool tones, flushed raw patches
+  for (let i = 0; i < 420; i++) {
+    const sx = rng() * sSize;
+    const sy = rng() * sSize;
+    const sr = 5 + rng() * 26;
+    const pick = rng();
+    sCtx.fillStyle =
+      pick < 0.35
+        ? 'rgba(84, 52, 52, 0.16)'
+        : pick < 0.65
+          ? 'rgba(72, 64, 58, 0.18)'
+          : pick < 0.88
+            ? 'rgba(218, 196, 180, 0.14)'
+            : 'rgba(116, 34, 28, 0.14)';
+    sCtx.beginPath(); sCtx.arc(sx, sy, sr, 0, Math.PI * 2); sCtx.fill();
+  }
+  // Fine pore stipple & heavy unshaven stubble speckles
+  for (let i = 0; i < 2400; i++) {
+    const px = rng() * sSize;
+    const py = rng() * sSize;
+    sCtx.fillStyle = rng() > 0.42 ? 'rgba(28, 22, 20, 0.28)' : 'rgba(230, 210, 198, 0.12)';
+    sCtx.fillRect(px, py, 1.5, 1.5);
+  }
+  // Dark branching capillary veins & weathered facial creases
+  for (let i = 0; i < 34; i++) {
+    sCtx.strokeStyle = i % 3 === 0 ? 'rgba(102, 32, 32, 0.36)' : 'rgba(58, 42, 48, 0.34)';
+    sCtx.lineWidth = 0.8 + rng() * 1.4;
+    let x = rng() * sSize; let y = rng() * sSize;
     sCtx.beginPath(); sCtx.moveTo(x, y);
-    for (let k = 0; k < 5; k++) { x += (rng() - 0.5) * 32; y += (rng() - 0.5) * 32; sCtx.lineTo(x, y); }
+    for (let k = 0; k < 6; k++) { x += (rng() - 0.5) * 44; y += (rng() - 0.5) * 44; sCtx.lineTo(x, y); }
     sCtx.stroke();
   }
-
-  const [fc, fCtx] = makeCanvas(512);
-  fCtx.fillStyle = '#241011';
-  fCtx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 220; i++) {
-    fCtx.fillStyle = rng() > 0.45 ? 'rgba(68, 22, 20, 0.45)' : 'rgba(12, 6, 7, 0.52)';
-    fCtx.beginPath(); fCtx.arc(rng() * 512, rng() * 512, 6 + rng() * 34, 0, Math.PI * 2); fCtx.fill();
+  // Grease & coal soot smears
+  for (let i = 0; i < 42; i++) {
+    const gx = rng() * sSize; const gy = rng() * sSize;
+    const g = sCtx.createRadialGradient(gx, gy, 1, gx, gy, 14 + rng() * 26);
+    g.addColorStop(0, 'rgba(28, 20, 16, 0.28)');
+    g.addColorStop(1, 'rgba(28, 20, 16, 0)');
+    sCtx.fillStyle = g;
+    sCtx.beginPath(); sCtx.arc(gx, gy, 40, 0, Math.PI * 2); sCtx.fill();
   }
-  fCtx.strokeStyle = 'rgba(255, 62, 24, 0.78)';
-  fCtx.lineWidth = 2.6;
-  for (let i = 0; i < 24; i++) {
-    let x = rng() * 512; let y = rng() * 512;
+
+  for (let y = 0; y < sSize; y++) {
+    const v = y / sSize;
+    for (let x = 0; x < sSize; x++) {
+      const u = x / sSize;
+      const idx = y * sSize + x;
+      const macro = tileFbm(u, v, 8, 3, 7741);
+      const pores = tileFbm(u * 2, v * 2, 24, 2, 7753);
+      const wrinkle = Math.abs(Math.sin(v * Math.PI * 16 + macro * 2.4)) * 0.08;
+      sH[idx] = Math.max(0, Math.min(1, 0.45 + (macro - 0.5) * 0.26 + (pores - 0.5) * 0.22 + wrinkle));
+      sR[idx] = Math.max(0.32, Math.min(0.88, 0.62 + (pores - 0.5) * 0.26 - smoothstep(0.62, 0.85, macro) * 0.22));
+    }
+  }
+
+  // --- 3. WET GLISTENING BIO-INDUSTRIAL FLESH (512x512 striated muscle + glowing magma fissures) ---
+  const fSize = 512;
+  const [fc, fCtx] = makeCanvas(fSize);
+  const fH = new Float32Array(fSize * fSize);
+  const fR = new Float32Array(fSize * fSize);
+  fCtx.fillStyle = '#290d0e';
+  fCtx.fillRect(0, 0, fSize, fSize);
+  for (let i = 0; i < 320; i++) {
+    const fx = rng() * fSize; const fy = rng() * fSize;
+    const fr = 6 + rng() * 34;
+    fCtx.fillStyle = rng() > 0.42 ? 'rgba(92, 22, 18, 0.48)' : 'rgba(10, 4, 5, 0.56)';
+    fCtx.beginPath(); fCtx.arc(fx, fy, fr, 0, Math.PI * 2); fCtx.fill();
+  }
+  // Striated muscle fibers
+  for (let y = 0; y < fSize; y += 5) {
+    fCtx.strokeStyle = y % 10 === 0 ? 'rgba(130, 34, 24, 0.25)' : 'rgba(12, 3, 3, 0.35)';
+    fCtx.lineWidth = 2;
+    fCtx.beginPath();
+    for (let x = 0; x <= fSize; x += 32) {
+      const yy = y + Math.sin(x * 0.04 + y * 0.1) * 4;
+      if (x === 0) fCtx.moveTo(x, yy);
+      else fCtx.lineTo(x, yy);
+    }
+    fCtx.stroke();
+  }
+  // Glowing arterial fissures
+  for (let i = 0; i < 34; i++) {
+    let x = rng() * fSize; let y = rng() * fSize;
+    fCtx.strokeStyle = 'rgba(255, 78, 22, 0.85)';
+    fCtx.lineWidth = 2.6 + rng() * 1.4;
     fCtx.beginPath(); fCtx.moveTo(x, y);
     for (let k = 0; k < 7; k++) { x += (rng() - 0.5) * 48; y += (rng() - 0.5) * 48; fCtx.lineTo(x, y); }
     fCtx.stroke();
+    fCtx.strokeStyle = 'rgba(255, 198, 92, 0.55)';
+    fCtx.lineWidth = 0.9;
+    fCtx.stroke();
+  }
+  for (let y = 0; y < fSize; y++) {
+    const v = y / fSize;
+    for (let x = 0; x < fSize; x++) {
+      const u = x / fSize;
+      const idx = y * fSize + x;
+      const fiber = Math.sin(v * Math.PI * 28 + tileFbm(u, v, 5, 2, 7789) * 3.0) * 0.18;
+      const lump = tileFbm(u, v, 9, 3, 7793);
+      fH[idx] = Math.max(0, Math.min(1, 0.5 + fiber + (lump - 0.5) * 0.34));
+      fR[idx] = Math.max(0.18, Math.min(0.68, 0.32 + (1 - lump) * 0.24));
+    }
+  }
+
+  // --- 4. REALISTIC BLOODSHOT EYE TEXTURE (256x256 sclera veins + amber-brown iris + dark limbal ring) ---
+  const [ec, eCtx] = makeCanvas(256);
+  // Warm bloodshot sclera base
+  eCtx.fillStyle = '#ddd0c0';
+  eCtx.fillRect(0, 0, 256, 256);
+  // Darkened corner shadowing
+  const scleraShade = eCtx.createRadialGradient(128, 128, 30, 128, 128, 140);
+  scleraShade.addColorStop(0, 'rgba(255,244,232,0)');
+  scleraShade.addColorStop(0.7, 'rgba(135,54,42,0.28)');
+  scleraShade.addColorStop(1, 'rgba(54,10,8,0.78)');
+  eCtx.fillStyle = scleraShade;
+  eCtx.fillRect(0, 0, 256, 256);
+  // Fine red blood vessels radiating inward from outer edges
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 + rng() * 0.16;
+    eCtx.strokeStyle = `rgba(176, 26, 22, ${0.42 + rng() * 0.38})`;
+    eCtx.lineWidth = 0.8 + rng() * 1.4;
+    eCtx.beginPath();
+    eCtx.moveTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124);
+    eCtx.quadraticCurveTo(
+      128 + Math.cos(a + (rng() - 0.5) * 0.25) * 86,
+      128 + Math.sin(a + (rng() - 0.5) * 0.25) * 86,
+      128 + Math.cos(a + (rng() - 0.5) * 0.18) * (46 + rng() * 16),
+      128 + Math.sin(a + (rng() - 0.5) * 0.18) * (46 + rng() * 16),
+    );
+    eCtx.stroke();
+  }
+  // Dark outer limbal ring
+  const irisR = 46;
+  const irisGrad = eCtx.createRadialGradient(128, 128, 6, 128, 128, irisR);
+  irisGrad.addColorStop(0, '#090302');
+  irisGrad.addColorStop(0.28, '#1a0704');
+  irisGrad.addColorStop(0.56, '#b84214');
+  irisGrad.addColorStop(0.84, '#6e220c');
+  irisGrad.addColorStop(1, '#120806');
+  eCtx.fillStyle = irisGrad;
+  eCtx.beginPath(); eCtx.arc(128, 128, irisR, 0, Math.PI * 2); eCtx.fill();
+  // Radial iris striations
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2;
+    eCtx.strokeStyle = i % 2 === 0 ? 'rgba(255, 162, 74, 0.32)' : 'rgba(28, 8, 4, 0.45)';
+    eCtx.lineWidth = 1.2;
+    eCtx.beginPath();
+    eCtx.moveTo(128 + Math.cos(a) * 16, 128 + Math.sin(a) * 16);
+    eCtx.lineTo(128 + Math.cos(a) * 41, 128 + Math.sin(a) * 41);
+    eCtx.stroke();
+  }
+  // Tiny pinprick maniacal pupil + crisp specular cornea dot
+  eCtx.fillStyle = '#040202';
+  eCtx.beginPath(); eCtx.arc(128, 128, 14, 0, Math.PI * 2); eCtx.fill();
+  eCtx.fillStyle = 'rgba(255, 248, 232, 0.9)';
+  eCtx.beginPath(); eCtx.arc(116, 114, 6.5, 0, Math.PI * 2); eCtx.fill();
+  eCtx.fillStyle = 'rgba(255, 224, 180, 0.5)';
+  eCtx.beginPath(); eCtx.arc(140, 140, 3.2, 0, Math.PI * 2); eCtx.fill();
+
+  // --- 5. CHIPPED YELLOW SOVIET HARD HAT (256x256 with scuffs, cracks, oil & №13 stencil) ---
+  const hSize = 256;
+  const [hc, hCtx] = makeCanvas(hSize);
+  const hH = new Float32Array(hSize * hSize);
+  hCtx.fillStyle = '#b4871e';
+  hCtx.fillRect(0, 0, hSize, hSize);
+  // Dirty soot & grease band
+  for (let i = 0; i < 240; i++) {
+    const hx = rng() * hSize; const hy = rng() * hSize;
+    hCtx.fillStyle = rng() > 0.35 ? 'rgba(28, 22, 16, 0.24)' : 'rgba(225, 196, 110, 0.16)';
+    hCtx.fillRect(hx, hy, 4 + rng() * 18, 2 + rng() * 10);
+  }
+  // Scratched white/gray primer chips
+  for (let i = 0; i < 70; i++) {
+    hCtx.strokeStyle = 'rgba(54, 48, 42, 0.65)';
+    hCtx.lineWidth = 1.2 + rng() * 1.4;
+    const x = rng() * hSize; const y = rng() * hSize;
+    hCtx.beginPath(); hCtx.moveTo(x, y); hCtx.lineTo(x + (rng() - 0.5) * 28, y + (rng() - 0.5) * 16); hCtx.stroke();
+  }
+  // Red industrial stripe & crack
+  hCtx.fillStyle = 'rgba(138, 26, 18, 0.72)';
+  hCtx.fillRect(0, 116, hSize, 18);
+  hCtx.fillStyle = 'rgba(24, 20, 18, 0.85)';
+  hCtx.font = 'bold 28px monospace';
+  hCtx.textAlign = 'center';
+  hCtx.fillText('13', 128, 102);
+  hCtx.strokeStyle = 'rgba(15, 10, 8, 0.9)';
+  hCtx.lineWidth = 2.6;
+  hCtx.beginPath();
+  hCtx.moveTo(76, 12); hCtx.lineTo(92, 54); hCtx.lineTo(84, 96); hCtx.lineTo(106, 132);
+  hCtx.stroke();
+  for (let y = 0; y < hSize; y++) {
+    const v = y / hSize;
+    for (let x = 0; x < hSize; x++) {
+      const u = x / hSize;
+      const idx = y * hSize + x;
+      const scuff = tileFbm(u, v, 10, 2, 7811);
+      hH[idx] = Math.max(0, Math.min(1, 0.58 + (scuff - 0.5) * 0.25));
+    }
   }
 
   return {
     jacketMap: finalizeTexture(jc, true, anisotropy),
     jacketBump: finalizeTexture(jb, false, anisotropy),
+    jacketNormal: finalizeTexture(heightFieldToNormalCanvas(jH, jSize, 2.2), false, anisotropy),
+    jacketRough: finalizeTexture(writeGrayFieldToCanvas(jR, jSize), false, anisotropy),
     skinMap: finalizeTexture(sc, true, anisotropy),
+    skinNormal: finalizeTexture(heightFieldToNormalCanvas(sH, sSize, 2.0), false, anisotropy),
+    skinRough: finalizeTexture(writeGrayFieldToCanvas(sR, sSize), false, anisotropy),
     fleshMap: finalizeTexture(fc, true, anisotropy),
+    fleshNormal: finalizeTexture(heightFieldToNormalCanvas(fH, fSize, 2.8), false, anisotropy),
+    fleshRough: finalizeTexture(writeGrayFieldToCanvas(fR, fSize), false, anisotropy),
+    eyeMap: finalizeTexture(ec, true, anisotropy),
+    helmetMap: finalizeTexture(hc, true, anisotropy),
+    helmetNormal: finalizeTexture(heightFieldToNormalCanvas(hH, hSize, 1.8), false, anisotropy),
   };
 }
 

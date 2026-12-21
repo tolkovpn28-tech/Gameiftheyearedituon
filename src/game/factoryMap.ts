@@ -481,7 +481,8 @@ export function createFactoryMap(): FactoryMapData {
   };
 
   // --- Key gameplay positions ---
-  const spawnPos = cellToWorld(14.5, 29.5);
+  // Spawn right where Sanya fell through into Главный цех (south bay, safe ~40m from Denis at 14.5, 11.5)
+  const spawnPos = cellToWorld(14.5, 21.4);
   const denisSpawn = cellToWorld(14.5, 11.5);
   // Flush against North perimeter wall (row 0 south face is z = 2.0; cabinet half-depth = 0.48)
   const breakerPos = { x: 14.5 * CELL_SIZE, z: 2.0 + 0.48 };

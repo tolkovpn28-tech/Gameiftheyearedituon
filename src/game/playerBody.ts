@@ -1,10 +1,20 @@
 import * as THREE from 'three';
 import { createCharacterTextures } from './textures';
 
+import type { RadarBlip } from './types';
+
+export interface PlayerRadarFeed {
+  blips: RadarBlip[];
+  sweepAngle: number;
+  danger: number;
+  denisDist: number;
+  powerRestored: boolean;
+}
+
 export interface PlayerBodyRig {
   /** World-space lower body (torso, belt, legs, laced boots, swinging left arm) synced to player position/yaw. */
   root: THREE.Group;
-  /** Camera-space right forearm, sculpted gloved hand & heavy Soviet flashlight aligned to view pitch. */
+  /** Camera-space right forearm (flashlight) + left forearm (live Soviet CRT radar «МД-13»). */
   handGroup: THREE.Group;
   update: (
     time: number,
@@ -18,6 +28,7 @@ export interface PlayerBodyRig {
     flashlightOn: boolean,
     visible: boolean,
     bobPhase: number,
+    radarFeed?: PlayerRadarFeed,
   ) => void;
   dispose: () => void;
 }
@@ -47,7 +58,21 @@ export function createPlayerBody(): PlayerBodyRig {
   };
 
   const charTex = createCharacterTextures(4);
-  textures.push(charTex.jacketMap, charTex.jacketBump, charTex.skinMap, charTex.fleshMap);
+  textures.push(
+    charTex.jacketMap,
+    charTex.jacketBump,
+    charTex.jacketNormal,
+    charTex.jacketRough,
+    charTex.skinMap,
+    charTex.skinNormal,
+    charTex.skinRough,
+    charTex.fleshMap,
+    charTex.fleshNormal,
+    charTex.fleshRough,
+    charTex.eyeMap,
+    charTex.helmetMap,
+    charTex.helmetNormal,
+  );
 
   const jacketMat = tMat(
     new THREE.MeshStandardMaterial({
@@ -438,6 +463,257 @@ export function createPlayerBody(): PlayerBodyRig {
   thumbEnd.position.copy(thumbCurve.getPoint(1));
   handGrip.add(thumbBase, thumbTipTube, thumbEnd);
 
+  // --- CAMERA-ATTACHED LEFT FOREARM & LIVE SOVIET CRT MOTION RADAR («МД-13») ---
+  const radarCanvas = document.createElement('canvas');
+  radarCanvas.width = 256;
+  radarCanvas.height = 256;
+  const radarCtx = radarCanvas.getContext('2d')!;
+  const radarTex = new THREE.CanvasTexture(radarCanvas);
+  radarTex.colorSpace = THREE.SRGBColorSpace;
+  radarTex.anisotropy = 4;
+  textures.push(radarTex);
+
+  const radarCaseMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x353f34,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.56,
+      metalness: 0.66,
+    }),
+  );
+  const radarScreenMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: radarTex,
+      toneMapped: false,
+    }),
+  );
+  const radarLedMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x52eb94,
+      emissive: new THREE.Color(0x52eb94),
+      emissiveIntensity: 2.0,
+      roughness: 0.2,
+    }),
+  );
+  const radarDangerLedMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x381210,
+      emissive: new THREE.Color(0xff2c18),
+      emissiveIntensity: 0.2,
+      roughness: 0.2,
+    }),
+  );
+
+  const leftRadarRig = new THREE.Group();
+  leftRadarRig.position.set(-0.275, -0.255, -0.43);
+  leftRadarRig.rotation.set(-0.26, 0.42, -0.08);
+  handGroup.add(leftRadarRig);
+
+  // Tapered left jacket sleeve coming from lower-left edge of screen
+  const lSleeveGroup = new THREE.Group();
+  lSleeveGroup.position.set(-0.08, -0.11, 0.22);
+  lSleeveGroup.rotation.set(0.24, 0.34, -0.12);
+  const lSleeve = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.044, 0.062, 0.34, 16)), jacketMat);
+  lSleeve.rotation.x = Math.PI / 2;
+  lSleeve.position.z = 0.04;
+  lSleeveGroup.add(lSleeve);
+  const lSleeveStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.052, 0.0085, 7, 18)), reflectorMat);
+  lSleeveStripe.position.z = -0.05;
+  lSleeveGroup.add(lSleeveStripe);
+  const lSleeveCuff = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.046, 0.048, 0.048, 16)), cuffMat);
+  lSleeveCuff.rotation.x = Math.PI / 2;
+  lSleeveCuff.position.z = -0.125;
+  lSleeveGroup.add(lSleeveCuff);
+  leftRadarRig.add(lSleeveGroup);
+
+  // Heavy Soviet industrial steel radar body («МД-13»)
+  const radarBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.145, 0.168, 0.044)), radarCaseMat);
+  radarBody.position.set(0.015, 0.015, -0.015);
+  leftRadarRig.add(radarBody);
+
+  // Rubber side bumper guards
+  for (const bx of [-0.058, 0.088]) {
+    const bumper = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.172, 0.052)), rubberMat);
+    bumper.position.set(bx, 0.015, -0.015);
+    leftRadarRig.add(bumper);
+  }
+  // Recessed dark bezel hood framing CRT glass
+  const bezelTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.132, 0.016, 0.022)), gunmetalMat);
+  bezelTop.position.set(0.015, 0.08, 0.012);
+  const bezelBot = bezelTop.clone();
+  bezelBot.position.set(0.015, -0.048, 0.012);
+  const bezelL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.128, 0.022)), gunmetalMat);
+  bezelL.position.set(-0.044, 0.016, 0.012);
+  const bezelR = bezelL.clone();
+  bezelR.position.set(0.074, 0.016, 0.012);
+  leftRadarRig.add(bezelTop, bezelBot, bezelL, bezelR);
+
+  // Corner brass bolts on front housing
+  for (const [cx, cy] of [[-0.048, 0.088], [0.078, 0.088], [-0.048, -0.058], [0.078, -0.058]] as const) {
+    const bolt = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.008, 6)), brassMat);
+    bolt.rotation.x = Math.PI / 2;
+    bolt.position.set(cx, cy, 0.009);
+    leftRadarRig.add(bolt);
+  }
+
+  // Live CRT phosphor screen plane
+  const radarScreen = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.108, 0.108)), radarScreenMat);
+  radarScreen.position.set(0.015, 0.016, 0.01);
+  leftRadarRig.add(radarScreen);
+
+  // Top telescopic antenna stub + amber/red threat LED + rotary gain dial
+  const antennaBase = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.009, 0.011, 0.02, 10)), gunmetalMat);
+  antennaBase.position.set(-0.03, 0.105, -0.02);
+  const antennaRod = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0028, 0.0042, 0.13, 8)), chromeMat);
+  antennaRod.position.set(-0.03, 0.175, -0.02);
+  const antennaTip = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), rubberMat);
+  antennaTip.position.set(-0.03, 0.24, -0.02);
+  leftRadarRig.add(antennaBase, antennaRod, antennaTip);
+
+  const pwrLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), radarLedMat);
+  pwrLed.position.set(0.055, 0.082, 0.024);
+  const threatLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0068, 8, 8)), radarDangerLedMat);
+  threatLed.position.set(0.032, 0.082, 0.024);
+  const knob = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.018, 12)), gunmetalMat);
+  knob.rotation.z = Math.PI / 2;
+  knob.position.set(0.098, 0.05, -0.01);
+  leftRadarRig.add(pwrLed, threatLed, knob);
+
+  // Sculpted gloved left hand gripping the bottom-left casing edge
+  const lPalm = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.042, 0.068, 0.052)), gloveLeatherMat);
+  lPalm.position.set(-0.055, -0.038, 0.015);
+  lPalm.rotation.set(0.18, 0.25, 0.35);
+  leftRadarRig.add(lPalm);
+  const lThumb = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.0105, 0.034, 6, 8)), skinMat);
+  lThumb.position.set(-0.035, -0.054, 0.026);
+  lThumb.rotation.set(0.2, 0.1, -0.95);
+  leftRadarRig.add(lThumb);
+  for (let i = 0; i < 3; i++) {
+    const fg = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.009, 0.028, 6, 8)), gloveLeatherMat);
+    fg.position.set(-0.072, -0.012 - i * 0.02, -0.008);
+    fg.rotation.set(0.1, 0.2, 0.4);
+    leftRadarRig.add(fg);
+  }
+
+  let lastRadarDrawTime = -1;
+  const drawRadarScreen = (time: number, feed?: PlayerRadarFeed) => {
+    const ctx = radarCtx;
+    const danger = feed?.danger ?? 0;
+    const sweep = feed?.sweepAngle ?? (time * 2.5) % (Math.PI * 2);
+    const denisDist = feed?.denisDist ?? 99;
+    const powerOn = feed?.powerRestored ?? false;
+
+    // Deep CRT phosphor dark green background
+    ctx.fillStyle = '#03120b';
+    ctx.fillRect(0, 0, 256, 256);
+    const bgGrad = ctx.createRadialGradient(128, 128, 14, 128, 128, 126);
+    bgGrad.addColorStop(0, powerOn ? 'rgba(32, 118, 72, 0.26)' : 'rgba(22, 92, 54, 0.24)');
+    bgGrad.addColorStop(0.75, 'rgba(5, 32, 18, 0.45)');
+    bgGrad.addColorStop(1, 'rgba(1, 6, 4, 0.96)');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle concentric range rings & crosshair
+    const cx = 128;
+    const cy = 128;
+    ctx.strokeStyle = 'rgba(84, 228, 142, 0.28)';
+    ctx.lineWidth = 1.5;
+    for (const r of [36, 72, 108]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, 18); ctx.lineTo(cx, 238);
+    ctx.moveTo(18, cy); ctx.lineTo(238, cy);
+    ctx.stroke();
+
+    // Sweeping phosphor cone wedge
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(sweep - Math.PI * 0.5);
+    const wedge = ctx.createLinearGradient(0, -108, -68, -40);
+    wedge.addColorStop(0, danger > 0.5 ? 'rgba(255, 112, 82, 0.44)' : 'rgba(116, 255, 166, 0.42)');
+    wedge.addColorStop(1, 'rgba(40, 200, 110, 0)');
+    ctx.fillStyle = wedge;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 108, -0.78, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = danger > 0.5 ? 'rgba(255, 148, 120, 0.92)' : 'rgba(150, 255, 188, 0.95)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(108, 0); ctx.stroke();
+    ctx.restore();
+
+    // Live target blips relative to player heading
+    const blips = feed?.blips ?? [];
+    for (const b of blips) {
+      const bx = cx + b.relX * 102;
+      const by = cy + b.relZ * 102;
+      if (b.kind === 'denis') {
+        const pulse = 0.65 + 0.35 * Math.sin(time * 12);
+        ctx.fillStyle = `rgba(255, 62, 42, ${0.42 * pulse})`;
+        ctx.beginPath(); ctx.arc(bx, by, 14 + pulse * 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff3f2b';
+        ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffe5db';
+        ctx.beginPath(); ctx.arc(bx, by, 2.8, 0, Math.PI * 2); ctx.fill();
+      } else if (b.kind === 'fuse') {
+        ctx.fillStyle = '#ffbe4a';
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-4.5, -4.5, 9, 9);
+        ctx.restore();
+      } else if (b.kind === 'exit' || b.kind === 'breaker') {
+        ctx.fillStyle = '#7dffb3';
+        ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(120, 212, 232, 0.85)';
+        ctx.beginPath(); ctx.arc(bx, by, 3.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Player heading triangle at center
+    ctx.fillStyle = '#e5ffef';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 8);
+    ctx.lineTo(cx - 5.5, cy + 6);
+    ctx.lineTo(cx + 5.5, cy + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // EMI static interference bars when Denis stalks close!
+    if (danger > 0.35) {
+      const nBars = Math.floor(danger * 7);
+      for (let i = 0; i < nBars; i++) {
+        const sy = Math.random() * 256;
+        ctx.fillStyle = `rgba(255, 110, 82, ${0.14 + Math.random() * 0.22})`;
+        ctx.fillRect(0, sy, 256, 2 + Math.random() * 5);
+      }
+    }
+
+    // Subtle CRT scanlines + Soviet «МД-13» & distance readout
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 256, 1.5);
+
+    ctx.font = 'bold 18px monospace';
+    ctx.fillStyle = danger > 0.5 ? '#ff7c63' : '#8ef5b4';
+    ctx.textAlign = 'left';
+    ctx.fillText('МД-13', 14, 28);
+    ctx.textAlign = 'right';
+    ctx.fillText(denisDist < 42 ? `${Math.round(denisDist)}м` : '---', 242, 28);
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillStyle = 'rgba(130, 232, 168, 0.72)';
+    ctx.fillText(powerOn ? 'ВЫХОД' : 'ПОИСК', 14, 240);
+
+    radarTex.needsUpdate = true;
+  };
+  drawRadarScreen(0);
+
   const update = (
     time: number,
     playerX: number,
@@ -450,6 +726,7 @@ export function createPlayerBody(): PlayerBodyRig {
     flashlightOn: boolean,
     visible: boolean,
     bobPhase: number,
+    radarFeed?: PlayerRadarFeed,
   ) => {
     root.visible = visible;
     handGroup.visible = visible;
@@ -471,7 +748,8 @@ export function createPlayerBody(): PlayerBodyRig {
     leftLegRig.knee.rotation.x = -Math.max(0, swing * 0.8) - crouchAmount * 0.95;
     rightLegRig.knee.rotation.x = -Math.max(0, -swing * 0.8) - crouchAmount * 0.95;
 
-    leftArm.rotation.x = -swing * 0.55 - (sprinting ? 0.3 : 0);
+    // Keep lower-body left arm tucked out of frame since left hand now raises the CRT radar
+    leftArm.visible = false;
 
     // Natural subtle breathing, sprint dip & horizontal sway
     const breathY = Math.sin(time * 2.2) * 0.0055;
@@ -487,6 +765,27 @@ export function createPlayerBody(): PlayerBodyRig {
       bobX * 1.25,
       0,
     );
+
+    // Subtle opposite sway for left-hand Soviet motion radar
+    leftRadarRig.position.set(
+      -0.275 + bobX * 0.72,
+      -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0),
+      -0.43,
+    );
+    leftRadarRig.rotation.set(
+      -0.26 - (sprinting ? 0.22 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
+      0.42 - bobX * 0.8,
+      -0.08,
+    );
+
+    // Redraw CRT radar canvas at ~18 Hz (sharp motion, zero CPU drag!)
+    if (time - lastRadarDrawTime >= 0.055) {
+      lastRadarDrawTime = time;
+      drawRadarScreen(time, radarFeed);
+    }
+    const danger = radarFeed?.danger ?? 0;
+    const alertPulse = danger > 0.2 ? (Math.sin(time * (8 + danger * 18)) > 0 ? 1 : 0.15) : 0;
+    radarDangerLedMat.emissiveIntensity = alertPulse * (1.2 + danger * 3.0);
 
     lensMat.emissiveIntensity = flashlightOn ? 3.8 : 0.0;
     lensMat.color.setHex(flashlightOn ? 0xfff4d9 : 0x22262a);

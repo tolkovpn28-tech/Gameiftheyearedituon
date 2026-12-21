@@ -281,6 +281,7 @@ export class FactoryGameEngine {
   private jumpscareCamDirX = 0;
   private jumpscareCamDirZ = 1;
   private jumpscareLight: THREE.PointLight;
+  private jumpscareRimLight: THREE.PointLight;
 
   // Subtitle
   private subtitle: ActiveSubtitle | null = null;
@@ -336,23 +337,23 @@ export class FactoryGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene + deep night Alien: Isolation industrial fog (unlit corridors are truly dark!)
+    // Scene + deep atmospheric Soviet night industrial fog (rich contrast without crushing midtones!)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x020508);
-    this.scene.fog = new THREE.FogExp2(0x020508, 0.028);
+    this.scene.background = new THREE.Color(0x04070c);
+    this.scene.fog = new THREE.FogExp2(0x04070c, 0.024);
 
-    // Custom moody night industrial PMREM map (restrained so unlit shadows stay genuinely dark)
+    // Custom moody night industrial PMREM map (makes steel, puddles & painted brick pop!)
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.3;
+      this.scene.environmentIntensity = 0.38;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -362,11 +363,11 @@ export class FactoryGameEngine {
     this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
     this.scene.add(this.camera);
 
-    // Deep pitch-black horror base: flashlight & sparse practicals carve out every silhouette
-    this.hemiLight = new THREE.HemisphereLight(0x1e344a, 0x0d0a09, 0.13);
+    // Moody cool steel-blue ambient vs faint warm furnace bounce
+    this.hemiLight = new THREE.HemisphereLight(0x28435e, 0x18100b, 0.19);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x3a5c80, 0.06);
+    const moonKey = new THREE.DirectionalLight(0x4a739c, 0.1);
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
@@ -406,8 +407,8 @@ export class FactoryGameEngine {
     });
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // Realistic high-output Soviet aluminum-reflector flashlight — ESSENTIAL in the dark factory!
-    this.flashlight = new THREE.SpotLight(0xfff1d4, 185, 54, Math.PI / 4.0, 0.56, 1.36);
+    // Realistic high-output Soviet aluminum-reflector flashlight — warm tungsten beam pops PBR normal maps!
+    this.flashlight = new THREE.SpotLight(0xffebd0, 195, 58, Math.PI / 3.85, 0.62, 1.32);
     this.flashlightCookieTex = createFlashlightCookieTexture();
     this.flashlight.map = this.flashlightCookieTex;
     this.flashlight.position.set(0.24, -0.22, -0.64);
@@ -426,14 +427,18 @@ export class FactoryGameEngine {
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
 
-    this.flashlightBounce = new THREE.PointLight(0xe6d3b8, 2.8, 7.6, 1.9);
+    this.flashlightBounce = new THREE.PointLight(0xe6d3b8, 3.2, 8.2, 1.85);
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
 
-    // Stark close-up chiaroscuro key light activated ONLY during jumpscare face lunge
-    this.jumpscareLight = new THREE.PointLight(0xffcfb0, 0, 5.2, 1.8);
-    this.jumpscareLight.position.set(0.24, 0.14, -0.18);
+    // Dual-light crisp horror close-up framing (key + crimson rim fill) activated ONLY during jumpscare!
+    this.jumpscareLight = new THREE.PointLight(0xfff0dc, 0, 5.8, 1.6);
+    this.jumpscareLight.position.set(0.38, 0.28, 0.16);
     this.camera.add(this.jumpscareLight);
+
+    this.jumpscareRimLight = new THREE.PointLight(0xff4c24, 0, 5.0, 1.7);
+    this.jumpscareRimLight.position.set(-0.46, -0.08, -0.18);
+    this.camera.add(this.jumpscareRimLight);
 
     // Post-processing pipeline (skipped on software WebGL for smooth responsiveness)
     if (!this.isSoftwareGl) {
@@ -488,12 +493,12 @@ export class FactoryGameEngine {
     this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Half-resolution bloom (disabled on low quality & mobile med/low for crisp 60fps!)
+    // Half-resolution calibrated bloom (only real lights/furnace/CRT glow — never washes out faces!)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(w * 0.45)), Math.max(1, Math.floor(h * 0.45))),
-      this.settings.quality === 'medium' ? 0.2 : 0.24,
-      0.42,
-      0.84,
+      this.settings.quality === 'medium' ? 0.15 : 0.18,
+      0.36,
+      0.92,
     );
     this.bloomPass.enabled = this.shouldEnableBloom();
     this.composer.addPass(this.bloomPass);
@@ -1016,14 +1021,14 @@ export class FactoryGameEngine {
 
   private applyLookDelta(dx: number, dy: number) {
     if (this.hidingLocker) {
-      // Narrow peek angle inside locker through louver slats
+      // Wide peek angle inside locker looking cleanly through open 3D metal grate slats
       const baseYaw = Math.atan2(-this.hidingLocker.normalX, -this.hidingLocker.normalZ);
       let rel = this.yaw - baseYaw - dx;
       while (rel > Math.PI) rel -= Math.PI * 2;
       while (rel < -Math.PI) rel += Math.PI * 2;
-      rel = THREE.MathUtils.clamp(rel, -0.48, 0.48);
+      rel = THREE.MathUtils.clamp(rel, -0.64, 0.64);
       this.yaw = baseYaw + rel;
-      this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -0.35, 0.35);
+      this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -0.4, 0.4);
     } else {
       this.yaw -= dx;
       this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -1.25, 1.25);
@@ -1773,6 +1778,13 @@ export class FactoryGameEngine {
       this.flashlightOn,
       !this.hidingLocker && this.phase === 'playing',
       this.headBobPhase,
+      {
+        blips: this.phase === 'playing' ? this.buildRadarBlips() : [],
+        sweepAngle: this.radarSweepAngle,
+        danger: this.denisDanger,
+        denisDist: Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
+        powerRestored: this.powerRestored,
+      },
     );
 
     this.camera.updateMatrixWorld();
@@ -2313,31 +2325,23 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, true);
     } else if (this.phase === 'cutscene') {
       this.cutsceneTime += dt;
-      if (this.cutsceneTime >= 11.15 && !this.trenchGroanPlayed) {
+      if (this.cutsceneTime >= 9.6 && !this.trenchGroanPlayed) {
         this.trenchGroanPlayed = true;
         this.audio.playTrenchGroan();
       }
-      if (this.cutsceneTime >= 12.4 && !this.trenchCollapsePlayed) {
+      if (this.cutsceneTime >= 10.8 && !this.trenchCollapsePlayed) {
         this.trenchCollapsePlayed = true;
         this.audio.playTrenchCollapse();
       }
-      if (this.cutsceneTime >= 13.05 && !this.trenchImpactPlayed) {
+      if (this.cutsceneTime >= 11.95 && !this.trenchImpactPlayed) {
         this.trenchImpactPlayed = true;
         this.audio.playTrenchImpact();
       }
-      if (this.cutsceneTime >= 14.3 && !this.wakeGroanPlayed) {
+      if (this.cutsceneTime >= 13.45 && !this.wakeGroanPlayed) {
         this.wakeGroanPlayed = true;
-        this.audio.playWakeGroan(0.84);
+        this.audio.playWakeGroan(0.86);
       }
-      if (this.cutsceneTime >= 18.15 && !this.ladderClimbPlayed) {
-        this.ladderClimbPlayed = true;
-        this.audio.playLadderClimb(0.82);
-      }
-      if (this.cutsceneTime >= 19.05 && !this.ladderClimbSecondPlayed) {
-        this.ladderClimbSecondPlayed = true;
-        this.audio.playLadderClimb(0.76);
-      }
-      if (this.cutsceneTime >= 21.4 && !this.introDenisVoicePlayed) {
+      if (this.cutsceneTime >= 17.2 && !this.introDenisVoicePlayed) {
         this.introDenisVoicePlayed = true;
         this.introVoiceStage = 1;
         this.audio.playCharacterVoiceKey('denis_intro_1', {
@@ -2365,7 +2369,7 @@ export class FactoryGameEngine {
       }
       this.audio.updateAmbience(
         this.simTime,
-        this.cutsceneTime >= 11.15 && this.cutsceneTime < 21.4 ? 0.35 : 0.08,
+        this.cutsceneTime >= 9.6 && this.cutsceneTime < 22.6 ? 0.36 : 0.08,
         false,
         false,
         false,
@@ -2436,54 +2440,50 @@ export class FactoryGameEngine {
       const slamEase = slamK * slamK;
 
       const baseDist = THREE.MathUtils.lerp(
-        isM ? 2.15 : 1.72,
-        isM ? 1.02 : 0.74,
+        isM ? 2.25 : 1.85,
+        isM ? 1.24 : 0.92,
         snapEase,
       );
-      const pulseZoom = t > 0.22 && t < 1.4 ? Math.sin((t - 0.22) * 26) * 0.065 : 0;
-      const dist = Math.max(0.58, baseDist + pulseZoom + slamEase * 0.32);
+      const pulseZoom = t > 0.22 && t < 1.4 ? Math.sin((t - 0.22) * 20) * 0.035 : 0;
+      const dist = Math.max(0.78, baseDist + pulseZoom + slamEase * 0.34);
 
-      const shakeAmp = t < 0.22 ? 0.14 : 0.065 + (1 - p) * 0.055;
-      const sx = (Math.random() - 0.5) * shakeAmp * 1.4;
-      const sy = (Math.random() - 0.5) * shakeAmp * 1.1;
+      const shakeAmp = t < 0.22 ? 0.08 : 0.028 + (1 - p) * 0.025;
+      const sx = (Math.random() - 0.5) * shakeAmp;
+      const sy = (Math.random() - 0.5) * shakeAmp * 0.85;
 
-      const camYOffset = -0.07 - slamEase * 0.65;
+      const camYOffset = (isM ? -0.02 : -0.01) - slamEase * 0.62;
       this.camera.position.set(
         _headWorldPos.x + this.jumpscareCamDirX * dist + sx,
         _headWorldPos.y + camYOffset + sy,
         _headWorldPos.z + this.jumpscareCamDirZ * dist,
       );
       this.camera.lookAt(
-        _headWorldPos.x + sx * 0.28 + slamEase * 0.35,
-        _headWorldPos.y - 0.03 + sy * 0.28 - slamEase * 0.85,
+        _headWorldPos.x + sx * 0.2 + slamEase * 0.32,
+        _headWorldPos.y + (isM ? -0.03 : 0.01) + sy * 0.2 - slamEase * 0.8,
         _headWorldPos.z,
       );
       const roll =
-        (1 - snapEase) * 0.28 +
-        Math.sin(t * 48) * 0.14 * (1 - slamEase * 0.5) +
-        slamEase * 0.58;
+        (1 - snapEase) * 0.14 +
+        Math.sin(t * 32) * 0.055 * (1 - slamEase * 0.5) +
+        slamEase * 0.45;
       this.camera.rotateZ(roll);
 
       const targetFov =
         t < 0.22
-          ? THREE.MathUtils.lerp(94, 48, snapEase)
-          : 49 + Math.sin(t * 36) * 5.2 + slamEase * 14;
+          ? THREE.MathUtils.lerp(82, isM ? 54 : 50, snapEase)
+          : (isM ? 54 : 50) + Math.sin(t * 24) * 2.2 + slamEase * 12;
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
 
-      // Dramatic dying-bulb chiaroscuro under-lighting so face shadows, scars & unhinged jaw carve sharply
-      const strobeFast = Math.sin(t * 58) > 0.05 ? 1 : 0.28;
-      const impact = t < 0.09 || (t > 0.32 && t < 0.39) || (t > 0.68 && t < 0.74);
-      this.jumpscareFlash = impact ? 1.0 : strobeFast * 0.48 * (1 - slamEase);
-      this.jumpscareLight.position.set(
-        Math.sin(t * 32) * 0.28,
-        -0.22 + Math.cos(t * 24) * 0.08,
-        0.12,
-      );
-      this.jumpscareLight.color.setHex(
-        impact ? 0xfff0df : isM ? 0xff4620 : Math.sin(t * 40) > 0.3 ? 0xffd0a0 : 0xff4e2a,
-      );
-      this.jumpscareLight.intensity = (impact ? 32.0 : 9.0 + strobeFast * 18.0) * (1 - slamEase * 0.6);
+      // Crisp 2-point horror portrait lighting: warm key + crimson rim so every eye, scar, tooth & horn pops!
+      const flutter = 0.86 + Math.sin(t * 34) * 0.14;
+      const impact = t < 0.055;
+      this.jumpscareFlash = impact ? 0.55 : (0.18 + Math.sin(t * 28) * 0.08) * (1 - slamEase);
+      this.jumpscareLight.position.set(0.36, 0.28, 0.16);
+      this.jumpscareLight.color.setHex(0xfff0dc);
+      this.jumpscareLight.intensity = (impact ? 14.5 : 10.5 * flutter) * (1 - slamEase * 0.45);
+      this.jumpscareRimLight.color.setHex(isM ? 0xff3b18 : 0xff5a2c);
+      this.jumpscareRimLight.intensity = (isM ? 7.2 : 5.4) * flutter * (1 - slamEase * 0.5);
 
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
@@ -2506,18 +2506,21 @@ export class FactoryGameEngine {
       const dist = isM ? 2.05 : 1.52;
       this.camera.position.set(
         _headWorldPos.x + this.jumpscareCamDirX * dist + (Math.random() - 0.5) * 0.02,
-        _headWorldPos.y - 0.06 + (Math.random() - 0.5) * 0.02,
+        _headWorldPos.y - 0.04 + (Math.random() - 0.5) * 0.02,
         _headWorldPos.z + this.jumpscareCamDirZ * dist,
       );
-      this.camera.lookAt(_headWorldPos.x, _headWorldPos.y - 0.04, _headWorldPos.z);
-      this.jumpscareLight.color.setHex(0xd96b45);
-      this.jumpscareLight.intensity = 4.2;
+      this.camera.lookAt(_headWorldPos.x, _headWorldPos.y - 0.02, _headWorldPos.z);
+      this.jumpscareLight.color.setHex(0xffe0c4);
+      this.jumpscareLight.intensity = 5.4;
+      this.jumpscareRimLight.color.setHex(0xff3e20);
+      this.jumpscareRimLight.intensity = 3.2;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
       this.updateWorldEffects(dt);
       this.audio.updateAmbience(this.simTime, 0.75, this.powerRestored, false);
     } else {
       this.jumpscareLight.intensity = 0;
+      this.jumpscareRimLight.intensity = 0;
       this.playerBody.root.visible = this.phase === 'paused' && !this.hidingLocker;
       this.playerBody.handGroup.visible = this.phase === 'paused' && !this.hidingLocker;
       this.updateWorldEffects(dt * 0.35);

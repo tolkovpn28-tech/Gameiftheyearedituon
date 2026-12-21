@@ -398,11 +398,17 @@ export function buildFactoryScene(
 
   const wallGeoLow = makeWallGeo(WALL_HEIGHT);
   const wallGeoTall = makeWallGeo(MAIN_HALL_HEIGHT);
+  // Keep teal peeling-paint dado strictly on the lower half of wall segments (no awkward doubled mid-wall stripes)
+  const wallGeoTealSingle = trackGeo(new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE));
   const baseGeo = trackGeo(new THREE.BoxGeometry(CELL_SIZE + 0.12, 0.44, CELL_SIZE + 0.12));
   const dadoGeo = trackGeo(new THREE.BoxGeometry(CELL_SIZE + 0.06, 0.1, CELL_SIZE + 0.06));
   const crownGeo = trackGeo(new THREE.BoxGeometry(CELL_SIZE + 0.14, 0.28, CELL_SIZE + 0.14));
 
-  const addWallBatch = (list: Array<{ x: number; z: number; h: number }>, mat: THREE.Material) => {
+  const addWallBatch = (
+    list: Array<{ x: number; z: number; h: number }>,
+    mat: THREE.Material,
+    lowGeo: THREE.BufferGeometry = wallGeoLow,
+  ) => {
     if (list.length === 0) return;
     const lows = list.filter((c) => c.h <= WALL_HEIGHT + 0.5);
     const talls = list.filter((c) => c.h > WALL_HEIGHT + 0.5);
@@ -443,11 +449,11 @@ export function buildFactoryScene(
       });
     };
 
-    emitGroup(lows, wallGeoLow);
+    emitGroup(lows, lowGeo);
     emitGroup(talls, wallGeoTall);
   };
 
-  addWallBatch(wallCellsTeal, mats.wallTeal);
+  addWallBatch(wallCellsTeal, mats.wallTeal, wallGeoTealSingle);
   addWallBatch(wallCellsBrick, mats.wallBrick);
   addWallBatch(wallCellsConc, mats.wallConcrete);
 
@@ -1994,27 +2000,14 @@ export function buildFactoryScene(
   root.add(gateBeaconBase, gateBeacon);
 
   // --- EXTERIOR NIGHT ENTRANCE COURTYARD & STREET («ЗАВОД №13») ---
-  const asphaltMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x12161a,
-      roughness: 0.44,
-      metalness: 0.08,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.28,
-    }),
-  );
+  // Reuse photorealistic textured PBR materials instead of flat smooth solid colors
+  const asphaltMat = mats.wetAsphalt;
   const roadLineMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8d8876, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0x8d8876, roughness: 0.94 }),
   );
-  const curbMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.92 }),
-  );
-  const fenceConcreteMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2c3236, roughness: 0.94, metalness: 0.06 }),
-  );
-  const boothWallMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3e4c49, roughness: 0.88, metalness: 0.08 }),
-  );
+  const curbMat = mats.wallConcrete;
+  const fenceConcreteMat = mats.wallConcrete;
+  const boothWallMat = mats.wallTeal;
   const boothWindowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffc26b,
@@ -2032,16 +2025,23 @@ export function buildFactoryScene(
     }),
   );
   const redBarrierMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb0281e, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xb0281e, roughness: 0.68 }),
   );
   const whiteBarrierMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.68 }),
   );
 
-  // Rain-slick asphalt approach road leading to South Gate
-  const roadMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16.0, 52.0)), asphaltMat);
+  // Rain-slick cracked asphalt approach road leading to South Gate
+  const roadGeo = trackGeo(new THREE.PlaneGeometry(16.0, 52.0));
+  const roadUv = roadGeo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < roadUv.count; i++) {
+    roadUv.setXY(i, roadUv.getX(i) * 0.2, roadUv.getY(i) * 0.5);
+  }
+  roadUv.needsUpdate = true;
+  const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
   roadMesh.rotation.x = -Math.PI / 2;
   roadMesh.position.set(map.gate.x, 0.005, map.gate.z + 25.5);
+  roadMesh.receiveShadow = true;
   root.add(roadMesh);
 
   // Side curbs & faded painted road lines
@@ -2116,7 +2116,15 @@ export function buildFactoryScene(
   bWinFront.position.set(0, 1.68, 1.62);
   const bStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.16, 0.9)), curbMat);
   bStep.position.set(0.2, 0.08, 2.0);
-  booth.add(bBody, bRoof, bWin, bWinFront, bStep);
+  // Crisp checkpoint facade sign («КПП · КОНТРОЛЬ») above guardhouse window
+  const kppSignTex = createWallSignTexture('КПП · КОНТРОЛЬ', 'ПРОПУСКНОЙ ПУНКТ №1', '#e28842', 'none');
+  signTextures.push(kppSignTex);
+  const kppSign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(3.1, 0.72)),
+    trackMat(new THREE.MeshBasicMaterial({ map: kppSignTex, side: THREE.DoubleSide })),
+  );
+  kppSign.position.set(0, 2.68, 1.63);
+  booth.add(bBody, bRoof, bWin, bWinFront, bStep, kppSign);
   root.add(booth);
 
   // Lifted/bent barrier boom arm (шлагбаум)
@@ -2189,15 +2197,8 @@ export function buildFactoryScene(
   const trench = new THREE.Group();
   trench.position.set(trenchPos.x, 0, trenchPos.z);
 
-  // 4 concrete shaft walls descending to y = -2.65m
-  const pitWallMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x3b4043,
-      roughness: 0.92,
-      metalness: 0.06,
-      side: THREE.DoubleSide,
-    }),
-  );
+  // 4 concrete shaft walls descending to y = -2.65m (real textured concrete slabs!)
+  const pitWallMat = mats.wallConcrete;
   for (const [px, pz, pw, pd] of [
     [0, -pitD * 0.5 - 0.14, pitW + 0.56, 0.28],
     [0, pitD * 0.5 + 0.14, pitW + 0.56, 0.28],
@@ -2211,9 +2212,7 @@ export function buildFactoryScene(
   }
 
   // Recessed wet concrete rubble pit floor + shallow oil puddle + debris chunks
-  const pitFloorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.86, metalness: 0.12 }),
-  );
+  const pitFloorMat = mats.floor;
   const pitFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pitW + 0.4, 0.16, pitD + 0.4)), pitFloorMat);
   pitFloor.position.y = -pitDepth - 0.08;
   pitFloor.receiveShadow = true;
@@ -2432,6 +2431,56 @@ export function buildFactoryScene(
   root.add(trench);
   // Prevent Sanya & Denis from walking on thin air across the open broken pit (wide 7m+ aisles remain on both sides)
   addCollider(trenchPos.x, trenchPos.z, pitW * 0.46, pitD * 0.44);
+
+  // --- BROKEN OVERHEAD DROP HATCH ABOVE MAIN HALL (where Sanya falls through from the lobby checkpoint!) ---
+  {
+    const dropPos = map.cellToWorld(14.5, 20.6);
+    const chute = new THREE.Group();
+    chute.position.set(dropPos.x, MAIN_HALL_HEIGHT - 0.12, dropPos.z);
+
+    // Dark recessed shaft opening painted flush under ceiling
+    const darkOpening = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(3.8, 2.4)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0x030406 })),
+    );
+    darkOpening.rotation.x = Math.PI / 2;
+    darkOpening.position.y = -0.02;
+    chute.add(darkOpening);
+
+    // Steel collar frame framing the broken opening
+    for (const [fx, fz, fw, fd] of [
+      [0, -1.25, 4.1, 0.22],
+      [0, 1.25, 4.1, 0.22],
+      [-1.95, 0, 0.22, 2.6],
+      [1.95, 0, 0.22, 2.6],
+    ] as const) {
+      const f = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fw, 0.28, fd)), mats.steelRusted);
+      f.position.set(fx, -0.14, fz);
+      chute.add(f);
+    }
+
+    // Two violently torn steel grate flaps dangling downward into the smelting hall
+    for (const s of [-1, 1] as const) {
+      const flap = new THREE.Group();
+      flap.position.set(s * 1.88, -0.12, 0);
+      flap.rotation.z = s * 1.18;
+      flap.rotation.x = s * 0.08;
+      const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.08, 2.15)), mats.diamondPlate);
+      slab.position.x = -s * 0.88;
+      flap.add(slab);
+      chute.add(flap);
+    }
+
+    // Dusty cold-red shaft beam spilling down from the shattered lobby floor overhead
+    const dropShaft = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(3.6, MAIN_HALL_HEIGHT - 0.6, 18, 1, true)),
+      makeVolumetricConeMat(0xb84c3c, 0.065),
+    );
+    dropShaft.position.set(0, -(MAIN_HALL_HEIGHT - 0.6) * 0.5, 0);
+    chute.add(dropShaft);
+
+    root.add(chute);
+  }
 
   // --- INDUSTRIAL HORROR CORPSES, CNC OPERATOR & SKELETONS ---
   const boneRemainMat = trackMat(
@@ -2749,7 +2798,275 @@ export function buildFactoryScene(
     root.add(m);
   });
 
-  // --- 7. STEEL LOCKERS (verified wall-flush, interactive hiding!) ---
+  // --- 6B. AUTHENTIC SOVIET INDUSTRIAL PROPS (cable reels, gas racks, workbenches, pipe stacks, tipped drums, pallets, rubble) ---
+  const addCableReel = (cx: number, cz: number, rotY: number, scale = 1.0) => {
+    const p = map.cellToWorld(cx, cz);
+    const rg = new THREE.Group();
+    rg.position.set(p.x, 0, p.z);
+    rg.rotation.y = rotY;
+    rg.scale.setScalar(scale);
+
+    const flangeGeo = trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 0.08, 18));
+    const fL = new THREE.Mesh(flangeGeo, woodMat);
+    fL.rotation.z = Math.PI / 2;
+    fL.position.set(-0.34, 0.68, 0);
+    const fR = fL.clone();
+    fR.position.x = 0.34;
+    const cableCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 0.62, 18)), rubberMat);
+    cableCore.rotation.z = Math.PI / 2;
+    cableCore.position.set(0, 0.68, 0);
+    const hub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.78, 12)), mats.steelRusted);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(0, 0.68, 0);
+    // Steel ribbed wraps simulating heavy armored copper cable coils
+    for (let r = -2; r <= 2; r++) {
+      const wrap = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.505, 0.026, 6, 18)), rubberMat);
+      wrap.rotation.y = Math.PI / 2;
+      wrap.position.set(r * 0.105, 0.68, 0);
+      rg.add(wrap);
+    }
+    // Corner timber chocks preventing reel from rolling
+    for (const s of [-1, 1]) {
+      const chock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.12, 0.16)), woodDarkMat);
+      chock.position.set(0, 0.06, s * 0.42);
+      rg.add(chock);
+    }
+    rg.add(fL, fR, cableCore, hub);
+    root.add(rg);
+    addGroundShadow(p.x, p.z, 1.8 * scale, 1.6 * scale);
+    addCollider(p.x, p.z, 0.55 * scale, 0.58 * scale);
+  };
+
+  addCableReel(11.7, 17.8, 0.32, 1.05);   // Main Hall west flank
+  addCableReel(17.5, 16.0, -0.45, 0.96);  // Main Hall east flank
+  addCableReel(11.8, 28.9, 0.8, 0.95);    // South Lobby west corner
+  addCableReel(2.2, 13.0, 0.25, 1.0);     // Boiler Room NW
+  addCableReel(26.9, 17.6, -0.5, 1.02);   // RMC east bay
+  addCableReel(24.6, 2.8, 0.6, 1.1);      // Metal Storage north
+
+  const oxygenBlueMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x265c8c, roughness: 0.44, metalness: 0.68 }),
+  );
+  const propaneRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x99261d, roughness: 0.46, metalness: 0.62 }),
+  );
+  const toolboxRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x8a2820, roughness: 0.48, metalness: 0.58 }),
+  );
+  const addGasCylinderRack = (cx: number, cz: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const cg = new THREE.Group();
+    cg.position.set(p.x, 0, p.z);
+    cg.rotation.y = rotY;
+
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 0.08, 0.62)), mats.steelDark);
+    base.position.y = 0.04;
+    cg.add(base);
+    // Steel cage frame rails
+    for (const sx of [-0.64, 0.64]) {
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 1.25, 0.05)), mats.steelRusted);
+      post.position.set(sx, 0.66, -0.26);
+      cg.add(post);
+    }
+    const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.34, 0.07, 0.04)), mats.hazard);
+    strap.position.set(0, 0.96, 0.25);
+    const backRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.34, 0.07, 0.05)), mats.steelRusted);
+    backRail.position.set(0, 1.22, -0.26);
+    cg.add(strap, backRail);
+
+    const matsCycle = [oxygenBlueMat, propaneRedMat, oxygenBlueMat];
+    for (let i = 0; i < 3; i++) {
+      const tx = -0.38 + i * 0.38;
+      const body = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.145, 0.145, 1.18, 16)), matsCycle[i]);
+      body.position.set(tx, 0.67, 0);
+      const dome = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.145, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+        matsCycle[i],
+      );
+      dome.position.set(tx, 1.26, 0);
+      const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.055, 0.14, 10)), brassMat);
+      neck.position.set(tx, 1.44, 0);
+      const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.055, 0.012, 6, 12)), valveRedMat);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(tx, 1.52, 0);
+      cg.add(body, dome, neck, wheel);
+    }
+    root.add(cg);
+    addGroundShadow(p.x, p.z, 1.85, 1.15);
+    addCollider(p.x, p.z, 0.62, 0.36);
+  };
+
+  addGasCylinderRack(11.6, 14.5, Math.PI / 2);  // Main Hall west near furnace
+  addGasCylinderRack(17.5, 29.8, -Math.PI / 2); // South Lobby east
+  addGasCylinderRack(7.3, 15.8, -Math.PI / 2);  // Boiler Room east
+  addGasCylinderRack(22.0, 15.2, Math.PI / 2);  // RMC west
+  addGasCylinderRack(2.0, 4.0, Math.PI / 2);    // Pump Station west
+  addGasCylinderRack(18.6, 2.4, -Math.PI / 2);  // Substation east
+
+  const addExtraPipeStack = (cx: number, cz: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const pg = new THREE.Group();
+    pg.position.set(p.x, 0, p.z);
+    pg.rotation.y = rotY;
+    // Wooden sleepers lifting steel pipes off wet concrete
+    for (const sz of [-0.95, 0.95]) {
+      const sleeper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.12, 0.18)), woodDarkMat);
+      sleeper.position.set(0, 0.06, sz);
+      pg.add(sleeper);
+    }
+    const offsets: Array<[number, number, boolean]> = [
+      [-0.36, 0.27, true], [0, 0.27, false], [0.36, 0.27, true],
+      [-0.18, 0.56, false], [0.18, 0.56, true],
+      [0, 0.85, true],
+    ];
+    for (const [ox, oy, warm] of offsets) {
+      const pipe = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.15, 0.15, 2.75, 14)),
+        warm ? mats.pipeWarm : mats.pipeCool,
+      );
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(ox, oy, 0);
+      pg.add(pipe);
+    }
+    root.add(pg);
+    addGroundShadow(p.x, p.z, 1.85, 3.1);
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addCollider(p.x, p.z, isRot ? 1.25 : 0.62, isRot ? 0.62 : 1.25);
+  };
+
+  addExtraPipeStack(22.4, 7.6, Math.PI / 2);     // Metal Storage south
+  addExtraPipeStack(26.6, 4.6, 0.05);            // Metal Storage east
+  addExtraPipeStack(1.8, 17.8, 0.0);             // Boiler Room west
+  addExtraPipeStack(27.5, 21.0, Math.PI / 2);    // RMC SE
+  addExtraPipeStack(17.5, 11.4, Math.PI / 2);    // Main Hall NE side
+
+  const addToolWorkbench = (cx: number, cz: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const wg = new THREE.Group();
+    wg.position.set(p.x, 0, p.z);
+    wg.rotation.y = rotY;
+    for (const lx of [-0.95, 0.95]) {
+      for (const lz of [-0.36, 0.36]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.88, 0.08)), mats.steelDark);
+        leg.position.set(lx, 0.44, lz);
+        wg.add(leg);
+      }
+    }
+    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.05, 0.78)), mats.steelRusted);
+    shelf.position.y = 0.24;
+    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.15, 0.09, 0.92)), woodMat);
+    top.position.y = 0.91;
+    // Cast-iron bench vise + red steel toolbox + brass oil can
+    const viseBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.22)), mats.steelDark);
+    viseBase.position.set(-0.78, 1.03, 0.3);
+    const viseScrew = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8)), chromeMat);
+    viseScrew.rotation.z = Math.PI / 2;
+    viseScrew.position.set(-0.78, 1.06, 0.41);
+    const toolbox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.24, 0.26)), toolboxRedMat);
+    toolbox.position.set(0.52, 1.07, -0.14);
+    toolbox.rotation.y = -0.18;
+    const tbHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.04, 0.04)), chromeMat);
+    tbHandle.position.set(0.52, 1.21, -0.14);
+    tbHandle.rotation.y = -0.18;
+    const oilCan = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 0.14, 10)), brassMat);
+    oilCan.position.set(-0.08, 1.02, 0.08);
+    wg.add(shelf, top, viseBase, viseScrew, toolbox, tbHandle, oilCan);
+    root.add(wg);
+    addGroundShadow(p.x, p.z, 2.55, 1.45);
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addCollider(p.x, p.z, isRot ? 0.52 : 1.08, isRot ? 1.08 : 0.52);
+  };
+
+  addToolWorkbench(27.5, 14.5, -Math.PI / 2); // RMC east wall
+  addToolWorkbench(21.7, 17.8, Math.PI / 2);  // RMC west flank
+  addToolWorkbench(11.3, 4.6, Math.PI / 2);   // Substation west
+  addToolWorkbench(6.8, 19.6, Math.PI);       // Boiler Room SE
+  addToolWorkbench(17.7, 20.6, -Math.PI / 2); // Main Hall SE near hatch
+
+  // Tipped leaking 200L oil drums + glossy dark oil spills
+  const tippedDrums: Array<[number, number, number]> = [
+    [12.7, 19.8, 0.6],
+    [16.2, 27.9, -0.8],
+    [3.8, 15.8, 1.1],
+    [25.2, 19.5, -0.4],
+    [5.8, 6.2, 0.3],
+    [25.0, 6.5, 2.1],
+  ];
+  for (const [cx, cz, ry] of tippedDrums) {
+    const p = map.cellToWorld(cx, cz);
+    const dg = new THREE.Group();
+    dg.position.set(p.x, 0.38, p.z);
+    dg.rotation.set(0, ry, Math.PI / 2);
+    const body = new THREE.Mesh(drumGeo, mats.pipeWarm);
+    dg.add(body);
+    for (const yOff of [-0.18, 0.18]) {
+      const rib = new THREE.Mesh(drumRibGeo, mats.steelDark);
+      rib.rotation.x = Math.PI / 2;
+      rib.position.y = yOff;
+      dg.add(rib);
+    }
+    root.add(dg);
+    addGroundShadow(p.x, p.z, 1.65, 1.35);
+    const slick = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.95, 18)), mats.puddleDecal);
+    slick.rotation.x = -Math.PI / 2;
+    slick.position.set(p.x + Math.sin(ry) * 0.52, 0.015, p.z + Math.cos(ry) * 0.52);
+    root.add(slick);
+    addCollider(p.x, p.z, 0.55, 0.55);
+  }
+
+  // Scattered wooden pallets & fallen concrete rubble chunks (zero collision snagging!)
+  const palletSpots: Array<[number, number, number]> = [
+    [12.0, 22.0, 0.15], [17.0, 22.0, -0.2], [23.8, 4.6, 0.4],
+    [25.8, 21.8, -0.3], [3.2, 20.6, 0.25], [13.2, 30.2, 0.1],
+    [16.0, 30.1, -0.15], [1.9, 6.2, 0.5],
+  ];
+  for (const [cx, cz, ry] of palletSpots) {
+    const p = map.cellToWorld(cx, cz);
+    const plg = new THREE.Group();
+    plg.position.set(p.x, 0, p.z);
+    plg.rotation.y = ry;
+    for (const sx of [-0.45, 0, 0.45]) {
+      const runner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.09, 1.15)), woodDarkMat);
+      runner.position.set(sx, 0.045, 0);
+      plg.add(runner);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const plank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.032, 0.17)), woodMat);
+      plank.position.set(0, 0.105, i * 0.22);
+      plg.add(plank);
+    }
+    root.add(plg);
+    addGroundShadow(p.x, p.z, 1.5, 1.5);
+  }
+
+  // Fallen concrete rubble debris clusters using textured wallConcrete material
+  const rubbleSpots: Array<[number, number]> = [
+    [14.2, 20.9], [15.1, 20.4], [13.7, 20.3], [14.9, 21.1], // beneath blown overhead drop hatch!
+    [12.2, 28.6], [16.9, 28.4], [9.6, 17.5], [19.4, 15.8],
+    [4.4, 9.1], [23.6, 9.0], [11.2, 25.0], [18.0, 24.9],
+  ];
+  const rubbleGeo = trackGeo(new THREE.DodecahedronGeometry(0.24, 0));
+  const rubbleInst = new THREE.InstancedMesh(rubbleGeo, mats.wallConcrete, rubbleSpots.length * 4);
+  rubbleSpots.forEach(([cx, cz], i) => {
+    const p = map.cellToWorld(cx, cz);
+    for (let j = 0; j < 4; j++) {
+      const ang = (i * 1.9 + j * 1.57) % (Math.PI * 2);
+      const dist = j === 0 ? 0.08 : 0.35 + (j % 3) * 0.22;
+      const sx = 0.65 + ((i + j) % 4) * 0.26;
+      const sy = 0.36 + ((i * 2 + j) % 3) * 0.16;
+      const sz = 0.6 + ((i + j * 3) % 4) * 0.24;
+      dummy.position.set(p.x + Math.cos(ang) * dist, sy * 0.12, p.z + Math.sin(ang) * dist);
+      dummy.rotation.set(i * 0.4 + j, ang, j * 0.5);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      rubbleInst.setMatrixAt(i * 4 + j, dummy.matrix);
+    }
+  });
+  rubbleInst.instanceMatrix.needsUpdate = true;
+  rubbleInst.computeBoundingSphere();
+  root.add(rubbleInst);
+
+  // --- 7. STEEL LOCKERS (verified wall-flush, real open 3D louver grate for clear hiding sightlines!) ---
   const lockerRigs = new Map<string, LockerRig>();
   for (const l of map.lockers) {
     const lg = new THREE.Group();
@@ -2768,13 +3085,39 @@ export function buildFactoryScene(
     base.position.set(0, 0.07, 0.01);
     lg.add(back, sideL, sideR, top, base);
 
+    // Door pivot at left edge; eye height sits right behind open horizontal grate window!
     const doorPivot = new THREE.Group();
     doorPivot.position.set(-0.56, 1.2, 0.49);
-    const doorMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 2.18, 0.06)), mats.lockerDoor);
-    doorMesh.position.set(0.56, 0, 0);
+
+    // Outer steel frame stiles (left/right) + top rail + solid lower panel (height ~1.12m)
+    const stileL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 2.18, 0.055)), mats.lockerBody);
+    stileL.position.set(0.045, 0, 0);
+    const stileR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 2.18, 0.055)), mats.lockerBody);
+    stileR.position.set(1.075, 0, 0);
+    const topRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.24, 0.055)), mats.lockerBody);
+    topRail.position.set(0.56, 0.97, 0);
+    const bottomPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 1.12, 0.055)), mats.lockerDoor);
+    bottomPanel.position.set(0.56, -0.53, 0);
+    doorPivot.add(stileL, stileR, topRail, bottomPanel);
+
+    // Real 3D open horizontal steel grate slats across eye level (local y = 0.03 .. 0.85 -> world y = 1.23 .. 2.05)
+    // Player eye (y = 1.62) looks cleanly RIGHT BETWEEN the slats out into the factory!
+    const slatCount = 5;
+    for (let s = 0; s < slatCount; s++) {
+      const sy = 0.14 + s * 0.155;
+      const slat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.96, 0.022, 0.038)), mats.steelDark);
+      slat.position.set(0.56, sy, 0);
+      slat.rotation.x = 0.2;
+      doorPivot.add(slat);
+    }
+    // Thin vertical center stiffener bar
+    const mullion = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.026, 0.84, 0.032)), mats.steelDark);
+    mullion.position.set(0.56, 0.44, 0.008);
+    doorPivot.add(mullion);
+
     const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.24, 0.08)), chromeMat);
-    handle.position.set(0.98, 0, 0.06);
-    doorPivot.add(doorMesh, handle);
+    handle.position.set(1.02, -0.1, 0.055);
+    doorPivot.add(handle);
     lg.add(doorPivot);
 
     root.add(lg);

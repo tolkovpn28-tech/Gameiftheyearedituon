@@ -80,17 +80,17 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
       bumpMap: charTex.jacketBump,
-      bumpScale: 0.048,
-      color: 0x766c72,
-      roughness: 0.9,
+      bumpScale: 0.056,
+      color: 0x4f4944,
+      roughness: 0.92,
       metalness: 0.06,
     }),
   );
   const jacketTrimMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      color: 0x3b3538,
-      roughness: 0.82,
+      color: 0x2a2523,
+      roughness: 0.85,
       metalness: 0.14,
     }),
   );
@@ -98,38 +98,38 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
       bumpMap: charTex.jacketBump,
-      bumpScale: 0.032,
-      color: 0x56544e,
-      roughness: 0.95,
-      metalness: 0.03,
+      bumpScale: 0.036,
+      color: 0x3b3833,
+      roughness: 0.96,
+      metalness: 0.04,
     }),
   );
   const pantsMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
       bumpMap: charTex.jacketBump,
-      bumpScale: 0.04,
-      color: 0x343a40,
-      roughness: 0.92,
+      bumpScale: 0.044,
+      color: 0x262b30,
+      roughness: 0.93,
       metalness: 0.06,
     }),
   );
   const reflectorMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb7ab7c,
-      emissive: new THREE.Color(0x282210),
-      emissiveIntensity: 0.35,
-      roughness: 0.38,
-      metalness: 0.55,
+      color: 0x8b825d,
+      emissive: new THREE.Color(0x161208),
+      emissiveIntensity: 0.18,
+      roughness: 0.48,
+      metalness: 0.46,
     }),
   );
   const helmetMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc29822,
+      color: 0x9b791c,
       bumpMap: charTex.jacketBump,
-      bumpScale: 0.02,
-      roughness: 0.36,
-      metalness: 0.18,
+      bumpScale: 0.028,
+      roughness: 0.46,
+      metalness: 0.15,
     }),
   );
   const leatherMat = tMat(
@@ -246,10 +246,28 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   );
   const visorMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xff6276,
-      emissive: new THREE.Color(0xff3450),
-      emissiveIntensity: 5.6,
+      color: 0xffa45c,
+      emissive: new THREE.Color(0xff4a18),
+      emissiveIntensity: 3.4,
       roughness: 0.08,
+    }),
+  );
+  const apronMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.jacketMap,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.04,
+      color: 0x1b1714,
+      roughness: 0.62,
+      metalness: 0.18,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const goggleGlassMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b2429,
+      roughness: 0.12,
+      metalness: 0.78,
     }),
   );
 
@@ -460,6 +478,23 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     body.add(key);
   }
 
+  // Heavy tattered oil-stained industrial rubberized apron skirts hanging below waist
+  const apronFlaps: THREE.Mesh[] = [];
+  for (const [fx, fz, w, h, rotY, rotX] of [
+    [-0.12, 0.23, 0.23, 0.56, -0.18, -0.06],
+    [0.12, 0.23, 0.23, 0.52, 0.18, -0.06],
+    [0.0, -0.22, 0.42, 0.48, 0, 0.1],
+  ] as const) {
+    const flapGeo = tGeo(new THREE.BoxGeometry(w, h, 0.022));
+    flapGeo.translate(0, -h * 0.5, 0);
+    const flap = new THREE.Mesh(flapGeo, apronMat);
+    flap.position.set(fx, 1.09, fz);
+    flap.rotation.set(rotX, rotY, 0);
+    flap.castShadow = true;
+    body.add(flap);
+    apronFlaps.push(flap);
+  }
+
   // --- HUNCHED ANATOMICAL TORSO, QUILTED SOVIET WORK JACKET, STRIPES & HARNESS ---
   const torsoGeo = tGeo(
     sculptGeometry(
@@ -586,6 +621,55 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   collar.rotation.z = -Math.PI * 0.24;
   collar.position.set(0, 1.79, 0.05);
   body.add(collar);
+
+  // Riveted rusted boiler-plate shoulder armor strapped crookedly onto left shoulder
+  const rustedPlateMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2a22,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.04,
+      roughness: 0.72,
+      metalness: 0.68,
+    }),
+  );
+  const shPlate = new THREE.Mesh(
+    tGeo(new THREE.SphereGeometry(0.215, 16, 12, -Math.PI * 0.55, Math.PI * 1.1, Math.PI * 0.14, Math.PI * 0.42)),
+    rustedPlateMat,
+  );
+  shPlate.position.set(-0.37, 1.69, 0.02);
+  shPlate.rotation.set(0.08, -0.18, 0.36);
+  body.add(shPlate);
+  for (let rv = 0; rv < 4; rv++) {
+    const rivet = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.013, 8, 6)), brassMat);
+    const ang = -0.7 + rv * 0.46;
+    rivet.position.set(-0.37 - Math.cos(ang) * 0.19, 1.74 + Math.sin(ang) * 0.06, 0.02 + Math.sin(ang) * 0.12);
+    body.add(rivet);
+  }
+
+  // Hanging Soviet GP-5 gas-mask filter canister & ribbed rubber hose strapped on chest
+  const canister = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.135, 16)), jacketTrimMat);
+  canister.position.set(-0.14, 1.33, 0.285);
+  canister.rotation.set(0.18, 0.1, 0.26);
+  body.add(canister);
+  const canisterRim = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.068, 0.01, 8, 18)), steelMat);
+  canisterRim.position.set(-0.128, 1.39, 0.295);
+  canisterRim.rotation.set(Math.PI / 2 + 0.18, 0.1, 0.26);
+  body.add(canisterRim);
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.13, 1.4, 0.29),
+    new THREE.Vector3(-0.22, 1.56, 0.29),
+    new THREE.Vector3(-0.18, 1.72, 0.19),
+    new THREE.Vector3(-0.08, 1.78, 0.12),
+  ]);
+  const hose = new THREE.Mesh(tGeo(new THREE.TubeGeometry(hoseCurve, 22, 0.022, 10, false)), bootRubberMat);
+  body.add(hose);
+  for (let hr = 0; hr < 6; hr++) {
+    const pt = hoseCurve.getPoint(0.12 + hr * 0.14);
+    const rib = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.025, 0.005, 6, 12)), bootRubberMat);
+    rib.position.copy(pt);
+    rib.rotation.x = Math.PI / 2 - 0.3;
+    body.add(rib);
+  }
 
   // --- MUTANT BIO-INDUSTRIAL PARTS (emerge violently during transform!) ---
   const mutantGroup = new THREE.Group();
@@ -725,20 +809,27 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     ear.scale.set(0.75, 1.15, 0.72);
     head.add(ear);
 
-    // Deep dark recessed socket + bloodshot eyelid rim
-    const socket = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.042, 16, 12)), socketMat);
-    socket.position.set(s * 0.058, 0.168, 0.115);
-    socket.scale.set(1.08, 0.82, 0.72);
+    // Deep dark recessed socket + bruised eyelid rim + tiny piercing pinpoint pupil
+    const socket = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.045, 16, 12)), socketMat);
+    socket.position.set(s * 0.058, 0.168, 0.112);
+    socket.scale.set(1.12, 0.84, 0.78);
     head.add(socket);
 
-    const eyeLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.008, 8, 16, Math.PI * 1.1)), fleshMat);
-    eyeLid.position.set(s * 0.058, 0.166, 0.132);
-    eyeLid.rotation.z = -Math.PI * 0.05;
+    const eyeLid = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.009, 8, 16, Math.PI * 1.15)), jacketTrimMat);
+    eyeLid.position.set(s * 0.058, 0.166, 0.13);
+    eyeLid.rotation.z = -Math.PI * 0.08;
     head.add(eyeLid);
 
-    // Piercing glowing iris & pupil inside dark socket
-    const eye = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.02, 14, 12)), visorMat);
-    eye.position.set(s * 0.058, 0.168, 0.146);
+    // Subtle dark sclera + tiny eerie ember pinpoint recessed inside socket (no neon headlight balls!)
+    const irisRim = new THREE.Mesh(
+      tGeo(new THREE.SphereGeometry(0.017, 12, 10)),
+      tMat(new THREE.MeshStandardMaterial({ color: 0x3b120c, roughness: 0.4 })),
+    );
+    irisRim.position.set(s * 0.058, 0.168, 0.138);
+    head.add(irisRim);
+
+    const eye = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0095, 12, 10)), visorMat);
+    eye.position.set(s * 0.058, 0.168, 0.149);
     head.add(eye);
   }
 
@@ -764,24 +855,79 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     head.add(backLock);
   }
 
-  // Unnerving wide grinning mouth with exposed gums, stitched scars & 10 crooked upper teeth
-  const mouthDark = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.072, 0.024, 10, 22, Math.PI)), socketMat);
-  mouthDark.position.set(0, 0.078, 0.132);
-  mouthDark.rotation.z = Math.PI;
-  mouthDark.scale.set(1.22, 0.62, 0.72);
-  head.add(mouthDark);
-  const upperGum = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.068, 0.012, 8, 18, Math.PI)), gumMat);
-  upperGum.position.set(0, 0.078, 0.146);
+  // Heavy furrowed frown brow ridge + stitched scar across left cheek & dried grime streaks
+  const scarMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b1210, roughness: 0.78, metalness: 0.05 }),
+  );
+  const stitchMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.9 }),
+  );
+  for (const s of [-1, 1]) {
+    const brow = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.015, 0.056, 6, 10)), skinMat);
+    brow.position.set(s * 0.056, 0.205, 0.148);
+    brow.rotation.set(0.15, 0, s * 1.24);
+    head.add(brow);
+    // Subtle dark dried grime / tear streak beneath each recessed socket
+    const streak = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.018, 0.062)), scarMat);
+    streak.position.set(s * 0.06, 0.128, 0.156);
+    streak.rotation.z = s * 0.14;
+    head.add(streak);
+  }
+  const cheekScarCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.088, 0.185, 0.132),
+    new THREE.Vector3(-0.098, 0.14, 0.146),
+    new THREE.Vector3(-0.072, 0.098, 0.15),
+  ]);
+  head.add(new THREE.Mesh(tGeo(new THREE.TubeGeometry(cheekScarCurve, 12, 0.0045, 6, false)), scarMat));
+  for (let st = 0; st < 4; st++) {
+    const sp = cheekScarCurve.getPoint(0.2 + st * 0.22);
+    const stitch = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.022, 0.004, 0.006)), stitchMat);
+    stitch.position.copy(sp);
+    stitch.rotation.z = 0.28;
+    head.add(stitch);
+  }
+
+  // Articulated gaping human mouth & hinged lower jaw with upper + lower crooked teeth & wet tongue
+  const mouthCavity = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.068, 16, 12)), socketMat);
+  mouthCavity.position.set(0, 0.066, 0.124);
+  mouthCavity.scale.set(1.16, 0.62, 0.68);
+  head.add(mouthCavity);
+
+  const upperGum = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.066, 0.012, 8, 18, Math.PI)), gumMat);
+  upperGum.position.set(0, 0.082, 0.146);
   upperGum.rotation.z = Math.PI;
-  upperGum.scale.set(1.18, 0.34, 0.6);
+  upperGum.scale.set(1.12, 0.36, 0.62);
   head.add(upperGum);
   for (let t = -4; t <= 4; t++) {
-    const tooth = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.01, 0.03, 6)), boneMat);
-    tooth.position.set(t * 0.017, 0.068 + Math.abs(t) * 0.004, 0.158 - Math.abs(t) * 0.003);
-    tooth.rotation.x = Math.PI + (t % 2 === 0 ? 0.08 : -0.08);
-    tooth.rotation.z = t * 0.05;
+    const tooth = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.0095, 0.028 + (Math.abs(t) === 2 ? 0.007 : 0), 6)), boneMat);
+    tooth.position.set(t * 0.0155, 0.07 + Math.abs(t) * 0.003, 0.16 - Math.abs(t) * 0.004);
+    tooth.rotation.x = Math.PI + (t % 2 === 0 ? 0.08 : -0.06);
+    tooth.rotation.z = t * 0.06;
     head.add(tooth);
   }
+
+  const humanJawGroup = new THREE.Group();
+  humanJawGroup.position.set(0, 0.07, 0.08);
+  const chinSculpt = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.048, 0.04, 10, 16)), skinMat);
+  chinSculpt.position.set(0, -0.036, 0.06);
+  chinSculpt.rotation.z = Math.PI / 2;
+  chinSculpt.scale.set(0.75, 1.0, 0.92);
+  humanJawGroup.add(chinSculpt);
+  const lowerGum = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.056, 0.011, 8, 16, Math.PI)), gumMat);
+  lowerGum.position.set(0, -0.014, 0.072);
+  lowerGum.scale.set(1.06, 0.32, 0.58);
+  humanJawGroup.add(lowerGum);
+  const tongue = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.036, 12, 10)), gumMat);
+  tongue.position.set(0, -0.01, 0.052);
+  tongue.scale.set(0.95, 0.45, 1.2);
+  humanJawGroup.add(tongue);
+  for (let t = -3; t <= 3; t++) {
+    const lt = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.0085, 0.024, 6)), boneMat);
+    lt.position.set(t * 0.015, -0.003, 0.08 - Math.abs(t) * 0.003);
+    lt.rotation.z = -t * 0.05;
+    humanJawGroup.add(lt);
+  }
+  head.add(humanJawGroup);
 
   // Iconic dirty yellow Soviet hard hat (tilted slightly askew, cracked off when mutated!)
   const helmetGroup = new THREE.Group();
@@ -805,6 +951,26 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const lampMount = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.072, 0.05, 0.042)), steelMat);
   lampMount.position.set(0, 0.07, 0.2);
   helmetGroup.add(lampMount);
+  // Protective safety goggles pushed crookedly up onto the hard hat dome
+  const goggleStrap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.184, 0.011, 8, 28)), leatherMat);
+  goggleStrap.rotation.x = Math.PI / 2 - 0.14;
+  goggleStrap.position.set(0, 0.058, -0.01);
+  goggleStrap.scale.set(1.0, 1.09, 1.0);
+  helmetGroup.add(goggleStrap);
+  for (const gs of [-1, 1]) {
+    const rim = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.042, 0.012, 8, 18)), bootRubberMat);
+    rim.position.set(gs * 0.055, 0.068, 0.185);
+    rim.rotation.y = gs * 0.22;
+    helmetGroup.add(rim);
+    const lens = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.01, 16)), goggleGlassMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.rotation.z = gs * 0.22;
+    lens.position.set(gs * 0.055, 0.068, 0.187);
+    helmetGroup.add(lens);
+  }
+  const goggleBridge = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.036, 0.014, 0.014)), leatherMat);
+  goggleBridge.position.set(0, 0.068, 0.19);
+  helmetGroup.add(goggleBridge);
   head.add(helmetGroup);
 
   // Monster horned crown & hinged gaping lower jaw with 14 fangs
@@ -852,25 +1018,25 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   }
   mutantHead.add(jawGroup);
 
-  // Gaze light from eyes
-  const visorLight = new THREE.SpotLight(0xff4a60, 28, 22, Math.PI / 5.2, 0.55, 1.6);
-  visorLight.position.set(0, 0.16, 0.22);
-  visorLight.target.position.set(0, -0.35, 8);
+  // Restrained eerie close-range ember eye glow (catches cheekbones, brow & grin — NO blinding pink laser!)
+  const visorLight = new THREE.SpotLight(0xff4c1a, 1.6, 7.2, Math.PI / 6.5, 0.85, 2.0);
+  visorLight.position.set(0, 0.168, 0.2);
+  visorLight.target.position.set(0, -0.05, 4.5);
   head.add(visorLight, visorLight.target);
 
-  const visorGlow = new THREE.PointLight(0xff3848, 4.6, 7.5, 2);
-  visorGlow.position.set(0, 0.16, 0.26);
+  const visorGlow = new THREE.PointLight(0xff481c, 1.1, 3.4, 2.0);
+  visorGlow.position.set(0, 0.15, 0.28);
   head.add(visorGlow);
 
-  // Soft Fresnel ShaderMaterial volumetric gaze cone (zero hard triangle edges!)
-  const coneGeo = tGeo(new THREE.ConeGeometry(2.05, 8.4, 24, 1, true));
-  coneGeo.translate(0, -4.2, 0);
+  // Keep cone object on rig for interface compatibility, hidden to remove goofy neon beam glare
+  const coneGeo = tGeo(new THREE.ConeGeometry(0.9, 3.2, 16, 1, true));
+  coneGeo.translate(0, -1.6, 0);
   coneGeo.rotateX(-Math.PI / 2);
   const beamMat = tMat(
     new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(0xff465c) },
-        uOpacity: { value: 0.14 },
+        uColor: { value: new THREE.Color(0xff4a1c) },
+        uOpacity: { value: 0.0 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -891,8 +1057,8 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
         varying vec3 vNormalView;
         varying vec3 vViewPos;
         void main() {
-          float edgeFade = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 2.2);
-          float farFade = smoothstep(0.0, 0.48, vUv.y);
+          float edgeFade = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 2.6);
+          float farFade = smoothstep(0.0, 0.55, vUv.y);
           float nearFade = smoothstep(1.0, 0.85, vUv.y);
           gl_FragColor = vec4(uColor, uOpacity * edgeFade * farFade * nearFade);
         }
@@ -904,7 +1070,8 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     }),
   );
   const beamCone = new THREE.Mesh(coneGeo, beamMat);
-  beamCone.position.set(0, 0.16, 0.22);
+  beamCone.position.set(0, 0.168, 0.2);
+  beamCone.visible = false;
   head.add(beamCone);
 
   // --- MULTI-JOINTED ARMS, 5-FINGER HANDS, SCYTHE CLAWS & SOVIET GAS WRENCH №3 ---
@@ -1006,6 +1173,29 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const leftArm = makeArm(-1, leftClaws);
   const rightArm = makeArm(1, rightClaws);
 
+  // Coiled rusted steel chain wrapped around left forearm & dangling link
+  for (let c = 0; c < 3; c++) {
+    const chainRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.088, 0.011, 8, 18)), steelMat);
+    chainRing.rotation.set(Math.PI / 2 - 0.25 + (c - 1) * 0.14, 0, (c % 2) * 0.22);
+    chainRing.position.set(0, -0.52 - c * 0.068, 0.055 + c * 0.02);
+    leftArm.add(chainRing);
+  }
+  const chainDrop = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.032, 0.008, 6, 12)), steelMat);
+  chainDrop.position.set(-0.075, -0.71, 0.11);
+  chainDrop.rotation.y = Math.PI * 0.35;
+  leftArm.add(chainDrop);
+
+  // Grimy gauze bandage wrap around right forearm/wrist gripping the Gas Wrench
+  const bandageMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x8d8374, roughness: 0.94, metalness: 0.02 }),
+  );
+  for (let bw = 0; bw < 4; bw++) {
+    const wrap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.077, 0.012, 8, 18)), bandageMat);
+    wrap.rotation.x = Math.PI / 2 - 0.26 + (bw % 2 === 0 ? 0.06 : -0.06);
+    wrap.position.set(0, -0.58 - bw * 0.032, 0.072 + bw * 0.01);
+    rightArm.add(wrap);
+  }
+
   // Ultra-detailed Soviet Gas Wrench №3 (pipe wrench)
   const wrench = new THREE.Group();
   wrench.position.set(0, -0.79, 0.23);
@@ -1056,8 +1246,8 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     helmetGroup.position.x = transformAmt * 0.09;
 
     // Blend skin & clothes into charred glowing mutated tissue
-    jacketMat.color.setHex(0x766c72).lerp(new THREE.Color(0x261012), transformAmt);
-    shirtMat.color.setHex(0x56544e).lerp(new THREE.Color(0x3a0f0c), transformAmt);
+    jacketMat.color.setHex(0x4f4944).lerp(new THREE.Color(0x220d0e), transformAmt);
+    shirtMat.color.setHex(0x3b3833).lerp(new THREE.Color(0x330c08), transformAmt);
     skinMat.color.setHex(0xc0a79b).lerp(new THREE.Color(0x472325), transformAmt);
 
     // Widen shoulders & lengthen claw arms horrifically
@@ -1080,11 +1270,20 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     const legSwing = Math.sin(phase) * 0.62 * moveFactor;
     leftLeg.rotation.x = legSwing;
     rightLeg.rotation.x = -legSwing;
+    // Sway tattered industrial apron flaps with stride
+    if (apronFlaps.length >= 3) {
+      apronFlaps[0].rotation.x = -0.06 - Math.max(0, legSwing) * 0.55 - (chasing ? 0.14 : 0);
+      apronFlaps[1].rotation.x = -0.06 - Math.max(0, -legSwing) * 0.55 - (chasing ? 0.14 : 0);
+      apronFlaps[2].rotation.x = 0.1 + Math.abs(legSwing) * 0.3;
+    }
 
-    leftArm.rotation.x = -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
+    leftArm.rotation.x =
+      lunge > 0.5
+        ? -1.45 - lunge * 0.3 + Math.sin(time * 28) * 0.14
+        : -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
     rightArm.rotation.x =
       lunge > 0
-        ? -1.65 - lunge * 0.45
+        ? -1.75 - lunge * 0.48 + Math.sin(time * 32) * 0.12
         : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
     rightArm.rotation.z = -(0.08 + transformAmt * 0.26);
     leftArm.rotation.z = 0.08 + transformAmt * 0.26;
@@ -1093,24 +1292,43 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     const bob =
       Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
     body.position.y = bob;
-    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * 0.2;
+    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * 0.22;
     body.rotation.z = Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
 
-    // Creepy twitchy head tilt when stalking; furious shaking glare when mutated
-    head.rotation.z = transformAmt < 0.5 ? Math.sin(time * 2.8) * 0.22 : Math.sin(time * 9.5) * 0.14;
-    head.rotation.y = chasing ? Math.sin(time * 14) * 0.06 : Math.sin(time * 1.8) * 0.4;
+    // Creepy twitchy head tilt when stalking; furious shaking glare during lunge/jumpscare
+    head.rotation.z =
+      lunge > 0.8
+        ? Math.sin(time * 42) * 0.24
+        : transformAmt < 0.5
+        ? Math.sin(time * 2.8) * 0.22
+        : Math.sin(time * 9.5) * 0.14;
+    head.rotation.y =
+      lunge > 0.8
+        ? Math.sin(time * 36) * 0.16
+        : chasing
+        ? Math.sin(time * 14) * 0.06
+        : Math.sin(time * 1.8) * 0.4;
 
-    // Jaw quivers open wildly when roaring
-    jawGroup.rotation.x = 0.48 + (chasing ? 0.38 : 0.12) + Math.sin(time * 12) * 0.08;
+    // Both human & monster jaws unhinge wildly during chasing/jumpscare lunge!
+    humanJawGroup.rotation.x =
+      lunge > 0.8
+        ? 0.58 + Math.sin(time * 34) * 0.1
+        : chasing
+        ? 0.32 + Math.sin(time * 10) * 0.06
+        : 0.08 + Math.sin(time * 2.5) * 0.03;
+    jawGroup.rotation.x = 0.48 + (chasing ? 0.42 : 0.12) + (lunge > 0.8 ? 0.24 : 0) + Math.sin(time * 12) * 0.08;
 
-    const targetHex = transformAmt > 0.4 ? 0xff1608 : chasing ? 0xff2848 : 0xff4c68;
+    // Natural unsettling ember-amber/crimson glint instead of neon pink headlights
+    const targetHex = transformAmt > 0.4 ? 0xff2808 : chasing ? 0xff4214 : 0xe86c28;
     visorMat.emissive.setHex(targetHex);
-    visorMat.emissiveIntensity = (chasing || transformAmt > 0.5 ? 8.6 : 5.4) + Math.sin(time * 16) * 1.2;
+    visorMat.emissiveIntensity = (lunge > 0.8 ? 6.8 : chasing || transformAmt > 0.5 ? 5.2 : 3.2) + Math.sin(time * 12) * 0.65;
     visorLight.color.setHex(targetHex);
-    visorLight.intensity = chasing || transformAmt > 0.5 ? 52 : 28;
+    visorLight.intensity = transformAmt > 0.5 ? 5.4 : chasing ? 3.6 : 1.7;
     visorGlow.color.setHex(targetHex);
+    visorGlow.intensity = transformAmt > 0.5 ? 2.4 : chasing ? 1.8 : 1.1;
     beamMat.uniforms.uColor.value.setHex(targetHex);
-    beamMat.uniforms.uOpacity.value = chasing || transformAmt > 0.5 ? 0.2 : 0.12;
+    beamMat.uniforms.uOpacity.value = 0.0;
+    beamCone.visible = false;
 
     // Pulsing molten heart & flesh glow
     coreMat.emissiveIntensity = 4.2 + Math.sin(time * 11) * 2.2;

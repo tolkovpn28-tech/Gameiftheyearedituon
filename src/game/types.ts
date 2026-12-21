@@ -4,6 +4,7 @@ export type GamePhase =
   | 'transform'
   | 'playing'
   | 'paused'
+  | 'jumpscare'
   | 'caught'
   | 'escaped';
 
@@ -200,5 +201,7 @@ export interface GameHudState {
   pointerLocked: boolean;
   objectiveText: string;
   shoutCooldown: number;
+  jumpscareProgress: number;
+  jumpscareFlash: number;
   isSoftwareGl: boolean;
 }

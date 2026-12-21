@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Flashlight, Map, Pause, Volume2 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 import { RadarAndMap, type MapGridInfo } from './RadarAndMap';
@@ -20,6 +21,31 @@ function formatTime(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function useIsTouchDevice(): boolean {
+  const [isTouch, setIsTouch] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const coarse =
+        typeof window !== 'undefined' &&
+        (window.matchMedia('(pointer: coarse)').matches ||
+          'ontouchstart' in window ||
+          navigator.maxTouchPoints > 0);
+      setIsTouch(coarse);
+    };
+    check();
+    window.addEventListener('resize', check);
+    const mq = window.matchMedia('(pointer: coarse)');
+    mq.addEventListener?.('change', check);
+    return () => {
+      window.removeEventListener('resize', check);
+      mq.removeEventListener?.('change', check);
+    };
+  }, []);
+
+  return isTouch;
+}
+
 export function GameHud({
   hud,
   grid,
@@ -31,50 +57,65 @@ export function GameHud({
   onInteract,
   onShout,
 }: GameHudProps) {
-  // Intro cutscene OR mid-Chapter 1 Monster Transformation cutscene overlay
+  const isTouch = useIsTouchDevice();
+
+  // Intro story cutscene OR mid-Chapter 1 Monster Transformation cutscene overlay
   if ((hud.phase === 'cutscene' || hud.phase === 'transform') && hud.cutscene) {
     const isTransform = hud.phase === 'transform';
+    const accentColor = isTransform ? '#ff5542' : '#d1a35a';
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+        {/* Top soft gradient letterbox */}
         <div
-          className="h-[11vh] min-h-[48px] w-full flex items-center justify-between px-4 sm:px-10"
-          style={{ backgroundColor: isTransform ? '#180404' : '#040608' }}
+          className="h-[13vh] min-h-[48px] w-full flex items-start justify-between px-5 sm:px-10 pt-3 sm:pt-5"
+          style={{
+            background: isTransform
+              ? 'linear-gradient(to bottom, rgba(20,3,3,0.94) 0%, rgba(20,3,3,0.68) 62%, rgba(20,3,3,0) 100%)'
+              : 'linear-gradient(to bottom, rgba(3,5,7,0.92) 0%, rgba(3,5,7,0.62) 60%, rgba(3,5,7,0) 100%)',
+          }}
         >
           <div
-            className="flex items-center gap-2 text-[11px] sm:text-xs font-mono-num"
-            style={{ color: isTransform ? '#ff6b59' : 'rgba(201,157,87,0.92)' }}
+            className="flex items-center gap-2 text-[10px] sm:text-xs font-mono-num tracking-[0.14em] uppercase"
+            style={{ color: accentColor, textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}
           >
-            <span>24.10.2007</span>
-            <span aria-hidden="true">·</span>
             <span>{hud.cutscene.timecode}</span>
           </div>
           {!isTransform && (
             <button
               type="button"
               onClick={onSkipCutscene}
-              className="pointer-events-auto px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-medium tracking-wide text-[#ece7dc] border border-[#c99d57]/45 bg-[#12181d] hover:bg-[#1e262e] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="pointer-events-auto px-3 py-1 text-[10px] sm:text-xs font-mono-num tracking-wider uppercase text-[#ece7dc]/85 hover:text-white border-b border-white/25 hover:border-[#d1a35a] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.95)' }}
             >
               Пропустить
             </button>
           )}
         </div>
 
+        {/* Bottom cinema caption gradient */}
         <div
-          className="h-[14vh] min-h-[68px] w-full flex flex-col items-center justify-center gap-2 px-4 sm:px-6"
-          style={{ backgroundColor: isTransform ? '#180404' : '#040608' }}
+          className="h-[19vh] min-h-[76px] w-full flex flex-col items-center justify-end gap-2.5 px-5 sm:px-12 pb-4 sm:pb-6"
+          style={{
+            background: isTransform
+              ? 'linear-gradient(to top, rgba(20,3,3,0.96) 0%, rgba(20,3,3,0.7) 58%, rgba(20,3,3,0) 100%)'
+              : 'linear-gradient(to top, rgba(3,5,7,0.95) 0%, rgba(3,5,7,0.68) 56%, rgba(3,5,7,0) 100%)',
+          }}
         >
           <p
-            className="text-center text-xs sm:text-base max-w-2xl leading-snug"
-            style={{ color: isTransform ? '#ffbfb5' : '#ece7dc' }}
+            className="text-center text-xs sm:text-[15px] max-w-2xl leading-relaxed font-normal tracking-[0.01em]"
+            style={{
+              color: isTransform ? '#ffd0c9' : '#f1ece2',
+              textShadow: '0 2px 10px rgba(0,0,0,0.95)',
+            }}
           >
             {hud.cutscene.caption}
           </p>
-          <div className="w-44 sm:w-56 h-[2px] bg-white/15 overflow-hidden">
+          <div className="w-40 sm:w-56 h-[1px] bg-white/15 overflow-hidden">
             <div
               className="h-full transition-all duration-100"
               style={{
                 width: `${Math.round(hud.cutscene.progress * 100)}%`,
-                backgroundColor: isTransform ? '#ff3b28' : '#c99d57',
+                backgroundColor: accentColor,
               }}
             />
           </div>
@@ -85,8 +126,10 @@ export function GameHud({
 
   if (hud.phase !== 'playing') return null;
 
+  const textShadow = '0 1px 4px rgba(0,0,0,0.96), 0 0 12px rgba(0,0,0,0.72)';
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2 sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
       {/* Locker horizontal louver vent overlay when hiding */}
       {hud.hiding && (
         <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between bg-transparent">
@@ -100,138 +143,161 @@ export function GameHud({
         </div>
       )}
 
+      {/* Subtle corner edge vignette */}
+      <div
+        className="pointer-events-none fixed inset-0 z-10"
+        style={{
+          background:
+            'radial-gradient(ellipse at center, transparent 62%, rgba(2,4,6,0.42) 100%)',
+        }}
+      />
+
       {/* Subtle danger pulse edge frame */}
       {hud.dangerLevel > 0.25 && (
         <div
           className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-150"
           style={{
-            boxShadow: `inset 0 0 ${Math.round(52 + hud.dangerLevel * 85)}px rgba(191, 44, 36, ${(hud.dangerLevel * 0.45).toFixed(2)})`,
+            boxShadow: `inset 0 0 ${Math.round(52 + hud.dangerLevel * 95)}px rgba(176, 34, 26, ${(hud.dangerLevel * 0.48).toFixed(2)})`,
           }}
         />
       )}
 
-      {/* All objective markers are displayed solely on the radar / map (no floating 3D markers). */}
-
-      {/* TOP BAR: Compact Zone/Objective + Radar shortcut + Pause (phone-first!) */}
-      <div className="relative z-20 flex items-start justify-between gap-2">
+      {/* TOP BAR: Open cinema typography (zero chunky dark rectangles!) */}
+      <div className="relative z-20 flex items-start justify-between gap-3">
         <div
-          className="flex flex-col gap-0.5 px-2.5 py-1.5 sm:px-3.5 sm:py-2 max-w-[60vw] sm:max-w-md"
+          className="flex flex-col gap-0.5 pl-3 max-w-[62vw] sm:max-w-md border-l-2"
           style={{
-            backgroundColor: 'rgba(8, 12, 16, 0.84)',
-            border: '1px solid rgba(201, 157, 87, 0.24)',
-            borderRadius: '2px',
+            borderColor: hud.denisForm === 'monster' ? 'rgba(255,72,56,0.85)' : 'rgba(209,163,90,0.72)',
+            textShadow,
           }}
         >
-          <div className="flex items-center gap-1.5 text-[10px] sm:text-xs text-[#c99d57] font-mono-num truncate">
+          <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono-num tracking-[0.1em] uppercase text-[#d1a35a]">
             <span className="truncate">{hud.zoneName}</span>
-            <span aria-hidden="true">·</span>
-            <span>{formatTime(hud.elapsedSeconds)}</span>
+            <span className="opacity-50" aria-hidden="true">·</span>
+            <span className="text-[#d7d0c2]/80">{formatTime(hud.elapsedSeconds)}</span>
             {hud.denisForm === 'monster' && (
               <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#ff5a45] font-semibold">МОНСТР</span>
+                <span className="opacity-50" aria-hidden="true">·</span>
+                <span className="text-[#ff5946] font-semibold">ТРЕВОГА</span>
               </>
             )}
           </div>
-          <div className="text-[11px] sm:text-sm text-[#ece7dc] font-medium leading-tight line-clamp-2">
+          <div className="text-[11px] sm:text-[13px] text-[#f2ede3] font-medium leading-snug line-clamp-2">
             {hud.objectiveText}
           </div>
           {!hud.powerRestored && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] sm:text-[11px] font-mono-num pt-0.5">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[9px] sm:text-[10px] font-mono-num pt-0.5 tracking-wider">
               {hud.fuseCodes.map((fc) => (
                 <span
                   key={fc.code}
-                  className={fc.collected ? 'text-[#6fe39c] line-through' : 'text-[#b5bec4]'}
+                  className={fc.collected ? 'text-[#74e2a0] line-through opacity-75' : 'text-[#c9cfd4]/85'}
                 >
-                  {fc.code}:{fc.collected ? '✓' : '•'}
+                  {fc.code}
                 </span>
               ))}
-              <span className="text-[#e8cb7f]">
-                Кассеты:{hud.tapesPlayed}/{hud.tapesTotal}
+              <span className="text-[#e3c782]/85">
+                {hud.tapesPlayed}/{hud.tapesTotal} кас.
               </span>
-              <span className={hud.bolts > 0 ? 'text-[#f2be54]' : 'text-[#7c858c]'}>
-                Болты:{hud.bolts}/{hud.boltsMax}
+              <span className={hud.bolts > 0 ? 'text-[#d1a35a]' : 'text-[#848d94]/75'}>
+                {hud.bolts} болт.
               </span>
             </div>
           )}
         </div>
 
-        <div className="flex items-start gap-1.5 sm:gap-2">
-          {/* Top-right compact battery & stamina strip on mobile */}
-          <div
-            className="hidden max-sm:flex flex-col gap-1 px-2 py-1.5 min-w-[78px]"
-            style={{
-              backgroundColor: 'rgba(8, 12, 16, 0.84)',
-              border: '1px solid rgba(201, 157, 87, 0.24)',
-              borderRadius: '2px',
-            }}
-          >
-            <div className="flex items-center justify-between text-[9px] font-mono-num text-[#c99d57]">
-              <Flashlight className="w-2.5 h-2.5" />
-              <span>{Math.round(hud.battery)}%</span>
+        {/* TOP RIGHT: Minimal compact status + controls */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Compact bare meter strip shown on touch phones */}
+          {isTouch && (
+            <div
+              className="flex flex-col gap-1.5 min-w-[82px] pr-1"
+              style={{ textShadow }}
+            >
+              <div className="flex items-center gap-1.5">
+                <Flashlight className="w-3 h-3 text-[#d1a35a] shrink-0" />
+                <div className="h-[3px] flex-1 bg-white/18 overflow-hidden">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.round(hud.battery)}%`,
+                      backgroundColor: hud.battery < 20 ? '#d93d32' : hud.flashlightOn ? '#d1a35a' : '#737c82',
+                    }}
+                  />
+                </div>
+                <span className="text-[9px] font-mono-num text-[#ece7dc]/90 w-6 text-right">
+                  {Math.round(hud.battery)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[8px] font-mono-num text-[#74e2a0]/90 w-3 text-center">С</span>
+                <div className="h-[3px] flex-1 bg-white/18 overflow-hidden">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.round(hud.stamina)}%`,
+                      backgroundColor: hud.stamina < 25 ? '#d93d32' : '#74e2a0',
+                    }}
+                  />
+                </div>
+                <span className="text-[9px] font-mono-num text-[#9fa8b0] w-6 text-right">
+                  {Math.round(hud.stamina)}
+                </span>
+              </div>
             </div>
-            <div className="h-1 w-full bg-white/15">
-              <div
-                className="h-full"
-                style={{
-                  width: `${Math.round(hud.battery)}%`,
-                  backgroundColor: hud.battery < 20 ? '#bf2c24' : '#c99d57',
-                }}
-              />
-            </div>
-            <div className="h-1 w-full bg-white/15">
-              <div
-                className="h-full"
-                style={{
-                  width: `${Math.round(hud.stamina)}%`,
-                  backgroundColor: hud.stamina < 25 ? '#bf2c24' : '#6fe39c',
-                }}
-              />
-            </div>
-          </div>
+          )}
 
-          {/* Mobile quick map button + desktop Shout button */}
-          <button
-            type="button"
-            onClick={onToggleMapExpand}
-            aria-label="Карта"
-            className="pointer-events-auto sm:hidden flex items-center justify-center w-9 h-9 text-[#6fe39c] border border-[#6fe39c]/45 bg-[#0a1410]/90 cursor-pointer shrink-0"
-          >
-            <Map className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onShout}
-            disabled={hud.hiding || hud.shoutCooldown > 0}
-            className="pointer-events-auto hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#ece7dc] border border-white/15 bg-[#0a0f14]/85 hover:border-[#c99d57]/55 disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Volume2 className="w-3.5 h-3.5 text-[#c99d57]" />
-            <span>Крик [G]</span>
-          </button>
+          {isTouch && (
+            <button
+              type="button"
+              onClick={onToggleMapExpand}
+              aria-label="Карта"
+              className="pointer-events-auto flex items-center justify-center w-9 h-9 rounded-full text-[#74e2a0] border border-[#74e2a0]/45 bg-[#080d0b]/70 active:scale-95 cursor-pointer shrink-0"
+            >
+              <Map className="w-4 h-4" />
+            </button>
+          )}
+
+          {!isTouch && (
+            <button
+              type="button"
+              onClick={onShout}
+              disabled={hud.hiding || hud.shoutCooldown > 0}
+              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono-num tracking-wide text-[#ece7dc]/85 hover:text-white border-b border-white/20 hover:border-[#d1a35a] disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              style={{ textShadow }}
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#d1a35a]" />
+              <span>G</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onPause}
             aria-label="Пауза"
-            className="pointer-events-auto flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 text-xs font-medium text-[#ece7dc] border border-white/15 bg-[#0a0f14]/85 hover:border-[#c99d57]/55 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="pointer-events-auto flex items-center justify-center gap-1.5 w-9 h-9 rounded-full sm:w-auto sm:h-auto sm:rounded-none sm:px-2.5 sm:py-1.5 text-[11px] font-mono-num tracking-wide text-[#ece7dc]/90 hover:text-white border border-white/25 sm:border-0 sm:border-b sm:border-white/20 sm:hover:border-[#d1a35a] bg-[#080b0e]/65 sm:bg-transparent transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            style={{ textShadow }}
           >
-            <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#c99d57]" />
-            <span className="hidden sm:inline">Пауза</span>
+            <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#d1a35a]" />
+            {!isTouch && <span className="hidden sm:inline">Пауза</span>}
           </button>
         </div>
       </div>
 
-      {/* CENTER: Crosshair + Interaction Prompt + Breath Warning */}
+      {/* CENTER: Minimal crosshair dot + clean interaction prompt + breath gauge */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">
         {!hud.activeNote && !hud.hiding && !hud.mapExpanded && (
-          <div className="w-1.5 h-1.5 rounded-full bg-[#ece7dc]/75 border border-black/70" />
+          <div className="w-1 h-1 rounded-full bg-[#f5f0e6]/75 shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
         )}
 
         {hud.interactionPrompt && !hud.activeNote && !hud.mapExpanded && (
           <button
             type="button"
             onClick={onInteract}
-            className="pointer-events-auto mt-12 px-4 py-2 text-xs sm:text-sm font-medium tracking-wide text-[#ece7dc] border border-[#c99d57]/60 cursor-pointer"
-            style={{ backgroundColor: 'rgba(10, 14, 18, 0.92)', borderRadius: '2px' }}
+            className="pointer-events-auto mt-12 px-4 py-1.5 text-xs sm:text-[13px] font-medium tracking-wide text-[#f2ede3] border-b border-[#d1a35a]/80 cursor-pointer"
+            style={{
+              background: 'linear-gradient(to right, transparent, rgba(8,10,12,0.78) 20%, rgba(8,10,12,0.78) 80%, transparent)',
+              textShadow,
+            }}
           >
             {hud.interactionPrompt}
           </button>
@@ -239,181 +305,187 @@ export function GameHud({
 
         {hud.hiding && (
           <div
-            className="mt-6 flex flex-col items-center gap-1.5 px-4 py-2 border border-[#c99d57]/40"
-            style={{ backgroundColor: 'rgba(8, 12, 16, 0.92)', borderRadius: '2px' }}
+            className="mt-6 flex flex-col items-center gap-1.5 px-5 py-2"
+            style={{
+              background: 'linear-gradient(to right, transparent, rgba(6,9,11,0.8) 18%, rgba(6,9,11,0.8) 82%, transparent)',
+              textShadow,
+            }}
           >
-            <span className="text-[11px] sm:text-xs font-mono-num text-[#ece7dc] text-center">
+            <span className="text-[11px] sm:text-xs font-mono-num tracking-wide text-[#ece7dc] text-center">
               {hud.breathRequired
                 ? hud.holdingBreath
                   ? 'Тишина... Дыхание задержано'
-                  : 'ОН РЯДОМ! Зажмите [Space] / Дыхание!'
-                : 'Вы в шкафу · [Space] затаить дыхание'}
+                  : 'ОН РЯДОМ — зажмите [Space] / Дыхание'
+                : 'В шкафу · [Space] затаить дыхание'}
             </span>
-            <div className="w-44 h-1.5 bg-white/15 overflow-hidden">
+            <div className="w-40 h-[2px] bg-white/18 overflow-hidden">
               <div
                 className="h-full transition-all duration-75"
                 style={{
                   width: `${Math.round(hud.breathLeft)}%`,
-                  backgroundColor: hud.breathRequired && !hud.holdingBreath ? '#bf2c24' : '#6fe39c',
+                  backgroundColor: hud.breathRequired && !hud.holdingBreath ? '#d93d32' : '#74e2a0',
                 }}
               />
             </div>
           </div>
         )}
 
-        {!hud.pointerLocked && !hud.activeNote && !hud.mapExpanded && (
+        {/* Mouse-lock hint ONLY on desktop non-touch browsers */}
+        {!isTouch && !hud.pointerLocked && !hud.activeNote && !hud.mapExpanded && (
           <div
-            className="hidden sm:block mt-4 px-3 py-1 text-[11px] text-[#c99d57]/90 border border-[#c99d57]/25"
-            style={{ backgroundColor: 'rgba(8, 12, 16, 0.78)' }}
+            className="mt-5 text-[11px] font-mono-num tracking-wider text-[#d1a35a]/85"
+            style={{ textShadow }}
           >
-            Кликните по экрану для обзора мышью · M — план с маршрутом
+            Кликните для обзора мышью · M — карта
           </div>
         )}
       </div>
 
-      {/* BOTTOM: Radar/Map (desktop bottom-left; mobile top-left-under-header) + Subtitles + Desktop Meters */}
-      <div className="relative z-20 flex items-end justify-between gap-2 sm:gap-4">
-        <div className="hidden sm:block">
-          <RadarAndMap
-            mode={hud.radarMode}
-            expanded={hud.mapExpanded}
-            blips={hud.radarBlips}
-            sweepAngle={hud.radarSweepAngle}
-            dangerLevel={hud.dangerLevel}
-            mapData={hud.mapData}
-            grid={grid}
-            onToggleMode={onToggleRadar}
-            onToggleExpand={onToggleMapExpand}
-          />
-        </div>
+      {/* BOTTOM: Desktop radar + Subtitles + Desktop slim corner meters */}
+      <div className="relative z-20 flex items-end justify-between gap-3">
+        {!isTouch ? (
+          <div className="shrink-0">
+            <RadarAndMap
+              mode={hud.radarMode}
+              expanded={hud.mapExpanded}
+              blips={hud.radarBlips}
+              sweepAngle={hud.radarSweepAngle}
+              dangerLevel={hud.dangerLevel}
+              mapData={hud.mapData}
+              grid={grid}
+              onToggleMode={onToggleRadar}
+              onToggleExpand={onToggleMapExpand}
+            />
+          </div>
+        ) : (
+          <div className="w-24 shrink-0" />
+        )}
 
-        {/* Dynamic Subtitle Bar (visible on both desktop & mobile above thumb buttons) */}
+        {/* Subtitle stream — clean open typography above touch thumb row */}
         <div className="flex-1 flex flex-col items-center justify-end gap-1.5 px-2 pb-1">
           {hud.subtitle && (
             <div
-              className="max-w-lg px-3 py-1.5 sm:px-4 sm:py-2 text-center border mb-1 max-sm:mb-32"
+              className={`max-w-lg px-4 py-1.5 text-center ${isTouch ? 'mb-20' : 'mb-1'}`}
               style={{
-                backgroundColor: 'rgba(8, 12, 16, 0.92)',
-                borderColor: hud.subtitle.urgent
-                  ? 'rgba(191, 44, 36, 0.72)'
-                  : 'rgba(201, 157, 87, 0.34)',
-                borderRadius: '2px',
+                background: 'linear-gradient(to right, transparent, rgba(5,7,9,0.74) 16%, rgba(5,7,9,0.74) 84%, transparent)',
+                borderBottom: hud.subtitle.urgent ? '1px solid rgba(217,61,50,0.65)' : '1px solid rgba(209,163,90,0.32)',
+                textShadow,
               }}
             >
               <span
-                className="text-[11px] sm:text-xs font-mono-num mr-1.5"
+                className="text-[10px] sm:text-xs font-mono-num tracking-wider uppercase mr-1.5"
                 style={{
                   color:
                     hud.subtitle.speaker === 'Монстр Денис'
-                      ? '#ff3b28'
+                      ? '#ff4d3a'
                       : hud.subtitle.speaker === 'Денчик'
-                      ? '#ff7a90'
+                      ? '#e07a60'
                       : hud.subtitle.speaker === 'Саня'
-                      ? '#6fe39c'
+                      ? '#74e2a0'
                       : hud.subtitle.speaker === 'Кассета'
                       ? '#e8cb7f'
-                      : '#c99d57',
+                      : '#d1a35a',
                 }}
               >
                 {hud.subtitle.speaker}:
               </span>
-              <span className="text-[11px] sm:text-sm text-[#ece7dc]">{hud.subtitle.text}</span>
+              <span className="text-[11px] sm:text-sm text-[#f2ede3]">{hud.subtitle.text}</span>
             </div>
           )}
 
-          {/* Desktop concise control hint bar */}
-          <div className="hidden lg:flex items-center gap-2.5 text-[10px] font-mono-num text-[#98a2ab]/90">
-            <span>WASD</span>
-            <span aria-hidden="true">·</span>
-            <span>Shift бег</span>
-            <span aria-hidden="true">·</span>
-            <span>C тихо</span>
-            <span aria-hidden="true">·</span>
-            <span>F фонарь</span>
-            <span aria-hidden="true">·</span>
-            <span>E кассета/шкаф/предмет</span>
-            <span aria-hidden="true">·</span>
-            <span>M карта</span>
-            <span aria-hidden="true">·</span>
-            <span>Q болт</span>
-            <span aria-hidden="true">·</span>
-            <span>G крик</span>
-          </div>
+          {!isTouch && (
+            <div
+              className="hidden lg:flex items-center gap-2.5 text-[10px] font-mono-num text-[#a6b0b8]/70 tracking-wider"
+              style={{ textShadow }}
+            >
+              <span>WASD</span>
+              <span aria-hidden="true">·</span>
+              <span>Shift</span>
+              <span aria-hidden="true">·</span>
+              <span>C тихо</span>
+              <span aria-hidden="true">·</span>
+              <span>F фонарь</span>
+              <span aria-hidden="true">·</span>
+              <span>E действие</span>
+              <span aria-hidden="true">·</span>
+              <span>Q болт</span>
+              <span aria-hidden="true">·</span>
+              <span>G крик</span>
+              <span aria-hidden="true">·</span>
+              <span>M карта</span>
+            </div>
+          )}
         </div>
 
-        {/* Desktop Battery & Stamina Bars */}
-        <div
-          className="hidden sm:flex flex-col gap-2 min-w-[164px] px-3.5 py-2.5"
-          style={{
-            backgroundColor: 'rgba(8, 12, 16, 0.86)',
-            border: '1px solid rgba(201, 157, 87, 0.22)',
-            borderRadius: '2px',
-          }}
-        >
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px] font-mono-num">
-              <span className="flex items-center gap-1.5 text-[#ece7dc]">
-                <Flashlight className="w-3.5 h-3.5 text-[#c99d57]" />
-                Фонарь
-              </span>
-              <span className={hud.battery < 20 ? 'text-[#ef6351]' : 'text-[#c99d57]'}>
-                {Math.round(hud.battery)}%
-              </span>
+        {/* Desktop slim open meters (zero boxed border card!) */}
+        {!isTouch && (
+          <div
+            className="flex flex-col gap-2 min-w-[148px] pb-1 pr-1 shrink-0"
+            style={{ textShadow }}
+          >
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-[10px] font-mono-num tracking-wider">
+                <span className="flex items-center gap-1.5 text-[#ece7dc]/90 uppercase">
+                  <Flashlight className="w-3 h-3 text-[#d1a35a]" />
+                  Фонарь
+                </span>
+                <span className={hud.battery < 20 ? 'text-[#ef6351]' : 'text-[#d1a35a]'}>
+                  {Math.round(hud.battery)}%
+                </span>
+              </div>
+              <div className="h-[2px] w-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-100"
+                  style={{
+                    width: `${Math.round(hud.battery)}%`,
+                    backgroundColor: hud.battery < 20 ? '#d93d32' : hud.flashlightOn ? '#d1a35a' : '#657078',
+                  }}
+                />
+              </div>
             </div>
-            <div className="h-1.5 w-full bg-white/12 overflow-hidden">
-              <div
-                className="h-full transition-all duration-100"
-                style={{
-                  width: `${Math.round(hud.battery)}%`,
-                  backgroundColor: hud.battery < 20 ? '#bf2c24' : hud.flashlightOn ? '#c99d57' : '#5e6b73',
-                }}
-              />
-            </div>
-          </div>
 
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px] font-mono-num">
-              <span className="text-[#ece7dc]">Силы</span>
-              <span className="text-[#98a2ab]">{Math.round(hud.stamina)}%</span>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-[10px] font-mono-num tracking-wider">
+                <span className="text-[#ece7dc]/85 uppercase">Силы</span>
+                <span className="text-[#a4aeb6]">{Math.round(hud.stamina)}%</span>
+              </div>
+              <div className="h-[2px] w-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-100"
+                  style={{
+                    width: `${Math.round(hud.stamina)}%`,
+                    backgroundColor: hud.stamina < 25 ? '#d93d32' : '#74e2a0',
+                  }}
+                />
+              </div>
             </div>
-            <div className="h-1.5 w-full bg-white/12 overflow-hidden">
-              <div
-                className="h-full transition-all duration-100"
-                style={{
-                  width: `${Math.round(hud.stamina)}%`,
-                  backgroundColor: hud.stamina < 25 ? '#bf2c24' : '#6fe39c',
-                }}
-              />
-            </div>
-          </div>
 
-          <div className="flex items-center justify-between text-[10px] font-mono-num text-[#98a2ab] pt-0.5 border-t border-white/10">
-            <span>Записки {hud.notesRead}/{hud.notesTotal}</span>
-            <span>{hud.powerRestored ? 'ТРЕВОГА' : hud.crouching ? 'ТИХО' : hud.sprinting ? 'БЕГ' : 'ШАГ'}</span>
+            <div className="flex items-center justify-between text-[9px] font-mono-num tracking-wider text-[#9ea8b0]/85 uppercase pt-0.5">
+              <span>Записки {hud.notesRead}/{hud.notesTotal}</span>
+              <span>{hud.powerRestored ? 'ТРЕВОГА' : hud.crouching ? 'ТИХО' : hud.sprinting ? 'БЕГ' : 'ШАГ'}</span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* On mobile, expanded map overlay is still rendered cleanly by RadarAndMap */}
-      {hud.mapExpanded && (
-        <div className="sm:hidden">
-          <RadarAndMap
-            mode="map"
-            expanded={true}
-            blips={hud.radarBlips}
-            sweepAngle={hud.radarSweepAngle}
-            dangerLevel={hud.dangerLevel}
-            mapData={hud.mapData}
-            grid={grid}
-            onToggleMode={onToggleRadar}
-            onToggleExpand={onToggleMapExpand}
-          />
-        </div>
+      {/* Touch device expanded map overlay */}
+      {isTouch && hud.mapExpanded && (
+        <RadarAndMap
+          mode="map"
+          expanded={true}
+          blips={hud.radarBlips}
+          sweepAngle={hud.radarSweepAngle}
+          dangerLevel={hud.dangerLevel}
+          mapData={hud.mapData}
+          grid={grid}
+          onToggleMode={onToggleRadar}
+          onToggleExpand={onToggleMapExpand}
+        />
       )}
 
       {/* Archival 2007 Note Reader Modal */}
       {hud.activeNote && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-4">
           <div className="w-full max-w-lg bg-[#d9ceb0] text-[#1f1b16] p-5 sm:p-7 border border-[#7c6a4a] shadow-2xl max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between text-xs font-mono-num text-[#5c4f38] pb-2 border-b border-[#7c6a4a]/40">
               <span>{hud.activeNote.author}</span>

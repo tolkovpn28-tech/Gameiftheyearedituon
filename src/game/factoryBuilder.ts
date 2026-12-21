@@ -76,6 +76,14 @@ export interface BuiltFactory {
   }>;
   dustParticles: THREE.Points;
   sparkSystems: SparkSystem[];
+  waterDrips: Array<{
+    drop: THREE.Mesh;
+    ripple: THREE.Mesh;
+    rippleMat: THREE.MeshBasicMaterial;
+    ceilY: number;
+    phase: number;
+    speed: number;
+  }>;
   dispose: () => void;
 }
 
@@ -271,14 +279,15 @@ export function buildFactoryScene(
   floorMesh.receiveShadow = true;
   root.add(floorMesh);
 
-  // Exterior night ground beyond South Gate
-  const yardGeo = trackGeo(new THREE.PlaneGeometry(180, 90));
-  const yardMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x0f1317, roughness: 0.94, metalness: 0.08 }),
-  );
-  const yardMesh = new THREE.Mesh(yardGeo, yardMat);
+  // Exterior rain-slick asphalt beyond South Gate (extends far for street intro cutscene)
+  mats.wetAsphalt.map!.repeat.set(22, 12);
+  mats.wetAsphalt.normalMap!.repeat.set(22, 12);
+  mats.wetAsphalt.roughnessMap!.repeat.set(22, 12);
+  const yardGeo = trackGeo(new THREE.PlaneGeometry(220, 120));
+  const yardMesh = new THREE.Mesh(yardGeo, mats.wetAsphalt);
   yardMesh.rotation.x = -Math.PI / 2;
-  yardMesh.position.set(centerX, -0.02, totalH + 34);
+  yardMesh.position.set(centerX, -0.02, totalH + 46);
+  yardMesh.receiveShadow = true;
   root.add(yardMesh);
 
   // Waffle-ribbed ceiling slab over Main Hall
@@ -768,23 +777,8 @@ export function buildFactoryScene(
       polygonOffsetUnits: -1,
     }),
   );
-  const puddleSpots: Array<[number, number, number, number, number]> = [
-    [14.2, 27.6, 2.2, 1.4, 0.3], [15.4, 24.4, 2.8, 1.6, -0.4],
-    [13.8, 18.8, 3.2, 1.9, 0.2], [15.2, 12.6, 2.5, 1.5, 0.8],
-    [4.6, 16.4, 2.4, 1.7, 0.5], [24.2, 16.2, 2.6, 1.4, -0.6],
-    [3.8, 6.2, 3.4, 2.1, 0.1], [14.6, 5.0, 2.1, 1.3, 0.7],
-    [9.5, 15.0, 1.8, 2.6, 0.0], [19.5, 18.0, 1.7, 2.4, 0.15],
-  ];
-  const puddleGeo = trackGeo(new THREE.CircleGeometry(1, 18));
-  puddleSpots.forEach(([cx, cz, sx, sz, ry]) => {
-    const p = map.cellToWorld(cx, cz);
-    const mesh = new THREE.Mesh(puddleGeo, puddleMat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = ry;
-    mesh.scale.set(sx, sz, 1);
-    mesh.position.set(p.x, 0.024, p.z);
-    root.add(mesh);
-  });
+  // (Old hard-edged metallic circle puddles replaced by soft organic iridescent puddle decals + drips in section 12)
+  void puddleMat;
 
   // Spinning industrial exhaust fans MOUNTED STRICTLY FLUSH ON SOLID WALLS!
   const fanBlades: THREE.Group[] = [];
@@ -1030,6 +1024,71 @@ export function buildFactoryScene(
     root.add(cg);
     addGroundShadow(p.x, p.z, 8.8, 2.6);
     addCollider(p.x, p.z, 3.9, 0.85);
+  }
+
+  // Grounded atmospheric floor storytelling inside Main Hall (drainage grates, power cables & molten ember pools!)
+  {
+    const hallMid = map.cellToWorld(14.5, 16.5);
+    // Heavy steel floor drainage trench grate spanning front of furnaces
+    const drainFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 0.03, 0.92)), mats.steelDark);
+    drainFrame.position.set(hallMid.x, 0.015, 16.8 * CELL_SIZE);
+    drainFrame.receiveShadow = true;
+    root.add(drainFrame);
+    const barGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.04, 0.78));
+    const barCount = 26;
+    const drainBars = new THREE.InstancedMesh(barGeo, mats.steelRusted, barCount);
+    for (let i = 0; i < barCount; i++) {
+      dummy.position.set(hallMid.x - 5.1 + (i / (barCount - 1)) * 10.2, 0.022, 16.8 * CELL_SIZE);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      drainBars.setMatrixAt(i, dummy.matrix);
+    }
+    drainBars.instanceMatrix.needsUpdate = true;
+    drainBars.computeBoundingSphere();
+    root.add(drainBars);
+
+    // Braided heavy armored rubber cables snaking across the wet concrete floor
+    const cablePaths = [
+      [
+        new THREE.Vector3(10.7 * CELL_SIZE, 0.045, 15.6 * CELL_SIZE),
+        new THREE.Vector3(12.2 * CELL_SIZE, 0.045, 16.1 * CELL_SIZE),
+        new THREE.Vector3(13.8 * CELL_SIZE, 0.045, 17.5 * CELL_SIZE),
+        new THREE.Vector3(15.2 * CELL_SIZE, 0.045, 17.9 * CELL_SIZE),
+      ],
+      [
+        new THREE.Vector3(18.3 * CELL_SIZE, 0.045, 15.9 * CELL_SIZE),
+        new THREE.Vector3(16.8 * CELL_SIZE, 0.045, 16.3 * CELL_SIZE),
+        new THREE.Vector3(15.8 * CELL_SIZE, 0.045, 17.2 * CELL_SIZE),
+        new THREE.Vector3(15.3 * CELL_SIZE, 0.045, 18.0 * CELL_SIZE),
+      ],
+    ];
+    cablePaths.forEach((pts, idx) => {
+      const c = new THREE.Mesh(
+        trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 28, idx === 0 ? 0.048 : 0.036, 8, false)),
+        idx === 0 ? rubberMat : copperMat,
+      );
+      root.add(c);
+    });
+
+    // Subtle warm molten fire glow reflection discs under both blast furnace troughs
+    const emberMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: mats.contactShadowTex,
+        color: 0xff5a18,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    for (const fx of [13.0, 16.0]) {
+      const fp = map.cellToWorld(fx, 15.35);
+      const disc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.8, 5.4)), emberMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(fp.x, 0.024, fp.z);
+      root.add(disc);
+    }
   }
 
   // B. Котельная: High-poly riveted horizontal boilers with domed caps, steam domes, ladders, valves & curved pipes!
@@ -1713,8 +1772,184 @@ export function buildFactoryScene(
   gateBeacon.position.set(map.gate.x, 6.3, map.gate.z - 0.35);
   root.add(gateBeaconBase, gateBeacon);
 
-  // Exterior distant night silhouette towers beyond South Gate
-  const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0b0f14, roughness: 0.96 }));
+  // --- EXTERIOR NIGHT ENTRANCE COURTYARD & STREET («ЗАВОД №13») ---
+  const asphaltMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x12161a,
+      roughness: 0.44,
+      metalness: 0.08,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.28,
+    }),
+  );
+  const roadLineMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x8d8876, roughness: 0.88 }),
+  );
+  const curbMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.92 }),
+  );
+  const fenceConcreteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2c3236, roughness: 0.94, metalness: 0.06 }),
+  );
+  const boothWallMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3e4c49, roughness: 0.88, metalness: 0.08 }),
+  );
+  const boothWindowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffc26b,
+      emissive: new THREE.Color(0xd98426),
+      emissiveIntensity: 1.55,
+      roughness: 0.25,
+    }),
+  );
+  const sodiumBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd28c,
+      emissive: new THREE.Color(0xff9c38),
+      emissiveIntensity: 4.0,
+      roughness: 0.16,
+    }),
+  );
+  const redBarrierMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xb0281e, roughness: 0.55 }),
+  );
+  const whiteBarrierMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.55 }),
+  );
+
+  // Rain-slick asphalt approach road leading to South Gate
+  const roadMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(16.0, 52.0)), asphaltMat);
+  roadMesh.rotation.x = -Math.PI / 2;
+  roadMesh.position.set(map.gate.x, 0.005, map.gate.z + 25.5);
+  root.add(roadMesh);
+
+  // Side curbs & faded painted road lines
+  for (const s of [-1, 1]) {
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.2, 52.0)), curbMat);
+    curb.position.set(map.gate.x + s * 8.15, 0.08, map.gate.z + 25.5);
+    root.add(curb);
+
+    const edgeLine = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.16, 48.0)), roadLineMat);
+    edgeLine.rotation.x = -Math.PI / 2;
+    edgeLine.position.set(map.gate.x + s * 6.9, 0.015, map.gate.z + 24.5);
+    root.add(edgeLine);
+  }
+  for (let dz = 4; dz < 46; dz += 5.0) {
+    const dash = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.18, 2.5)), roadLineMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(map.gate.x, 0.015, map.gate.z + dz);
+    root.add(dash);
+  }
+
+  // Ribbed Soviet ПО-2 concrete perimeter fence flanking the entrance
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 6; i++) {
+      const fx = map.gate.x + side * (10.4 + i * 4.2);
+      const panel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 3.1, 0.24)), fenceConcreteMat);
+      panel.position.set(fx, 1.55, map.gate.z + 1.0);
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 3.35, 0.36)), curbMat);
+      post.position.set(fx + side * 2.0, 1.675, map.gate.z + 1.0);
+      const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.15, 0.14, 0.36)), curbMat);
+      cap.position.set(fx, 3.15, map.gate.z + 1.0);
+      root.add(panel, post, cap);
+    }
+  }
+
+  // Soviet arched steel entrance portal «ЗАВОД №13» over the road
+  const portalZ = map.gate.z + 15.8;
+  for (const s of [-1, 1]) {
+    const pPillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 6.9, 1.15)), fenceConcreteMat);
+    pPillar.position.set(map.gate.x + s * 8.2, 3.45, portalZ);
+    const pCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.28, 1.42)), curbMat);
+    pCap.position.set(map.gate.x + s * 8.2, 6.95, portalZ);
+    root.add(pPillar, pCap);
+  }
+  const portalBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(17.6, 0.55, 0.68)), mats.steelDark);
+  portalBeam.position.set(map.gate.x, 6.65, portalZ);
+  root.add(portalBeam);
+  const archSignTex = createWallSignTexture('ЗАВОД №13', 'МЕТАЛЛУРГИЧЕСКИЙ КОМБИНАТ', '#e28842', 'none');
+  signTextures.push(archSignTex);
+  const archSignFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.8, 2.25, 0.22)), mats.steelDark);
+  archSignFrame.position.set(map.gate.x, 7.65, portalZ);
+  const archSignFace = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(8.4, 1.98)),
+    trackMat(new THREE.MeshBasicMaterial({ map: archSignTex, side: THREE.DoubleSide })),
+  );
+  archSignFace.position.set(map.gate.x, 7.65, portalZ + 0.12);
+  const archSignBack = archSignFace.clone();
+  archSignBack.position.z = portalZ - 0.12;
+  archSignBack.rotation.y = Math.PI;
+  root.add(archSignFrame, archSignFace, archSignBack);
+
+  // Exterior Guardhouse Booth (проходная) beside entrance + broken striped barrier arm
+  const booth = new THREE.Group();
+  booth.position.set(map.gate.x - 10.6, 0, map.gate.z + 5.8);
+  const bBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 2.95, 3.2)), boothWallMat);
+  bBody.position.y = 1.475;
+  const bRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.15, 0.22, 3.95)), mats.steelDark);
+  bRoof.position.y = 3.04;
+  const bWin = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.85, 1.15)), boothWindowMat);
+  bWin.position.set(1.72, 1.68, 0);
+  bWin.rotation.y = Math.PI / 2;
+  const bWinFront = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 1.08)), boothWindowMat);
+  bWinFront.position.set(0, 1.68, 1.62);
+  const bStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.16, 0.9)), curbMat);
+  bStep.position.set(0.2, 0.08, 2.0);
+  booth.add(bBody, bRoof, bWin, bWinFront, bStep);
+  root.add(booth);
+
+  // Lifted/bent barrier boom arm (шлагбаум)
+  const barStand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 1.12, 0.38)), mats.hazard);
+  barStand.position.set(map.gate.x - 7.3, 0.56, map.gate.z + 6.9);
+  root.add(barStand);
+  const barPivot = new THREE.Group();
+  barPivot.position.set(map.gate.x - 7.3, 0.98, map.gate.z + 6.9);
+  barPivot.rotation.z = 0.52; // tilted halfway up like abandoned/broken
+  for (let bi = 0; bi < 8; bi++) {
+    const seg = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.85, 0.1, 0.08)),
+      bi % 2 === 0 ? redBarrierMat : whiteBarrierMat,
+    );
+    seg.position.set(0.45 + bi * 0.85, 0, 0);
+    barPivot.add(seg);
+  }
+  root.add(barPivot);
+
+  // Tall concrete sodium street lamp posts with soft Fresnel light cones
+  const streetConeGeo = trackGeo(new THREE.ConeGeometry(4.8, 7.6, 22, 1, true));
+  streetConeGeo.translate(0, -3.8, 0);
+  const streetConeMat = trackMat(makeVolumetricConeMat(0xffa64c, 0.11));
+  for (const [lx, lz, dir] of [
+    [map.gate.x + 8.9, map.gate.z + 10.5, -1],
+    [map.gate.x - 8.9, map.gate.z + 23.0, 1],
+  ] as const) {
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.22, 8.2, 10)), curbMat);
+    pole.position.set(lx, 4.1, lz);
+    const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.14, 0.14)), mats.steelDark);
+    arm.position.set(lx + dir * 1.15, 7.95, lz);
+    const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.22, 0.48)), mats.steelDark);
+    hood.position.set(lx + dir * 2.35, 7.82, lz);
+    const bulb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.7, 0.08, 0.32)), sodiumBulbMat);
+    bulb.position.set(lx + dir * 2.35, 7.68, lz);
+    const cone = new THREE.Mesh(streetConeGeo, streetConeMat);
+    cone.position.set(lx + dir * 2.35, 7.65, lz);
+    root.add(pole, arm, hood, bulb, cone);
+  }
+
+  // One compact warm amber light illuminating the exterior entrance street & guardhouse
+  const streetLight = new THREE.PointLight(0xffa245, 55, 28, 1.5);
+  streetLight.position.set(map.gate.x + 4.5, 7.2, map.gate.z + 11.2);
+  root.add(streetLight);
+
+  // Exterior distant night silhouette towers & aviation warning beacons beyond South Gate
+  const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x090d11, roughness: 0.96 }));
+  const avBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x441010,
+      emissive: new THREE.Color(0xff2c1c),
+      emissiveIntensity: 3.4,
+    }),
+  );
   for (const [ox, oz, r, h] of [
     [-22, 26, 4.5, 28],
     [18, 30, 3.2, 34],
@@ -1723,7 +1958,315 @@ export function buildFactoryScene(
   ]) {
     const tower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.8, r, h, 12)), siloMat);
     tower.position.set(map.gate.x + ox, h * 0.5, map.gate.z + oz);
-    root.add(tower);
+    const beacon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.28, 8, 8)), avBeaconMat);
+    beacon.position.set(map.gate.x + ox, h + 0.35, map.gate.z + oz);
+    root.add(tower, beacon);
+  }
+
+  // --- COLLAPSED MAINTENANCE TRENCH (КАНАВА) IN SOUTH LOBBY ---
+  // Flush visual-only pit decal & bent steel grating at (14.5, 30.8) so player never gets stuck!
+  const trenchPos = map.cellToWorld(14.5, 30.8);
+  const trench = new THREE.Group();
+  trench.position.set(trenchPos.x, 0, trenchPos.z);
+
+  const abyssMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x010203 }));
+  const pitVoid = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.2, 2.55)), abyssMat);
+  pitVoid.rotation.x = -Math.PI / 2;
+  pitVoid.position.y = 0.012;
+  trench.add(pitVoid);
+
+  // Subtle dark inner border curb (flush low profile so player steps right over smoothly)
+  for (const [bx, bz, bw, bd] of [
+    [0, -1.36, 4.68, 0.22],
+    [0, 1.36, 4.68, 0.22],
+    [-2.23, 0, 0.22, 2.94],
+    [2.23, 0, 0.22, 2.94],
+  ] as const) {
+    const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw, 0.055, bd)), mats.hazard);
+    rim.position.set(bx, 0.028, bz);
+    trench.add(rim);
+  }
+
+  // Bent & snapped rusted steel grating bars dipping into the dark hole
+  for (let gx = -1.75; gx <= 1.75; gx += 0.5) {
+    const snapped = Math.abs(gx) < 1.1;
+    const barL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.04, snapped ? 0.92 : 2.5)), mats.steelRusted);
+    barL.position.set(gx, snapped ? -0.02 : 0.022, snapped ? -0.82 : 0);
+    barL.rotation.x = snapped ? 0.24 : 0;
+    trench.add(barL);
+    if (snapped) {
+      const barR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.04, 0.85)), mats.steelRusted);
+      barR.position.set(gx, -0.03, 0.84);
+      barR.rotation.x = -0.28;
+      trench.add(barR);
+    }
+  }
+  // Tipped orange safety cone lying next to the collapsed grate
+  const coneTipped = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.18, 0.56, 12)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xcc4a1e, roughness: 0.62 })),
+  );
+  coneTipped.position.set(-2.65, 0.16, 0.85);
+  coneTipped.rotation.set(0.12, 0.6, Math.PI * 0.44);
+  trench.add(coneTipped);
+  // Subtle crimson emergency caution glow spilling right at the rim
+  const rimGlow = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 10)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x330d0a,
+        emissive: new THREE.Color(0xe63524),
+        emissiveIntensity: 3.2,
+      }),
+    ),
+  );
+  rimGlow.position.set(2.58, 0.07, -1.25);
+  trench.add(rimGlow);
+  root.add(trench);
+
+  // --- INDUSTRIAL HORROR CORPSES, CNC OPERATOR & SKELETONS ---
+  const boneRemainMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xbcb196, roughness: 0.72, metalness: 0.04 }),
+  );
+  const corpseSkinMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x7c746e, roughness: 0.78, metalness: 0.02 }),
+  );
+  const corpseSuitBlueMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x263847, roughness: 0.94, metalness: 0.04 }),
+  );
+  const corpseSuitNavyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1c222e, roughness: 0.92, metalness: 0.06 }),
+  );
+  const driedStainMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x280c0a, roughness: 0.65, metalness: 0.08 }),
+  );
+  const fallenHatMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x997920, roughness: 0.56, metalness: 0.14 }),
+  );
+  const socketDarkMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x050506 }));
+
+  const addFloorStain = (x: number, z: number, rx: number, rz: number, rot = 0) => {
+    const st = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(1, 14)), driedStainMat);
+    st.rotation.x = -Math.PI / 2;
+    st.rotation.z = rot;
+    st.scale.set(rx, rz, 1);
+    st.position.set(x, 0.014, z);
+    root.add(st);
+  };
+
+  const addFallenHardHat = (x: number, z: number, rotY = 0.5) => {
+    const hg = new THREE.Group();
+    hg.position.set(x, 0.11, z);
+    hg.rotation.set(Math.PI * 0.92, rotY, 0.24);
+    hg.add(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)), fallenHatMat));
+    const brim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.018, 6, 18)), fallenHatMat);
+    brim.rotation.x = Math.PI / 2;
+    hg.add(brim);
+    root.add(hg);
+  };
+
+  const buildSkull = (): THREE.Group => {
+    const sk = new THREE.Group();
+    const dome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.118, 14, 12)), boneRemainMat);
+    dome.scale.set(0.88, 1.02, 1.08);
+    sk.add(dome);
+    const jaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.125, 0.075, 0.11)), boneRemainMat);
+    jaw.position.set(0, -0.075, 0.045);
+    sk.add(jaw);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.028, 8, 8)), socketDarkMat);
+      eye.position.set(s * 0.042, 0.012, 0.098);
+      sk.add(eye);
+    }
+    const nose = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.018, 0.042, 4)), socketDarkMat);
+    nose.position.set(0, -0.022, 0.115);
+    nose.rotation.x = Math.PI * 0.45;
+    sk.add(nose);
+    return sk;
+  };
+
+  const buildSlumpedSkeleton = (cx: number, cz: number, rotY: number, withHat = true) => {
+    const p = map.cellToWorld(cx, cz);
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.z);
+    g.rotation.y = rotY;
+
+    // Spine + pelvis
+    const pelvis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.11, 0.18)), boneRemainMat);
+    pelvis.position.set(0, 0.11, 0);
+    g.add(pelvis);
+    const spine = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.036, 0.48, 8)), boneRemainMat);
+    spine.position.set(0, 0.34, -0.06);
+    spine.rotation.x = 0.28;
+    g.add(spine);
+    // Curved ribcage arcs
+    for (let r = 0; r < 5; r++) {
+      const rib = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.145 - Math.abs(r - 2) * 0.012, 0.014, 6, 14, Math.PI * 1.45)), boneRemainMat);
+      rib.position.set(0, 0.28 + r * 0.056, -0.03 + r * 0.012);
+      rib.rotation.set(Math.PI / 2 + 0.25, 0, Math.PI * 0.78);
+      g.add(rib);
+    }
+    // Slumped legs & femurs in dark boots
+    for (const s of [-1, 1]) {
+      const femur = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.02, 0.42, 7)), boneRemainMat);
+      femur.position.set(s * 0.12, 0.08, 0.2);
+      femur.rotation.set(Math.PI / 2 - 0.12, s * 0.22, 0);
+      g.add(femur);
+      const tibia = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.016, 0.38, 7)), boneRemainMat);
+      tibia.position.set(s * 0.19, 0.06, 0.56);
+      tibia.rotation.set(Math.PI / 2, -s * 0.15, 0);
+      g.add(tibia);
+      const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.1, 0.22)), rubberMat);
+      boot.position.set(s * 0.22, 0.05, 0.76);
+      g.add(boot);
+      // Dropped arms
+      const humerus = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.017, 0.016, 0.32, 6)), boneRemainMat);
+      humerus.position.set(s * 0.22, 0.36, 0.06);
+      humerus.rotation.set(0.32, 0, -s * 0.36);
+      g.add(humerus);
+    }
+    // Tilted skull resting on chest/ribcage
+    const sk = buildSkull();
+    sk.position.set(0.04, 0.62, 0.04);
+    sk.rotation.set(0.45, -0.35, 0.28);
+    g.add(sk);
+
+    root.add(g);
+    addFloorStain(p.x, p.z, 0.85, 0.65, rotY);
+    if (withHat) addFallenHardHat(p.x + Math.cos(rotY) * 0.52, p.z - Math.sin(rotY) * 0.45, rotY + 0.8);
+  };
+
+  // 1. DEAD CNC OPERATOR slumped dead over a steel work stool in front of RMC Lathe (23.5, 14.5)
+  {
+    const p = map.cellToWorld(23.5, 15.65);
+    const op = new THREE.Group();
+    op.position.set(p.x, 0, p.z);
+    op.rotation.y = Math.PI; // facing North straight into lathe apron/handwheels
+
+    // Overturned/crooked shop stool beneath him
+    const stoolSeat = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 14)), mats.steelDark);
+    stoolSeat.position.y = 0.52;
+    op.add(stoolSeat);
+    for (const [lx, lz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+      const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.52, 6)), mats.steelRusted);
+      leg.position.set(lx, 0.26, lz);
+      op.add(leg);
+    }
+    // Legs seated bent forward
+    for (const s of [-1, 1]) {
+      const thigh = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.09, 0.34, 6, 10)), corpseSuitBlueMat);
+      thigh.position.set(s * 0.14, 0.56, 0.18);
+      thigh.rotation.x = Math.PI / 2 - 0.18;
+      op.add(thigh);
+      const shin = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.072, 0.36, 6, 10)), corpseSuitBlueMat);
+      shin.position.set(s * 0.16, 0.26, 0.36);
+      shin.rotation.x = 0.15;
+      op.add(shin);
+      const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.11, 0.26)), rubberMat);
+      boot.position.set(s * 0.16, 0.055, 0.44);
+      op.add(boot);
+    }
+    // Slumped torso bent forward across lathe controls
+    const torso = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.21, 0.38, 8, 14)), corpseSuitBlueMat);
+    torso.position.set(0.02, 0.88, 0.26);
+    torso.rotation.set(1.12, 0, -0.18);
+    op.add(torso);
+    const head = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.145, 14, 12)), corpseSkinMat);
+    head.position.set(0.08, 1.0, 0.58);
+    head.scale.set(0.9, 1.05, 1.02);
+    head.rotation.set(0.4, 0.65, -0.5);
+    op.add(head);
+    // Lifeless left arm dangling to floor, right hand outstretched onto machine
+    const lArm = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.068, 0.46, 6, 10)), corpseSuitBlueMat);
+    lArm.position.set(-0.24, 0.68, 0.32);
+    lArm.rotation.set(0.22, 0, 0.32);
+    op.add(lArm);
+    const lHand = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.058, 10, 8)), corpseSkinMat);
+    lHand.position.set(-0.34, 0.42, 0.39);
+    op.add(lHand);
+    const rArm = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.068, 0.44, 6, 10)), corpseSuitBlueMat);
+    rArm.position.set(0.22, 0.98, 0.48);
+    rArm.rotation.set(1.42, -0.2, 0);
+    op.add(rArm);
+    const rHand = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.056, 10, 8)), corpseSkinMat);
+    rHand.position.set(0.28, 1.04, 0.74);
+    op.add(rHand);
+
+    root.add(op);
+    addFloorStain(p.x, p.z - 0.15, 1.05, 0.78, 0.4);
+    addFallenHardHat(p.x + 0.72, p.z + 0.38, 1.15);
+  }
+
+  // 2. SLUMPED SECURITY GUARD CORPSE inside South Lobby near the collapsed trench
+  {
+    const p = map.cellToWorld(11.6, 29.8);
+    const grd = new THREE.Group();
+    grd.position.set(p.x, 0, p.z);
+    grd.rotation.y = Math.PI * 0.42;
+    const torso = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.2, 0.42, 8, 12)), corpseSuitNavyMat);
+    torso.position.set(0, 0.42, 0);
+    torso.rotation.set(-0.32, 0, 0.12);
+    grd.add(torso);
+    const head = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.14, 12, 10)), corpseSkinMat);
+    head.position.set(-0.04, 0.72, -0.06);
+    head.rotation.set(0.38, 0.3, 0.55);
+    grd.add(head);
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.088, 0.58, 6, 10)), corpseSuitNavyMat);
+      leg.position.set(s * 0.14, 0.11, 0.34);
+      leg.rotation.set(Math.PI / 2, s * 0.18, 0);
+      grd.add(leg);
+      const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.1, 0.26)), rubberMat);
+      boot.position.set(s * 0.2, 0.055, 0.72);
+      grd.add(boot);
+    }
+    root.add(grd);
+    addFloorStain(p.x + 0.15, p.z + 0.2, 0.92, 0.7, 0.2);
+  }
+
+  // 3. BOILER WORKER SKELETON slumped against West boiler pipe wall
+  buildSlumpedSkeleton(3.0, 14.0, Math.PI * 0.46, true);
+
+  // 4. PUMP STATION SKELETAL REMAINS beside NW corner
+  buildSlumpedSkeleton(6.2, 3.0, -Math.PI * 0.65, false);
+
+  // 5. HANGING CHAIN SKELETON tucked darkly in Storage NE alcove (anchored straight up to ceiling!)
+  {
+    const p = map.cellToWorld(27.5, 7.6);
+    const ceilY = ceilingHeightAt(p.x, p.z);
+    const hg = new THREE.Group();
+    hg.position.set(p.x, 2.35, p.z);
+    hg.rotation.y = -0.8;
+    const sk = buildSkull();
+    sk.position.set(0, 0.48, 0.04);
+    sk.rotation.set(0.32, 0.15, 0.18);
+    hg.add(sk);
+    const spine = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.032, 0.56, 7)), boneRemainMat);
+    spine.position.set(0, 0.14, 0);
+    hg.add(spine);
+    for (let r = 0; r < 5; r++) {
+      const rib = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.14 - Math.abs(r - 2) * 0.014, 0.014, 6, 12, Math.PI * 1.4)), boneRemainMat);
+      rib.position.set(0, 0.08 + r * 0.058, 0.02);
+      rib.rotation.set(Math.PI / 2, 0, Math.PI * 0.8);
+      hg.add(rib);
+    }
+    const pelvis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.1, 0.15)), boneRemainMat);
+    pelvis.position.set(0, -0.18, 0);
+    hg.add(pelvis);
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.017, 0.66, 6)), boneRemainMat);
+      leg.position.set(s * 0.1, -0.54, 0);
+      leg.rotation.z = s * 0.08;
+      hg.add(leg);
+      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.014, 0.52, 6)), boneRemainMat);
+      arm.position.set(s * 0.2, 0.06, 0.03);
+      arm.rotation.z = s * 0.14;
+      hg.add(arm);
+    }
+    root.add(hg);
+    // Anchor heavy rusted steel hanging chain from skull mount straight up to exact ceiling slab
+    addSuspensionRod(p.x, p.z, 2.86, ceilY, 0.032);
+    addFloorStain(p.x, p.z, 0.72, 0.72, 0);
   }
 
   // --- 6. INSTANCED ENVIRONMENTAL PROPS (Ribbed drums & framed wooden crates) ---
@@ -2180,7 +2723,17 @@ export function buildFactoryScene(
   ) => {
     const tex = createWallSignTexture(title, sub, accent, arrow);
     signTextures.push(tex);
-    const mat = trackMat(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: tex,
+        emissiveIntensity: 0.68,
+        roughness: 0.34,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+      }),
+    );
     const p = map.cellToWorld(cx, cz);
     const sg = new THREE.Group();
     sg.position.set(p.x, y, p.z);
@@ -2214,6 +2767,79 @@ export function buildFactoryScene(
   addHangingSign(9.5, 8.6, 4.2, 0, 'НАСОСНАЯ', 'Н-3 · С-З', '#4ea8de', 'left');
   addHangingSign(19.5, 8.6, 4.2, 0, 'СКЛАД', 'БАТАРЕИ Д-37', '#94a86e', 'right');
 
+  // --- 12. STANDING REFLECTIVE OIL/WATER PUDDLES + ANIMATED CEILING DRIPS & RIPPLES ---
+  const puddleSpots: Array<[number, number, number, number, number, boolean]> = [
+    // [cellX, cellZ, sx, sz, rotY, hasDrip]
+    [14.5, 29.2, 4.4, 3.2, 0.4, true],   // South Entrance Lobby (first impression!)
+    [14.0, 20.6, 5.2, 3.8, -0.5, true],  // Main Hall south entry reflecting furnaces
+    [16.1, 16.4, 4.8, 3.4, 1.1, false],  // Menu hero shot puddle catching orange molten glow!
+    [12.2, 13.8, 4.1, 2.9, 0.7, true],   // Main Hall near left furnace
+    [14.5, 24.4, 3.6, 2.8, 0.2, false],  // Lobby junction
+    [14.5, 11.4, 4.0, 2.9, -0.8, false], // Substation doorway
+    [5.8, 17.5, 4.6, 3.4, 0.6, true],    // Boiler room
+    [4.2, 12.0, 3.8, 2.6, 1.5, false],   // Boiler furnace side
+    [23.2, 18.2, 4.2, 3.0, -0.3, true],  // RMC lathe workshop
+    [24.2, 13.4, 3.6, 2.5, 0.9, false],  // RMC tool aisle
+    [5.6, 4.8, 4.8, 3.8, 0.2, true],     // Pump station flooding
+    [23.5, 5.8, 3.5, 2.8, -1.2, false],  // Storage damp alcove
+    [10.8, 20.0, 2.8, 2.2, 0.5, false],  // West corridor
+    [18.2, 20.0, 3.0, 2.2, -0.4, false], // East corridor
+  ];
+  const puddleGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+  const dripGeo = trackGeo(new THREE.CylinderGeometry(0.01, 0.016, 0.22, 5));
+  const dripMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x9ec6d8,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    }),
+  );
+  const rippleGeo = trackGeo(new THREE.RingGeometry(0.12, 0.16, 20));
+  const waterDrips: BuiltFactory['waterDrips'] = [];
+
+  for (let i = 0; i < puddleSpots.length; i++) {
+    const [cx, cz, sx, sz, rotY, hasDrip] = puddleSpots[i];
+    const p = map.cellToWorld(cx, cz);
+    const pd = new THREE.Mesh(puddleGeo, mats.puddleDecal);
+    pd.rotation.x = -Math.PI / 2;
+    pd.rotation.z = rotY;
+    pd.scale.set(sx, sz, 1);
+    pd.position.set(p.x, 0.012, p.z);
+    pd.receiveShadow = true;
+    root.add(pd);
+
+    if (hasDrip) {
+      const ceilY = ceilingHeightAt(p.x, p.z);
+      const drop = new THREE.Mesh(dripGeo, dripMat);
+      drop.position.set(p.x, ceilY - 0.5, p.z);
+      root.add(drop);
+
+      const rippleMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xb7d9e8,
+          transparent: true,
+          opacity: 0.0,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const ripple = new THREE.Mesh(rippleGeo, rippleMat);
+      ripple.rotation.x = -Math.PI / 2;
+      ripple.position.set(p.x, 0.02, p.z);
+      root.add(ripple);
+
+      waterDrips.push({
+        drop,
+        ripple,
+        rippleMat,
+        ceilY,
+        phase: (i * 0.37) % 1,
+        speed: 0.52 + (i % 3) * 0.14,
+      });
+    }
+  }
+
   // NOTE: No glowing floor chevron markers painted on the 3D world — all objective markers live solely on Radar / Map!
   const floorArrowMats: THREE.MeshBasicMaterial[] = [];
 
@@ -2238,6 +2864,7 @@ export function buildFactoryScene(
     steamData,
     dustParticles,
     sparkSystems,
+    waterDrips,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

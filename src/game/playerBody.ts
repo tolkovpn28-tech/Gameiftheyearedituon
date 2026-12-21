@@ -4,7 +4,7 @@ import { createCharacterTextures } from './textures';
 export interface PlayerBodyRig {
   /** World-space lower body (torso, belt, legs, laced boots, swinging left arm) synced to player position/yaw. */
   root: THREE.Group;
-  /** Camera-space right forearm, glove & detailed Soviet aluminum flashlight aligned to view pitch. */
+  /** Camera-space right forearm, sculpted gloved hand & heavy Soviet flashlight aligned to view pitch. */
   handGroup: THREE.Group;
   update: (
     time: number,
@@ -24,10 +24,10 @@ export interface PlayerBodyRig {
 
 /**
  * Visible first-person body for Саня (Soviet night-shift worker):
- * - Looking down reveals blue-grey canvas jacket torso, reflective chest stripes, leather belt
- *   with brass buckle, dark work trousers, articulated knees & laced steel-toe boots walking in sync!
- * - Right hand holds a high-detail Soviet aluminum flashlight anchored to camera view with recoil/bob.
- * - No head/neck meshes near camera near-plane so view is never occluded when looking straight ahead.
+ * - Lower body (torso, belt, legs, boots, swinging left arm) visible when looking down.
+ * - Right hand completely rebuilt with real articulated knuckles, curved multi-phalanx fingers
+ *   wrapped around a heavy gunmetal Soviet flashlight, opposable thumb on the red rubber switch,
+ *   leather wristwatch, heat-sink fins, parabolic reflector dish & hanging wrist lanyard.
  */
 export function createPlayerBody(): PlayerBodyRig {
   const root = new THREE.Group();
@@ -54,9 +54,16 @@ export function createPlayerBody(): PlayerBodyRig {
       map: charTex.jacketMap,
       bumpMap: charTex.jacketBump,
       bumpScale: 0.036,
-      color: 0x3f5b70,
+      color: 0x3b5263,
+      roughness: 0.9,
+      metalness: 0.06,
+    }),
+  );
+  const cuffMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x24313b,
       roughness: 0.88,
-      metalness: 0.08,
+      metalness: 0.06,
     }),
   );
   const pantsMat = tMat(
@@ -71,40 +78,77 @@ export function createPlayerBody(): PlayerBodyRig {
   );
   const reflectorMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd0d4be,
-      emissive: new THREE.Color(0x28291d),
-      emissiveIntensity: 0.25,
-      roughness: 0.35,
-      metalness: 0.52,
+      color: 0xaab094,
+      emissive: new THREE.Color(0x1b1c12),
+      emissiveIntensity: 0.16,
+      roughness: 0.45,
+      metalness: 0.42,
     }),
   );
   const leatherMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x1a1411, roughness: 0.58, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x1e1612,
+      roughness: 0.62,
+      metalness: 0.16,
+    }),
   );
-  const gloveMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x2b2420, roughness: 0.78, metalness: 0.1 }),
+  const gloveLeatherMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x29211d,
+      bumpMap: charTex.jacketBump,
+      bumpScale: 0.018,
+      roughness: 0.72,
+      metalness: 0.12,
+    }),
+  );
+  const skinMat = tMat(
+    new THREE.MeshStandardMaterial({
+      map: charTex.skinMap,
+      color: 0xb99684,
+      roughness: 0.66,
+      metalness: 0.04,
+    }),
+  );
+  const nailMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcab4a6,
+      roughness: 0.42,
+      metalness: 0.06,
+    }),
   );
   const bootMat = tMat(
     new THREE.MeshStandardMaterial({ color: 0x141315, roughness: 0.72, metalness: 0.18 }),
   );
   const brassMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0xc2983f, roughness: 0.32, metalness: 0.88 }),
+    new THREE.MeshStandardMaterial({ color: 0xb88f3c, roughness: 0.34, metalness: 0.88 }),
   );
-  const alumMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x767f85, roughness: 0.28, metalness: 0.92 }),
+  const watchDialMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd0cbb8,
+      emissive: new THREE.Color(0x1d291a),
+      emissiveIntensity: 0.25,
+      roughness: 0.25,
+      metalness: 0.35,
+    }),
+  );
+  const gunmetalMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0x454d54, roughness: 0.34, metalness: 0.9 }),
+  );
+  const chromeMat = tMat(
+    new THREE.MeshStandardMaterial({ color: 0xc2cbd1, roughness: 0.14, metalness: 0.98 }),
   );
   const rubberMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x181a1c, roughness: 0.9, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.88, metalness: 0.08 }),
   );
   const buttonRedMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0xb62b22, roughness: 0.45, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0xb82b20, roughness: 0.48, metalness: 0.16 }),
   );
   const lensMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xfff5de,
+      color: 0xfff4d9,
       emissive: new THREE.Color(0xffdfa0),
-      emissiveIntensity: 4.5,
-      roughness: 0.1,
+      emissiveIntensity: 3.8,
+      roughness: 0.12,
       metalness: 0.05,
     }),
   );
@@ -114,18 +158,17 @@ export function createPlayerBody(): PlayerBodyRig {
   bodyCore.position.set(0, 0, 0.11);
   root.add(bodyCore);
 
-  // --- TORSO (starts below collarbone so nothing clips the camera when looking forward!) ---
+  // --- TORSO (starts below collarbone so nothing clips the camera when looking forward) ---
   const torso = new THREE.Mesh(
-    tGeo(new THREE.CylinderGeometry(0.185, 0.175, 0.52, 22)),
+    tGeo(new THREE.CylinderGeometry(0.185, 0.175, 0.52, 18)),
     jacketMat,
   );
   torso.position.set(0, 1.18, 0);
   torso.scale.set(1.18, 1.0, 0.78);
   bodyCore.add(torso);
 
-  // Reflective chest safety stripe + vertical straps
   const chestStripe = new THREE.Mesh(
-    tGeo(new THREE.TorusGeometry(0.19, 0.015, 8, 24)),
+    tGeo(new THREE.TorusGeometry(0.19, 0.015, 7, 20)),
     reflectorMat,
   );
   chestStripe.rotation.x = Math.PI / 2;
@@ -133,13 +176,11 @@ export function createPlayerBody(): PlayerBodyRig {
   chestStripe.scale.set(1.18, 0.78, 1);
   bodyCore.add(chestStripe);
 
-  // Jacket zipper placket running down center front (-Z is forward in engine!)
   const placket = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.036, 0.5, 0.025)), leatherMat);
   placket.position.set(0, 1.18, -0.145);
   bodyCore.add(placket);
 
-  // Waist belt & brass buckle visible right when looking down
-  const belt = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.182, 0.024, 10, 26)), leatherMat);
+  const belt = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.182, 0.024, 8, 22)), leatherMat);
   belt.rotation.x = Math.PI / 2;
   belt.position.set(0, 0.94, 0);
   belt.scale.set(1.18, 0.79, 1);
@@ -151,20 +192,19 @@ export function createPlayerBody(): PlayerBodyRig {
   // --- LEFT ARM (swings in view during walking/sprinting/crouching) ---
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.25, 1.38, -0.02);
-  const lUpper = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.068, 0.24, 8, 14)), jacketMat);
+  const lUpper = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.068, 0.24, 6, 12)), jacketMat);
   lUpper.position.set(0, -0.18, -0.02);
   leftArm.add(lUpper);
-  const lFore = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.056, 0.24, 8, 14)), jacketMat);
+  const lFore = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.056, 0.24, 6, 12)), jacketMat);
   lFore.position.set(0.02, -0.4, -0.1);
   lFore.rotation.x = 0.65;
   leftArm.add(lFore);
-  const lStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.062, 0.01, 8, 18)), reflectorMat);
+  const lStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.062, 0.01, 6, 14)), reflectorMat);
   lStripe.rotation.x = Math.PI / 2 + 0.65;
   lStripe.position.set(0.02, -0.45, -0.14);
   leftArm.add(lStripe);
-  const lGlove = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.054, 12, 10)), gloveMat);
+  const lGlove = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.088, 0.048, 0.11)), gloveLeatherMat);
   lGlove.position.set(0.03, -0.51, -0.22);
-  lGlove.scale.set(0.88, 0.9, 1.15);
   leftArm.add(lGlove);
   bodyCore.add(leftArm);
 
@@ -173,23 +213,22 @@ export function createPlayerBody(): PlayerBodyRig {
     const leg = new THREE.Group();
     leg.position.set(side * 0.135, 0.9, 0);
 
-    const thigh = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.088, 0.3, 10, 16)), pantsMat);
+    const thigh = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.088, 0.3, 8, 12)), pantsMat);
     thigh.position.set(0, -0.21, 0);
     leg.add(thigh);
 
     const knee = new THREE.Group();
     knee.position.set(0, -0.42, 0);
-    const kPad = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.082, 12, 10)), leatherMat);
+    const kPad = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.08, 10, 8)), leatherMat);
     kPad.position.set(0, 0, -0.04);
     kPad.scale.set(0.92, 0.88, 0.62);
     knee.add(kPad);
 
-    const shin = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.072, 0.31, 10, 16)), pantsMat);
+    const shin = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.072, 0.31, 8, 12)), pantsMat);
     shin.position.set(0, -0.22, 0);
     knee.add(shin);
 
-    // Boot facing -Z (forward)
-    const vamp = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.07, 0.15, 8, 14)), bootMat);
+    const vamp = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.07, 0.15, 6, 12)), bootMat);
     vamp.rotation.x = Math.PI / 2;
     vamp.position.set(0, -0.43, -0.08);
     knee.add(vamp);
@@ -205,64 +244,199 @@ export function createPlayerBody(): PlayerBodyRig {
   const rightLegRig = makeLeg(1);
   bodyCore.add(leftLegRig.leg, rightLegRig.leg);
 
-  // --- CAMERA-ATTACHED RIGHT HAND + DETAILED SOVIET FLASHLIGHT ---
+  // --- CAMERA-ATTACHED RIGHT FOREARM, SCULPTED FINGERLESS-GLOVE HAND & SOVIET FLASHLIGHT ---
   const rightHandRig = new THREE.Group();
-  rightHandRig.position.set(0.27, -0.26, -0.42);
+  rightHandRig.position.set(0.24, -0.245, -0.41);
   handGroup.add(rightHandRig);
 
-  // Forearm sleeve coming from bottom-right corner
-  const rSleeve = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.056, 0.28, 10, 16)), jacketMat);
-  rSleeve.rotation.x = Math.PI / 2 - 0.18;
-  rSleeve.rotation.z = 0.22;
-  rSleeve.position.set(0.06, -0.08, 0.22);
-  rightHandRig.add(rSleeve);
+  // Tapered forearm jacket sleeve coming naturally from bottom-right edge of screen
+  const sleeveGroup = new THREE.Group();
+  sleeveGroup.position.set(0.09, -0.1, 0.24);
+  sleeveGroup.rotation.set(0.2, -0.32, 0.12);
+  const sleeve = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.044, 0.062, 0.34, 16)), jacketMat);
+  sleeve.rotation.x = Math.PI / 2;
+  sleeve.position.z = 0.04;
+  sleeveGroup.add(sleeve);
 
-  const rCuffStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.059, 0.011, 8, 18)), reflectorMat);
-  rCuffStripe.position.set(0.025, -0.04, 0.11);
-  rCuffStripe.rotation.x = -0.18;
-  rCuffStripe.rotation.y = 0.22;
-  rightHandRig.add(rCuffStripe);
+  const sleeveStripe = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.052, 0.0085, 7, 18)), reflectorMat);
+  sleeveStripe.position.z = -0.05;
+  sleeveGroup.add(sleeveStripe);
 
-  // Gloved hand gripping flashlight cylinder
-  const palm = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.054, 14, 12)), gloveMat);
-  palm.position.set(-0.01, -0.01, 0.02);
-  palm.scale.set(0.92, 0.9, 1.15);
-  rightHandRig.add(palm);
-  for (let f = -1.5; f <= 1.5; f++) {
-    const finger = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.012, 0.046, 6, 8)), gloveMat);
-    finger.rotation.z = Math.PI / 2;
-    finger.position.set(-0.042, 0.02 - Math.abs(f) * 0.004, f * 0.019 + 0.005);
-    rightHandRig.add(finger);
-  }
+  const cuff = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.046, 0.048, 0.048, 16)), cuffMat);
+  cuff.rotation.x = Math.PI / 2;
+  cuff.position.z = -0.125;
+  sleeveGroup.add(cuff);
+  rightHandRig.add(sleeveGroup);
 
-  // Heavy Soviet aluminum flashlight body (barrel, knurled grip rings, flared reflector head, glass lens)
+  // Wrist & classic Soviet leather wristwatch on inner forearm
+  const wrist = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.032, 0.036, 0.09, 14)), skinMat);
+  wrist.rotation.set(Math.PI / 2 - 0.14, 0, -0.28);
+  wrist.position.set(0.032, -0.046, 0.095);
+  rightHandRig.add(wrist);
+
+  const watchStrap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.0345, 0.006, 6, 16)), leatherMat);
+  watchStrap.position.set(0.036, -0.05, 0.105);
+  watchStrap.rotation.set(-0.14, 0.28, 0);
+  rightHandRig.add(watchStrap);
+  const watchCase = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 12)), brassMat);
+  watchCase.position.set(0.012, -0.024, 0.105);
+  watchCase.rotation.set(0.35, -0.2, 0.9);
+  rightHandRig.add(watchCase);
+  const watchFace = new THREE.Mesh(tGeo(new THREE.CircleGeometry(0.0115, 12)), watchDialMat);
+  watchFace.position.set(0.009, -0.02, 0.104);
+  watchFace.rotation.set(-1.22, -0.22, 0.9);
+  rightHandRig.add(watchFace);
+
+  // Flashlight local group (tilted slightly inward toward crosshair center!)
   const flGroup = new THREE.Group();
-  flGroup.position.set(-0.01, 0.015, -0.03);
-  flGroup.rotation.x = 0.03;
-  flGroup.rotation.y = 0.06;
-  const barrel = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.026, 0.028, 0.22, 18)), rubberMat);
+  flGroup.position.set(-0.018, 0.012, -0.028);
+  flGroup.rotation.set(0.04, 0.08, 0.03);
+  rightHandRig.add(flGroup);
+
+  // Heavy Soviet aluminum flashlight (tailcap -> knurled rubber grip -> heat-sink fins -> flared head -> parabolic dish)
+  const tailCap = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.026, 0.024, 0.038, 18)), gunmetalMat);
+  tailCap.rotation.x = Math.PI / 2;
+  tailCap.position.z = 0.118;
+  flGroup.add(tailCap);
+
+  const lanyardLoop = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.024, 0.0035, 6, 14)), rubberMat);
+  lanyardLoop.position.set(0.016, -0.016, 0.145);
+  lanyardLoop.rotation.set(0.9, 0.4, 0);
+  flGroup.add(lanyardLoop);
+
+  const barrel = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.024, 0.0255, 0.21, 18)), rubberMat);
   barrel.rotation.x = Math.PI / 2;
   flGroup.add(barrel);
-  for (let g = 0; g < 4; g++) {
-    const ring = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.028, 0.004, 6, 18)), alumMat);
-    ring.position.set(0, 0, -0.03 + g * 0.036);
+
+  // Gunmetal grip rings & steel pocket clip
+  for (let g = 0; g < 5; g++) {
+    const ring = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.0252, 0.0028, 6, 18)), gunmetalMat);
+    ring.position.z = -0.05 + g * 0.03;
     flGroup.add(ring);
   }
-  const headFlare = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.044, 0.029, 0.075, 20)), alumMat);
-  headFlare.rotation.x = Math.PI / 2;
-  headFlare.position.set(0, 0, -0.14);
-  flGroup.add(headFlare);
-  const bezel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.044, 0.006, 8, 22)), rubberMat);
-  bezel.position.set(0, 0, -0.176);
-  flGroup.add(bezel);
-  const lens = new THREE.Mesh(tGeo(new THREE.CircleGeometry(0.04, 20)), lensMat);
-  lens.rotation.y = Math.PI;
-  lens.position.set(0, 0, -0.174);
-  flGroup.add(lens);
-  const thumbBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.018, 0.012, 0.032)), buttonRedMat);
-  thumbBtn.position.set(0, 0.028, -0.05);
+  const pocketClip = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.008, 0.004, 0.095)), chromeMat);
+  pocketClip.position.set(0.027, 0.004, 0.04);
+  flGroup.add(pocketClip);
+
+  // Recessed thumb switch housing & tactile red slider button
+  const switchBezel = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.024, 0.012, 0.044)), gunmetalMat);
+  switchBezel.position.set(0, 0.023, -0.042);
+  flGroup.add(switchBezel);
+  const thumbBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.016, 0.01, 0.024)), buttonRedMat);
+  thumbBtn.position.set(0, 0.03, -0.044);
   flGroup.add(thumbBtn);
-  rightHandRig.add(flGroup);
+
+  // Flared head with machined cooling heat-sink fins
+  const neckCollar = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.032, 0.026, 0.03, 18)), gunmetalMat);
+  neckCollar.rotation.x = Math.PI / 2;
+  neckCollar.position.z = -0.112;
+  flGroup.add(neckCollar);
+  for (let f = 0; f < 3; f++) {
+    const fin = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.037 + f * 0.003, 0.037 + f * 0.003, 0.008, 18)), gunmetalMat);
+    fin.rotation.x = Math.PI / 2;
+    fin.position.z = -0.128 - f * 0.013;
+    flGroup.add(fin);
+  }
+  const headFlare = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.044, 0.036, 0.055, 22)), gunmetalMat);
+  headFlare.rotation.x = Math.PI / 2;
+  headFlare.position.z = -0.168;
+  flGroup.add(headFlare);
+  const bezel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.044, 0.0055, 8, 22)), rubberMat);
+  bezel.position.z = -0.195;
+  flGroup.add(bezel);
+  const reflectorDish = new THREE.Mesh(
+    tGeo(new THREE.ConeGeometry(0.039, 0.036, 20, 1, true)),
+    chromeMat,
+  );
+  reflectorDish.rotation.x = -Math.PI / 2;
+  reflectorDish.position.z = -0.175;
+  flGroup.add(reflectorDish);
+  const lens = new THREE.Mesh(tGeo(new THREE.CircleGeometry(0.038, 20)), lensMat);
+  lens.rotation.y = Math.PI;
+  lens.position.z = -0.193;
+  flGroup.add(lens);
+
+  // --- REAL ANATOMICAL GLOVED HAND WRAPPING SNUGLY AROUND THE FLASHLIGHT ---
+  const handGrip = new THREE.Group();
+  flGroup.add(handGrip);
+
+  // Leather wrist strap around glove cuff
+  const gloveCuff = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.035, 0.037, 0.028, 14)), leatherMat);
+  gloveCuff.rotation.set(Math.PI / 2 - 0.16, 0, -0.35);
+  gloveCuff.position.set(0.038, -0.044, 0.072);
+  handGrip.add(gloveCuff);
+
+  // Rounded anatomical palm & metacarpal pad cradling the right side/underside of barrel
+  const palmCore = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.032, 0.068, 0.088)), gloveLeatherMat);
+  palmCore.position.set(0.034, -0.012, 0.02);
+  palmCore.rotation.set(0.08, -0.12, -0.18);
+  handGrip.add(palmCore);
+  const palmPad = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.029, 12, 10)), gloveLeatherMat);
+  palmPad.position.set(0.026, -0.032, 0.028);
+  palmPad.scale.set(0.85, 0.65, 1.38);
+  handGrip.add(palmPad);
+
+  // 4 sculpted multi-segment fingers curving smoothly OVER the barrel from right -> top -> left side!
+  const fingerSpecs = [
+    { z: -0.018, r: 0.0102, len: 0.042 }, // index
+    { z: 0.005, r: 0.0106, len: 0.046 },  // middle
+    { z: 0.028, r: 0.0098, len: 0.043 },  // ring
+    { z: 0.049, r: 0.0086, len: 0.036 },  // pinky
+  ];
+  fingerSpecs.forEach((fs, idx) => {
+    // Knuckle ridge on right metacarpal edge
+    const kn = new THREE.Mesh(tGeo(new THREE.SphereGeometry(fs.r * 1.12, 8, 8)), gloveLeatherMat);
+    kn.position.set(0.029, 0.022 - idx * 0.003, fs.z);
+    handGrip.add(kn);
+
+    // Curved continuous tube tightly hugging barrel radius (~0.028m) from right-top to left side
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.029, 0.021 - idx * 0.002, fs.z),
+      new THREE.Vector3(0.006, 0.033 - idx * 0.002, fs.z),
+      new THREE.Vector3(-0.024, 0.022 - idx * 0.002, fs.z),
+      new THREE.Vector3(-0.031, -0.002 - idx * 0.002, fs.z - 0.002),
+    ]);
+    // Proximal gloved segment wrapping over top
+    const segCurve1 = new THREE.CatmullRomCurve3([curve.getPoint(0), curve.getPoint(0.32), curve.getPoint(0.62)]);
+    const seg1 = new THREE.Mesh(
+      tGeo(new THREE.TubeGeometry(segCurve1, 8, fs.r, 8, false)),
+      gloveLeatherMat,
+    );
+    handGrip.add(seg1);
+
+    // Exposed fingertip & fingernail hugging left side of barrel (fingerless work glove!)
+    const segCurve2 = new THREE.CatmullRomCurve3([curve.getPoint(0.6), curve.getPoint(0.84), curve.getPoint(1)]);
+    const seg2 = new THREE.Mesh(
+      tGeo(new THREE.TubeGeometry(segCurve2, 6, fs.r * 0.88, 8, false)),
+      skinMat,
+    );
+    handGrip.add(seg2);
+    const tip = new THREE.Mesh(tGeo(new THREE.SphereGeometry(fs.r * 0.84, 7, 7)), skinMat);
+    tip.position.copy(curve.getPoint(1));
+    handGrip.add(tip);
+    const nail = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.004, 0.009, 0.008)), nailMat);
+    nail.position.set(-0.036, -0.004 - idx * 0.002, fs.z - 0.002);
+    handGrip.add(nail);
+  });
+
+  // Opposable articulated thumb reaching forward to press the red rubber power switch!
+  const thumbCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.03, -0.015, 0.036),
+    new THREE.Vector3(0.024, 0.018, 0.006),
+    new THREE.Vector3(0.01, 0.034, -0.024),
+    new THREE.Vector3(0.002, 0.037, -0.042),
+  ]);
+  const thumbBase = new THREE.Mesh(
+    tGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([thumbCurve.getPoint(0), thumbCurve.getPoint(0.45)]), 6, 0.0125, 8, false)),
+    gloveLeatherMat,
+  );
+  const thumbTipTube = new THREE.Mesh(
+    tGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([thumbCurve.getPoint(0.42), thumbCurve.getPoint(0.76), thumbCurve.getPoint(1)]), 6, 0.0108, 8, false)),
+    skinMat,
+  );
+  const thumbEnd = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0105, 8, 8)), skinMat);
+  thumbEnd.position.copy(thumbCurve.getPoint(1));
+  handGrip.add(thumbBase, thumbTipTube, thumbEnd);
 
   const update = (
     time: number,
@@ -299,23 +473,23 @@ export function createPlayerBody(): PlayerBodyRig {
 
     leftArm.rotation.x = -swing * 0.55 - (sprinting ? 0.3 : 0);
 
-    // Subtle hand sway, sprint dip & breathing on the held flashlight
-    const breathY = Math.sin(time * 2.4) * 0.006;
-    const bobX = Math.cos(bobPhase * 0.5) * (sprinting ? 0.022 : 0.009) * moveFactor;
-    const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.024 : 0.01) * moveFactor;
+    // Natural subtle breathing, sprint dip & horizontal sway
+    const breathY = Math.sin(time * 2.2) * 0.0055;
+    const bobX = Math.cos(bobPhase * 0.5) * (sprinting ? 0.02 : 0.008) * moveFactor;
+    const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.022 : 0.009) * moveFactor;
     rightHandRig.position.set(
-      0.26 + bobX,
-      -0.255 + breathY - bobY - (sprinting ? 0.035 : 0),
+      0.245 + bobX,
+      -0.24 + breathY - bobY - (sprinting ? 0.035 : 0),
       -0.41,
     );
     rightHandRig.rotation.set(
-      (sprinting ? -0.22 : 0) + Math.sin(bobPhase) * 0.03 * moveFactor,
-      bobX * 1.4,
+      (sprinting ? -0.2 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor,
+      bobX * 1.25,
       0,
     );
 
-    lensMat.emissiveIntensity = flashlightOn ? 4.5 : 0.0;
-    lensMat.color.setHex(flashlightOn ? 0xfff5de : 0x26292c);
+    lensMat.emissiveIntensity = flashlightOn ? 3.8 : 0.0;
+    lensMat.color.setHex(flashlightOn ? 0xfff4d9 : 0x22262a);
   };
 
   return {

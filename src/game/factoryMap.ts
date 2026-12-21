@@ -46,6 +46,9 @@ export interface FactoryMapData {
   cellToWorld: (cx: number, cz: number) => { x: number; z: number };
   worldToCell: (x: number, z: number) => GridPoint;
   hasLineOfSight: (ax: number, az: number, bx: number, bz: number) => boolean;
+  hasClearMoveLine: (ax: number, az: number, bx: number, bz: number, radius?: number) => boolean;
+  rebuildNavGrid: () => void;
+  findNavPath: (startX: number, startZ: number, endX: number, endZ: number) => Array<{ x: number; z: number }>;
   findPath: (startX: number, startZ: number, endX: number, endZ: number) => GridPoint[];
   nearestWalkable: (cx: number, cz: number) => GridPoint;
 }
@@ -264,6 +267,219 @@ export function createFactoryMap(): FactoryMapData {
     return path;
   };
 
+  // --- High-Resolution Obstacle-Aware A* Navigation Grid (3x sub-cells per 4m tile = 1.33m resolution!) ---
+  const NAV_SUB = 3;
+  const NAV_W = MAP_W * NAV_SUB;
+  const NAV_H = MAP_H * NAV_SUB;
+  const NAV_CELL = CELL_SIZE / NAV_SUB;
+  const NAV_ORIGIN = -CELL_SIZE * 0.5;
+  const navBlocked = new Uint8Array(NAV_W * NAV_H);
+  let navReady = false;
+
+  const navIdx = (nx: number, nz: number) => nz * NAV_W + nx;
+  const navToWorld = (nx: number, nz: number) => ({
+    x: NAV_ORIGIN + (nx + 0.5) * NAV_CELL,
+    z: NAV_ORIGIN + (nz + 0.5) * NAV_CELL,
+  });
+  const worldToNav = (x: number, z: number) => ({
+    nx: Math.max(0, Math.min(NAV_W - 1, Math.floor((x - NAV_ORIGIN) / NAV_CELL))),
+    nz: Math.max(0, Math.min(NAV_H - 1, Math.floor((z - NAV_ORIGIN) / NAV_CELL))),
+  });
+
+  const rebuildNavGrid = () => {
+    for (let nz = 0; nz < NAV_H; nz++) {
+      for (let nx = 0; nx < NAV_W; nx++) {
+        const w = navToWorld(nx, nz);
+        // Bake BOTH walls AND every prop collider (furnaces, lathes, boilers, crates, pumps, pillars!)
+        navBlocked[navIdx(nx, nz)] = isSolidWorld(w.x, w.z, 0.50) ? 1 : 0;
+      }
+    }
+    navReady = true;
+  };
+
+  const findNearestNavWalkable = (sx: number, sz: number): { nx: number; nz: number } => {
+    if (navBlocked[navIdx(sx, sz)] === 0) return { nx: sx, nz: sz };
+    for (let r = 1; r <= 7; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = sx + dx;
+          const z = sz + dz;
+          if (x >= 0 && x < NAV_W && z >= 0 && z < NAV_H && navBlocked[navIdx(x, z)] === 0) {
+            return { nx: x, nz: z };
+          }
+        }
+      }
+    }
+    return { nx: sx, nz: sz };
+  };
+
+  const hasClearMoveLine = (ax: number, az: number, bx: number, bz: number, radius = 0.56): boolean => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.05) return true;
+    const steps = Math.ceil(dist / 0.52);
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (isSolidWorld(ax + dx * t, az + dz * t, radius)) return false;
+    }
+    return true;
+  };
+
+  const findNavPath = (
+    startX: number,
+    startZ: number,
+    endX: number,
+    endZ: number,
+  ): Array<{ x: number; z: number }> => {
+    if (!navReady) rebuildNavGrid();
+    const sRaw = worldToNav(startX, startZ);
+    const eRaw = worldToNav(endX, endZ);
+    const start = findNearestNavWalkable(sRaw.nx, sRaw.nz);
+    const goal = findNearestNavWalkable(eRaw.nx, eRaw.nz);
+
+    if (start.nx === goal.nx && start.nz === goal.nz) {
+      return [{ x: endX, z: endZ }];
+    }
+    if (hasClearMoveLine(startX, startZ, endX, endZ, 0.56)) {
+      return [{ x: endX, z: endZ }];
+    }
+
+    const total = NAV_W * NAV_H;
+    const gScore = new Float32Array(total);
+    gScore.fill(1e9);
+    const parent = new Int32Array(total).fill(-1);
+    const closed = new Uint8Array(total);
+    const inOpen = new Uint8Array(total);
+
+    // Compact binary min-heap on open nodes for blazing-fast <1ms A*!
+    const heapNodes: number[] = [];
+    const heapF: number[] = [];
+    const heapPush = (node: number, f: number) => {
+      let i = heapNodes.length;
+      heapNodes.push(node);
+      heapF.push(f);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapF[p] <= heapF[i]) break;
+        const tn = heapNodes[p]; heapNodes[p] = heapNodes[i]; heapNodes[i] = tn;
+        const tf = heapF[p]; heapF[p] = heapF[i]; heapF[i] = tf;
+        i = p;
+      }
+    };
+    const heapPop = (): number => {
+      const top = heapNodes[0];
+      const lastN = heapNodes.pop()!;
+      const lastF = heapF.pop()!;
+      if (heapNodes.length > 0) {
+        heapNodes[0] = lastN;
+        heapF[0] = lastF;
+        let i = 0;
+        const n = heapNodes.length;
+        while (true) {
+          let s = i;
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          if (l < n && heapF[l] < heapF[s]) s = l;
+          if (r < n && heapF[r] < heapF[s]) s = r;
+          if (s === i) break;
+          const tn = heapNodes[s]; heapNodes[s] = heapNodes[i]; heapNodes[i] = tn;
+          const tf = heapF[s]; heapF[s] = heapF[i]; heapF[i] = tf;
+          i = s;
+        }
+      }
+      return top;
+    };
+
+    const hOctile = (x: number, z: number) => {
+      const dx = Math.abs(x - goal.nx);
+      const dz = Math.abs(z - goal.nz);
+      return Math.max(dx, dz) + 0.41421356 * Math.min(dx, dz);
+    };
+
+    const sIdx = navIdx(start.nx, start.nz);
+    const gIdx = navIdx(goal.nx, goal.nz);
+    gScore[sIdx] = 0;
+    inOpen[sIdx] = 1;
+    heapPush(sIdx, hOctile(start.nx, start.nz));
+
+    const dirs: Array<[number, number, number]> = [
+      [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+      [1, 1, 1.4142], [-1, 1, 1.4142], [1, -1, 1.4142], [-1, -1, 1.4142],
+    ];
+
+    let found = false;
+    let expanded = 0;
+    while (heapNodes.length > 0 && expanded < 4500) {
+      const cur = heapPop();
+      if (closed[cur]) continue;
+      if (cur === gIdx) {
+        found = true;
+        break;
+      }
+      closed[cur] = 1;
+      expanded++;
+
+      const cx = cur % NAV_W;
+      const cz = Math.floor(cur / NAV_W);
+      for (let i = 0; i < 8; i++) {
+        const dx = dirs[i][0];
+        const dz = dirs[i][1];
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nx >= NAV_W || nz < 0 || nz >= NAV_H) continue;
+        const nIdx = navIdx(nx, nz);
+        if (closed[nIdx] || navBlocked[nIdx]) continue;
+        // Strict diagonal corner-cutting prevention so Denis never snags on machines or doorframes!
+        if (dx !== 0 && dz !== 0) {
+          if (navBlocked[navIdx(cx + dx, cz)] || navBlocked[navIdx(cx, cz + dz)]) continue;
+        }
+        const tentG = gScore[cur] + dirs[i][2];
+        if (tentG < gScore[nIdx]) {
+          parent[nIdx] = cur;
+          gScore[nIdx] = tentG;
+          if (!inOpen[nIdx] || tentG < 1e8) {
+            inOpen[nIdx] = 1;
+            heapPush(nIdx, tentG + hOctile(nx, nz));
+          }
+        }
+      }
+    }
+
+    if (!found) {
+      // Fallback to coarse room BFS if tightly enclosed
+      const coarse = findPath(startX, startZ, endX, endZ);
+      return coarse.map((c) => cellToWorld(c.cx, c.cz));
+    }
+
+    const rawPts: Array<{ x: number; z: number }> = [];
+    let cur = gIdx;
+    while (cur !== -1 && cur !== sIdx) {
+      rawPts.push(navToWorld(cur % NAV_W, Math.floor(cur / NAV_W)));
+      cur = parent[cur];
+    }
+    rawPts.reverse();
+
+    // Greedy line-of-sight string-pulling so Denis moves in smooth natural curves instead of stair-steps!
+    if (rawPts.length <= 2) return rawPts;
+    const smooth: Array<{ x: number; z: number }> = [];
+    let anchor = { x: startX, z: startZ };
+    let i = 0;
+    while (i < rawPts.length) {
+      let best = i;
+      for (let j = Math.min(rawPts.length - 1, i + 7); j > i; j--) {
+        if (hasClearMoveLine(anchor.x, anchor.z, rawPts[j].x, rawPts[j].z, 0.56)) {
+          best = j;
+          break;
+        }
+      }
+      smooth.push(rawPts[best]);
+      anchor = rawPts[best];
+      i = best + 1;
+    }
+    return smooth;
+  };
+
   // --- Key gameplay positions ---
   const spawnPos = cellToWorld(14.5, 29.5);
   const denisSpawn = cellToWorld(14.5, 11.5);
@@ -407,12 +623,13 @@ export function createFactoryMap(): FactoryMapData {
     // Южная проходная
     { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xd93025, intensity: 20, distance: 22, flickerSpeed: 3.1, flickerSeed: 0.4 },
     { ...cellToWorld(14.5, 28.0), y: 6.2, kind: 'fluorescent', color: 0xaad8e6, intensity: 13, distance: 19, flickerSpeed: 5.2, flickerSeed: 1.7 },
-    // Главный цех (warm furnace fire vs cold dim moonlight contrast)
-    { ...cellToWorld(14.5, 14.5), y: 3.8, kind: 'furnace', color: 0xff6e2b, intensity: 44, distance: 30, flickerSpeed: 7.4, flickerSeed: 2.1 },
-    { ...cellToWorld(14.5, 19.5), y: 9.0, kind: 'fluorescent', color: 0xc2dced, intensity: 24, distance: 26, flickerSpeed: 4.4, flickerSeed: 3.9 },
-    { ...cellToWorld(14.5, 11.5), y: 9.0, kind: 'fluorescent', color: 0xb7d5e8, intensity: 20, distance: 25, flickerSpeed: 9.0, flickerSeed: 5.3 },
-    { ...cellToWorld(11.6, 15.0), y: 6.4, kind: 'emergency', color: 0xc92c22, intensity: 14, distance: 17, flickerSpeed: 2.4, flickerSeed: 1.1 },
-    { ...cellToWorld(17.4, 15.0), y: 6.4, kind: 'emergency', color: 0xc92c22, intensity: 14, distance: 17, flickerSpeed: 2.4, flickerSeed: 4.2 },
+    // Главный цех (twin blazing furnace grates vs cold dim moonlight contrast!)
+    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff641c, intensity: 46, distance: 26, flickerSpeed: 7.4, flickerSeed: 2.1 },
+    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff6b22, intensity: 46, distance: 26, flickerSpeed: 6.9, flickerSeed: 4.8 },
+    { ...cellToWorld(14.5, 19.5), y: 9.0, kind: 'fluorescent', color: 0xb2d8f0, intensity: 28, distance: 28, flickerSpeed: 4.4, flickerSeed: 3.9 },
+    { ...cellToWorld(14.5, 11.5), y: 9.0, kind: 'fluorescent', color: 0x9ac6e8, intensity: 24, distance: 26, flickerSpeed: 9.0, flickerSeed: 5.3 },
+    { ...cellToWorld(11.6, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 18, distance: 20, flickerSpeed: 2.4, flickerSeed: 1.1 },
+    { ...cellToWorld(17.4, 15.0), y: 6.4, kind: 'emergency', color: 0xd12e22, intensity: 18, distance: 20, flickerSpeed: 2.4, flickerSeed: 4.2 },
     // Котельная (heavy fiery amber steam atmosphere)
     { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xff6020, intensity: 42, distance: 26, flickerSpeed: 6.8, flickerSeed: 0.8 },
     { ...cellToWorld(6.5, 12.5), y: 5.9, kind: 'emergency', color: 0xd13224, intensity: 15, distance: 18, flickerSpeed: 2.8, flickerSeed: 2.5 },
@@ -536,6 +753,9 @@ export function createFactoryMap(): FactoryMapData {
     cellToWorld,
     worldToCell,
     hasLineOfSight,
+    hasClearMoveLine,
+    rebuildNavGrid,
+    findNavPath,
     findPath,
     nearestWalkable,
   };

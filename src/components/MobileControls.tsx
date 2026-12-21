@@ -128,10 +128,10 @@ export function MobileControls({
       {/* Left virtual movement joystick (clean lower-left zone, zero overlap) */}
       {!hud.hiding && (
         <div
-          className="pointer-events-auto absolute bottom-5 left-4 w-26 h-26 rounded-full flex items-center justify-center"
+          className="pointer-events-auto absolute bottom-4 left-4 w-24 h-24 rounded-full flex items-center justify-center"
           style={{
-            backgroundColor: 'rgba(10, 14, 18, 0.56)',
-            border: '1px solid rgba(201, 157, 87, 0.42)',
+            backgroundColor: 'rgba(6, 9, 12, 0.36)',
+            border: '1px solid rgba(209, 163, 90, 0.34)',
           }}
           onTouchStart={handleJoyStart}
           onTouchMove={handleJoyMove}
@@ -139,10 +139,10 @@ export function MobileControls({
           onTouchCancel={handleJoyEnd}
         >
           <div
-            className="w-10 h-10 rounded-full"
+            className="w-9 h-9 rounded-full"
             style={{
-              backgroundColor: 'rgba(201, 157, 87, 0.78)',
-              border: '1px solid rgba(236, 231, 220, 0.65)',
+              backgroundColor: 'rgba(209, 163, 90, 0.62)',
+              border: '1px solid rgba(242, 237, 227, 0.55)',
               transform: `translate(${knob.x}px, ${knob.y}px)`,
             }}
           />
@@ -150,7 +150,7 @@ export function MobileControls({
       )}
 
       {/* Right thumb action cluster: Interact + Utility */}
-      <div className="pointer-events-auto absolute bottom-4 right-3 flex flex-col items-end gap-2">
+      <div className="pointer-events-auto absolute bottom-4 right-3.5 flex flex-col items-end gap-2">
         {!hud.hiding && hud.interactionPrompt && (
           <button
             type="button"
@@ -158,15 +158,15 @@ export function MobileControls({
               e.stopPropagation();
               onInteract();
             }}
-            className="w-14 h-14 rounded-full flex items-center justify-center text-[#0c1014] bg-[#c99d57] active:scale-95 shadow-lg"
+            className="w-12 h-12 rounded-full flex items-center justify-center text-[#0b0e12] bg-[#d1a35a]/92 active:scale-95 shadow-lg"
             aria-label="Действие"
           >
-            <Hand className="w-6 h-6" />
+            <Hand className="w-5 h-5" />
           </button>
         )}
 
         {/* Row 2: Movement & utility buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {hud.hiding ? (
             <button
               type="button"
@@ -179,10 +179,10 @@ export function MobileControls({
                 onHoldBreath(false);
               }}
               onTouchCancel={() => onHoldBreath(false)}
-              className="px-4 h-12 rounded-full flex items-center gap-1.5 border text-xs font-medium text-[#ece7dc]"
+              className="px-4 h-11 rounded-full flex items-center gap-1.5 border text-xs font-medium text-[#ece7dc]"
               style={{
-                backgroundColor: hud.holdingBreath ? 'rgba(111, 227, 156, 0.32)' : 'rgba(191, 44, 36, 0.75)',
-                borderColor: hud.holdingBreath ? '#6fe39c' : '#ef6351',
+                backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.28)' : 'rgba(184, 42, 34, 0.72)',
+                borderColor: hud.holdingBreath ? '#74e2a0' : '#ef6351',
               }}
             >
               <Wind className="w-4 h-4" />
@@ -197,12 +197,12 @@ export function MobileControls({
                   onThrowBolt();
                 }}
                 disabled={hud.bolts <= 0}
-                className="relative w-11 h-11 rounded-full flex items-center justify-center border border-[#f2be54]/60 text-[#f2be54] active:scale-95 disabled:opacity-40"
-                style={{ backgroundColor: 'rgba(10, 14, 18, 0.8)' }}
+                className="relative w-10 h-10 rounded-full flex items-center justify-center border border-[#d1a35a]/45 text-[#e6be72] active:scale-95 disabled:opacity-35"
+                style={{ backgroundColor: 'rgba(6, 9, 12, 0.56)' }}
                 aria-label="Бросить болт"
               >
                 <Target className="w-4 h-4" />
-                <span className="absolute -top-1 -right-1 text-[9px] font-mono-num bg-[#0c1014] text-[#f2be54] border border-[#f2be54]/50 rounded-full w-4 h-4 flex items-center justify-center">
+                <span className="absolute -top-1 -right-0.5 text-[8px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/45 rounded-full w-3.5 h-3.5 flex items-center justify-center">
                   {hud.bolts}
                 </span>
               </button>
@@ -212,8 +212,8 @@ export function MobileControls({
                   e.stopPropagation();
                   onShout();
                 }}
-                className="w-11 h-11 rounded-full flex items-center justify-center border border-white/25 text-[#ece7dc] active:scale-95"
-                style={{ backgroundColor: 'rgba(10, 14, 18, 0.8)' }}
+                className="w-10 h-10 rounded-full flex items-center justify-center border border-white/20 text-[#ece7dc]/90 active:scale-95"
+                style={{ backgroundColor: 'rgba(6, 9, 12, 0.56)' }}
                 aria-label="Крик"
               >
                 <Volume2 className="w-4 h-4" />
@@ -224,9 +224,9 @@ export function MobileControls({
                   e.stopPropagation();
                   onFlashlight();
                 }}
-                className="w-11 h-11 rounded-full flex items-center justify-center border border-[#c99d57]/55 text-[#ece7dc] active:scale-95"
+                className="w-10 h-10 rounded-full flex items-center justify-center border border-[#d1a35a]/45 text-[#ece7dc] active:scale-95"
                 style={{
-                  backgroundColor: hud.flashlightOn ? 'rgba(201, 157, 87, 0.36)' : 'rgba(10, 14, 18, 0.8)',
+                  backgroundColor: hud.flashlightOn ? 'rgba(209, 163, 90, 0.28)' : 'rgba(6, 9, 12, 0.56)',
                 }}
                 aria-label="Фонарик"
               >
@@ -238,10 +238,10 @@ export function MobileControls({
                   e.stopPropagation();
                   onCrouch();
                 }}
-                className="w-11 h-11 rounded-full flex items-center justify-center border text-[#ece7dc] active:scale-95"
+                className="w-10 h-10 rounded-full flex items-center justify-center border text-[#ece7dc] active:scale-95"
                 style={{
-                  backgroundColor: hud.crouching ? 'rgba(111, 227, 156, 0.28)' : 'rgba(10, 14, 18, 0.8)',
-                  borderColor: hud.crouching ? '#6fe39c' : 'rgba(255,255,255,0.22)',
+                  backgroundColor: hud.crouching ? 'rgba(116, 226, 160, 0.26)' : 'rgba(6, 9, 12, 0.56)',
+                  borderColor: hud.crouching ? '#74e2a0' : 'rgba(255,255,255,0.2)',
                 }}
                 aria-label="Присесть"
               >
@@ -258,9 +258,9 @@ export function MobileControls({
                   onSprint(false);
                 }}
                 onTouchCancel={() => onSprint(false)}
-                className="w-11 h-11 rounded-full flex items-center justify-center border border-[#c99d57]/60 text-[#c99d57] active:scale-95"
+                className="w-10 h-10 rounded-full flex items-center justify-center border border-[#d1a35a]/50 text-[#d1a35a] active:scale-95"
                 style={{
-                  backgroundColor: hud.sprinting ? 'rgba(201, 157, 87, 0.34)' : 'rgba(10, 14, 18, 0.8)',
+                  backgroundColor: hud.sprinting ? 'rgba(209, 163, 90, 0.3)' : 'rgba(6, 9, 12, 0.56)',
                 }}
                 aria-label="Бег"
               >

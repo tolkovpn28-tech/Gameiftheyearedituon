@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -41,6 +40,7 @@ import { createDenisModel, type DenisRig } from './denisModel';
 import { createPlayerBody, type PlayerBodyRig } from './playerBody';
 import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
 import { createFactoryMap, type FactoryMapData } from './factoryMap';
+import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
 import type {
   ActiveSubtitle,
@@ -50,7 +50,6 @@ import type {
   GameHudState,
   GamePhase,
   GameSettings,
-  GridPoint,
   LockerDef,
   NoteDef,
   RadarBlip,
@@ -62,6 +61,7 @@ const _vecForward = new THREE.Vector3();
 const _vecRight = new THREE.Vector3();
 const _vecMove = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
+const _headWorldPos = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 const HorrorPostShader = {
@@ -69,8 +69,10 @@ const HorrorPostShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uDanger: { value: 0 },
-    uGrain: { value: 0.045 },
+    uGrain: { value: 0.005 },
     uPowerOn: { value: 0 },
+    uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uSharp: { value: 0.36 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -85,6 +87,8 @@ const HorrorPostShader = {
     uniform float uDanger;
     uniform float uGrain;
     uniform float uPowerOn;
+    uniform vec2 uTexel;
+    uniform float uSharp;
     varying vec2 vUv;
 
     float rand(vec2 co) {
@@ -95,24 +99,42 @@ const HorrorPostShader = {
       vec2 centered = vUv - 0.5;
       float dist = length(centered);
 
-      // Subtle chromatic aberration intensifies under danger
-      float chroma = 0.0014 + uDanger * 0.0045;
+      // Subtle optical edge chromatic aberration scaling slightly with danger
+      float chroma = 0.0006 + uDanger * 0.0044;
       float r = texture2D(tDiffuse, vUv + centered * chroma * dist).r;
-      float g = texture2D(tDiffuse, vUv).g;
+      vec3 cCenter = texture2D(tDiffuse, vUv).rgb;
       float b = texture2D(tDiffuse, vUv - centered * chroma * dist).b;
-      vec3 col = vec3(r, g, b);
+      vec3 col = vec3(r, cCenter.g, b);
 
-      // Cold Soviet teal-steel shadows vs warm sodium highlights
-      vec3 shadowTint = mix(vec3(0.92, 0.99, 1.04), vec3(1.04, 0.94, 0.88), uPowerOn);
-      col *= shadowTint;
+      // Fast 4-tap unsharp mask micro-sharpening: makes rivets, brick mortar, cracks & signs razor-sharp!
+      vec3 blur =
+        texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb +
+        texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb +
+        texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb +
+        texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+      blur *= 0.25;
+      vec3 sharpDelta = clamp(col - blur, -0.18, 0.18);
+      col = max(col + sharpDelta * uSharp, 0.0);
 
-      // Subtle horror vignette + crimson edge pulse when Denis is near
-      float vig = smoothstep(0.96, 0.34, dist * (1.12 + uDanger * 0.16));
-      col *= mix(0.36, 1.0, vig);
-      col.r += smoothstep(0.38, 0.82, dist) * uDanger * (0.28 + 0.14 * sin(uTime * 11.0));
+      // Clean filmic S-curve preserving deep shadows & glowing highlights without grey haze
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      vec3 shoulder = col / (col + 0.85);
+      col = mix(col, shoulder * 1.38, 0.24);
+      vec3 sCurve = col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0));
+      col = mix(col, sCurve, 0.20);
 
-      // Film grain
-      float n = (rand(vUv * 850.0 + fract(uTime * 7.13)) - 0.5) * uGrain;
+      // Deep cinema split-toning: cold steel-slate shadows vs warm sodium/molten highlights
+      vec3 coldShadow = mix(vec3(0.76, 0.90, 1.06), vec3(0.92, 0.91, 0.89), uPowerOn);
+      vec3 warmHigh = vec3(1.08, 0.97, 0.86);
+      col *= mix(coldShadow, warmHigh, smoothstep(0.05, 0.58, lum));
+
+      // Gentle optical vignette + crimson pulse when Denis stalks close
+      float vig = smoothstep(1.02, 0.34, dist * (1.06 + uDanger * 0.2));
+      col *= mix(0.42, 1.0, vig);
+      col.r += smoothstep(0.35, 0.84, dist) * uDanger * (0.28 + 0.14 * sin(uTime * 11.0));
+
+      // Ultra-fine film micro-grain (never muddy on dark floors!)
+      float n = (rand(vUv * 1200.0 + fract(uTime * 7.13)) - 0.5) * uGrain;
       col += n;
 
       gl_FragColor = vec4(max(col, 0.0), 1.0);
@@ -160,6 +182,14 @@ export class FactoryGameEngine {
   private hemiLight: THREE.HemisphereLight;
   private dynamicLights: THREE.PointLight[] = [];
   private sparkPoolLight: THREE.PointLight;
+  private industrialEnv: { texture: THREE.Texture; dispose: () => void } | null = null;
+  private flashlightCookieTex: THREE.CanvasTexture | null = null;
+  private isTouchHardware = false;
+  private lightSortAccum = 1.0;
+  private sortedLightEntries: BuiltFactory['animatedLights'] = [];
+  private warmupFrames = 0;
+  private readyCalled = false;
+  private onReadyCb?: () => void;
 
   // Game State
   private phase: GamePhase = 'menu';
@@ -230,7 +260,7 @@ export class FactoryGameEngine {
   private denisYaw = 0;
   private denisForm: DenisForm = 'human';
   private denisState: DenisState = 'patrol';
-  private denisPath: GridPoint[] = [];
+  private denisPath: Array<{ x: number; z: number }> = [];
   private denisPathTimer = 0;
   private denisAlertTimer = 0;
   private denisTargetX = 0;
@@ -241,6 +271,16 @@ export class FactoryGameEngine {
   private denisLunge = 0;
   private denisDanger = 0;
   private denisSpeed = 0;
+  private denisStuckX = 0;
+  private denisStuckZ = 0;
+  private denisStuckTimer = 0;
+  private denisSideDir = 1;
+  private jumpscareTime = 0;
+  private readonly jumpscareDuration = 1.55;
+  private jumpscareFlash = 0;
+  private jumpscareCamDirX = 0;
+  private jumpscareCamDirZ = 1;
+  private jumpscareLight: THREE.PointLight;
 
   // Subtitle
   private subtitle: ActiveSubtitle | null = null;
@@ -265,11 +305,18 @@ export class FactoryGameEngine {
     container: HTMLElement,
     initialSettings: GameSettings,
     onHudUpdate: (state: GameHudState) => void,
+    onReady?: () => void,
   ) {
     this.container = container;
     this.settings = { ...initialSettings };
     this.onHudUpdate = onHudUpdate;
+    this.onReadyCb = onReady;
     this.isSoftwareGl = detectSoftwareGl();
+    this.isTouchHardware =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(pointer: coarse)').matches ||
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0);
 
     // Load persisted best time & read notes
     try {
@@ -281,31 +328,31 @@ export class FactoryGameEngine {
       // Ignore storage failures
     }
 
-    // Create renderer with software WebGL guard
+    // Create renderer with software WebGL & mobile GPU guard
+    const useAA = !this.isSoftwareGl && !(this.isTouchHardware && (window.devicePixelRatio || 1) > 1.25);
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: useAA,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene + deep Soviet night horror fog (large silhouettes stay barely readable without flashlight)
+    // Scene + deep atmospheric Soviet night fog (clear silhouettes, crisp depth separation)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x05080b);
-    this.scene.fog = new THREE.FogExp2(0x05080b, 0.029);
+    this.scene.background = new THREE.Color(0x03060a);
+    this.scene.fog = new THREE.FogExp2(0x03060a, 0.023);
 
-    // Subtle studio reflection map so metals glint softly in the dark instead of glowing
+    // Custom moody night industrial PMREM map (sodium strips, cyan bays, fiery furnace glow — NO white studio wash!)
     try {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      this.scene.environmentIntensity = 0.19;
-      pmrem.dispose();
+      this.industrialEnv = createIndustrialEnvironment(this.renderer);
+      this.scene.environment = this.industrialEnv.texture;
+      this.scene.environmentIntensity = 0.88;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -315,33 +362,29 @@ export class FactoryGameEngine {
     this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
     this.scene.add(this.camera);
 
-    // Moody low-light foundation: genuinely dark, yet doorways & walls remain navigable without flashlight
-    this.hemiLight = new THREE.HemisphereLight(0x3f566e, 0x1a1512, 0.44);
+    // High-contrast moody low-light base: rich cold shadows letting practicals & molten iron sing
+    this.hemiLight = new THREE.HemisphereLight(0x3b5878, 0x160f0c, 0.36);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x6382a3, 0.32);
+    const moonKey = new THREE.DirectionalLight(0x6388b5, 0.24);
     moonKey.position.set(45, 80, 35);
-    if (!this.isSoftwareGl && this.settings.quality === 'high') {
-      moonKey.castShadow = true;
-      moonKey.shadow.mapSize.set(1024, 1024);
-      moonKey.shadow.bias = -0.0005;
-      moonKey.shadow.normalBias = 0.02;
-    }
     this.scene.add(moonKey);
 
-    // Fast 6-light dynamic pool (tracks nearest active fixtures to camera!)
-    for (let i = 0; i < 6; i++) {
-      const pl = new THREE.PointLight(0xffffff, 0, 28, 1.5);
+    // Fast dynamic light pool (6 lights on touch/mobile GPUs for smooth FPS, 8 on desktop!)
+    const lightPoolCount = this.isTouchHardware ? 6 : 8;
+    for (let i = 0; i < lightPoolCount; i++) {
+      const pl = new THREE.PointLight(0xffffff, 0, 32, 1.8);
       this.scene.add(pl);
       this.dynamicLights.push(pl);
     }
-    this.sparkPoolLight = new THREE.PointLight(0xffb552, 0, 10, 2);
+    this.sparkPoolLight = new THREE.PointLight(0xffb552, 0, 12, 2);
     this.scene.add(this.sparkPoolLight);
 
     // Build factory map, PBR materials, 3D scene & Denis model
     this.map = createFactoryMap();
     this.mats = createFactoryMaterials(this.renderer);
     this.factory = buildFactoryScene(this.map, this.mats, this.isSoftwareGl);
+    this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
 
     this.denis = createDenisModel(this.mats.contactShadowTex);
@@ -363,16 +406,34 @@ export class FactoryGameEngine {
     });
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // Strong, crisp tactical flashlight emanating directly from held flashlight lens
-    this.flashlight = new THREE.SpotLight(0xfff0d0, 82, 36, Math.PI / 4.8, 0.55, 1.4);
-    this.flashlight.position.set(0.24, -0.22, -0.58);
+    // Realistic Soviet aluminum-reflector flashlight with projected lens cookie gobo & crisp shadows!
+    this.flashlight = new THREE.SpotLight(0xfff0d1, 118, 44, Math.PI / 4.3, 0.62, 1.48);
+    this.flashlightCookieTex = createFlashlightCookieTexture();
+    this.flashlight.map = this.flashlightCookieTex;
+    this.flashlight.position.set(0.24, -0.22, -0.64);
     this.flashlight.target.position.set(0, -0.06, -10);
+    if (!this.isSoftwareGl && this.settings.quality !== 'low') {
+      this.flashlight.castShadow = true;
+      const sm =
+        this.settings.quality === 'high' && !this.isTouchHardware ? 1024 : 512;
+      this.flashlight.shadow.mapSize.set(sm, sm);
+      this.flashlight.shadow.camera.near = 0.28;
+      this.flashlight.shadow.camera.far = 36;
+      this.flashlight.shadow.bias = -0.00045;
+      this.flashlight.shadow.normalBias = 0.025;
+      this.flashlight.shadow.focus = 1;
+    }
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
 
     this.flashlightBounce = new THREE.PointLight(0xe6d3b8, 2.0, 6.2, 2);
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
+
+    // Stark close-up chiaroscuro key light activated ONLY during jumpscare face lunge
+    this.jumpscareLight = new THREE.PointLight(0xffcfb0, 0, 5.2, 1.8);
+    this.jumpscareLight.position.set(0.24, 0.14, -0.18);
+    this.camera.add(this.jumpscareLight);
 
     // Post-processing pipeline (skipped on software WebGL for smooth responsiveness)
     if (!this.isSoftwareGl) {
@@ -402,9 +463,14 @@ export class FactoryGameEngine {
 
   private getTargetPixelRatio(): number {
     const dpr = window.devicePixelRatio || 1;
+    if (this.isTouchHardware) {
+      if (this.settings.quality === 'low') return Math.min(0.85, dpr);
+      if (this.settings.quality === 'medium') return Math.min(1.0, dpr);
+      return Math.min(1.2, dpr);
+    }
     if (this.settings.quality === 'low') return Math.min(1, dpr);
-    if (this.settings.quality === 'medium') return Math.min(1.5, dpr);
-    return Math.min(2, dpr);
+    if (this.settings.quality === 'medium') return Math.min(1.25, dpr);
+    return Math.min(1.65, dpr);
   }
 
   private setupPostProcessing() {
@@ -413,16 +479,20 @@ export class FactoryGameEngine {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
+    // Half-resolution bloom cuts GPU post-processing fillrate cost by ~75% with smoother glow!
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(w, h),
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
       this.settings.quality === 'low' ? 0.14 : 0.34,
-      0.5,
-      0.82,
+      0.48,
+      0.74,
     );
     this.composer.addPass(this.bloomPass);
 
     this.postPass = new ShaderPass(HorrorPostShader);
-    this.postPass.uniforms.uGrain.value = this.settings.quality === 'high' ? 0.05 : 0.02;
+    const pr = this.renderer.getPixelRatio();
+    this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
+    this.postPass.uniforms.uSharp.value = this.settings.quality === 'low' ? 0.18 : 0.38;
+    this.postPass.uniforms.uGrain.value = this.settings.quality === 'high' ? 0.005 : 0.002;
     this.composer.addPass(this.postPass);
 
     this.composer.addPass(new OutputPass());
@@ -458,6 +528,11 @@ export class FactoryGameEngine {
     this.bolts = this.boltsMax;
     this.boltRechargeTimer = 0;
     this.camShake = 0;
+    this.jumpscareTime = 0;
+    this.jumpscareFlash = 0;
+    this.jumpscareLight.intensity = 0;
+    this.camera.fov = 72;
+    this.camera.updateProjectionMatrix();
     this.monsterGrowlCooldown = 6.0;
     for (const b of this.activeBolts) this.scene.remove(b.mesh);
     this.activeBolts = [];
@@ -677,10 +752,15 @@ export class FactoryGameEngine {
       this.renderer.setPixelRatio(this.getTargetPixelRatio());
       this.renderer.shadowMap.enabled = next.quality !== 'low';
       if (this.bloomPass) {
-        this.bloomPass.strength = next.quality === 'low' ? 0.14 : next.quality === 'medium' ? 0.28 : 0.36;
+        this.bloomPass.strength = next.quality === 'low' ? 0.14 : next.quality === 'medium' ? 0.28 : 0.34;
       }
       if (this.postPass) {
-        this.postPass.uniforms.uGrain.value = next.quality === 'high' ? 0.05 : 0.02;
+        const w = this.container.clientWidth || window.innerWidth;
+        const h = this.container.clientHeight || window.innerHeight;
+        const pr = this.renderer.getPixelRatio();
+        this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
+        this.postPass.uniforms.uSharp.value = next.quality === 'low' ? 0.18 : 0.38;
+        this.postPass.uniforms.uGrain.value = next.quality === 'high' ? 0.005 : 0.002;
       }
     }
   }
@@ -750,7 +830,11 @@ export class FactoryGameEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(w, h);
+      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    }
+    if (this.postPass) {
+      const pr = this.renderer.getPixelRatio();
+      this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
     }
   };
 
@@ -889,10 +973,15 @@ export class FactoryGameEngine {
     }
   }
 
+  private onFirstUserGesture = () => {
+    this.audio.unlock();
+  };
+
   private bindEvents() {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('pointerdown', this.onFirstUserGesture, { once: true, passive: true });
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
@@ -1097,21 +1186,31 @@ export class FactoryGameEngine {
     }
   }
 
-  // --- DENIS AI ---
+  // --- DENIS AI (prop-aware 3x sub-grid A* + whisker steering + stuck recovery!) ---
   private alertDenis(tx: number, tz: number, strong: boolean) {
     this.denisTargetX = tx;
     this.denisTargetZ = tz;
-    this.denisPath = this.map.findPath(this.denisX, this.denisZ, tx, tz);
-    this.denisPathTimer = 1.0;
+    this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, tx, tz);
+    this.denisPathTimer = 0.7;
     if (strong || this.denisState !== 'hunt') {
       this.denisState = 'investigate';
-      this.denisAlertTimer = 9.0;
+      this.denisAlertTimer = 9.5;
       if (this.denisLineCooldown <= 0) {
         this.denisLineCooldown = 7.5;
         const pool = this.denisForm === 'monster' ? MONSTER_HUNT_LINES : DENIS_INVESTIGATE_LINES;
         this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)], true);
       }
     }
+  }
+
+  private pickNextPatrolTarget() {
+    this.denisPatrolIdx = (this.denisPatrolIdx + 1) % this.map.patrolPoints.length;
+    const nextP = this.map.patrolPoints[this.denisPatrolIdx];
+    const nextW = this.map.cellToWorld(nextP.cx, nextP.cz);
+    this.denisTargetX = nextW.x;
+    this.denisTargetZ = nextW.z;
+    this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, nextW.x, nextW.z);
+    this.denisPathTimer = 1.6;
   }
 
   private updateDenis(dt: number) {
@@ -1153,24 +1252,22 @@ export class FactoryGameEngine {
       this.denisState = 'hunt';
       this.denisTargetX = this.playerX;
       this.denisTargetZ = this.playerZ;
-      this.denisAlertTimer = 6.5;
+      this.denisAlertTimer = 7.0;
     } else if (hearsPlayer && this.denisState !== 'hunt') {
       this.alertDenis(this.playerX, this.playerZ, false);
     }
 
-    // State speed & goal selection
-    let targetSpeed = (this.powerRestored ? 4.3 : 3.2) * monsterBoost;
+    // State speed & A* goal selection
+    let targetSpeed = (this.powerRestored ? 4.3 : 3.3) * monsterBoost;
     if (this.denisState === 'patrol') {
       const pp = this.map.patrolPoints[this.denisPatrolIdx];
       const pw = this.map.cellToWorld(pp.cx, pp.cz);
       if (Math.hypot(pw.x - this.denisX, pw.z - this.denisZ) < 2.2) {
-        this.denisPatrolIdx = (this.denisPatrolIdx + 1) % this.map.patrolPoints.length;
-      }
-      if (this.denisPathTimer <= 0 || this.denisPath.length === 0) {
-        const nextP = this.map.patrolPoints[this.denisPatrolIdx];
-        const nextW = this.map.cellToWorld(nextP.cx, nextP.cz);
-        this.denisPath = this.map.findPath(this.denisX, this.denisZ, nextW.x, nextW.z);
+        this.pickNextPatrolTarget();
+      } else if (this.denisPathTimer <= 0 || this.denisPath.length === 0) {
+        this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, pw.x, pw.z);
         this.denisPathTimer = 1.6;
+        if (this.denisPath.length === 0) this.pickNextPatrolTarget();
       }
       if (this.denisLineCooldown <= 0 && distToPlayer < 34) {
         this.denisLineCooldown = 14 + Math.random() * 6;
@@ -1178,13 +1275,13 @@ export class FactoryGameEngine {
         this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)]);
       }
     } else if (this.denisState === 'investigate' || this.denisState === 'search') {
-      targetSpeed = (this.powerRestored ? 5.0 : 4.0) * monsterBoost;
+      targetSpeed = (this.powerRestored ? 5.1 : 4.1) * monsterBoost;
       this.denisAlertTimer -= dt;
-      if (this.denisPathTimer <= 0) {
-        this.denisPath = this.map.findPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
-        this.denisPathTimer = 1.0;
+      if (this.denisPathTimer <= 0 || this.denisPath.length === 0) {
+        this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
+        this.denisPathTimer = 0.85;
       }
-      if (Math.hypot(this.denisTargetX - this.denisX, this.denisTargetZ - this.denisZ) < 2.2 || this.denisAlertTimer <= 0) {
+      if (Math.hypot(this.denisTargetX - this.denisX, this.denisTargetZ - this.denisZ) < 2.0 || this.denisAlertTimer <= 0) {
         if (this.denisState === 'investigate') {
           this.denisState = 'search';
           this.denisAlertTimer = 5.0;
@@ -1195,14 +1292,15 @@ export class FactoryGameEngine {
           }
         } else {
           this.denisState = 'patrol';
+          this.pickNextPatrolTarget();
         }
       }
     } else if (this.denisState === 'hunt') {
       targetSpeed = (this.powerRestored ? 6.4 : 5.4) * monsterBoost;
       this.denisAlertTimer -= dt;
       if (this.denisPathTimer <= 0) {
-        this.denisPath = this.map.findPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
-        this.denisPathTimer = 0.45;
+        this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
+        this.denisPathTimer = 0.35;
       }
       if (!hasLos && this.denisAlertTimer <= 0) {
         this.denisState = 'search';
@@ -1210,55 +1308,123 @@ export class FactoryGameEngine {
       }
     }
 
-    // Move along BFS waypoint or straight when LOS
+    // Move straight ONLY if path to target is genuinely clear of ALL walls AND machines; otherwise follow smoothed A*!
     let moveX = 0;
     let moveZ = 0;
-    if (this.denisState === 'hunt' && hasLos && !this.hidingLocker) {
+    const directClear =
+      this.denisState === 'hunt' &&
+      !this.hidingLocker &&
+      hasLos &&
+      this.map.hasClearMoveLine(this.denisX, this.denisZ, this.playerX, this.playerZ, 0.54);
+
+    if (directClear) {
       moveX = this.playerX - this.denisX;
       moveZ = this.playerZ - this.denisZ;
-    } else if (this.denisPath.length > 0) {
-      const wp = this.map.cellToWorld(this.denisPath[0].cx, this.denisPath[0].cz);
-      moveX = wp.x - this.denisX;
-      moveZ = wp.z - this.denisZ;
-      if (Math.hypot(moveX, moveZ) < 1.15) {
-        this.denisPath.shift();
+    } else {
+      // Advance past reached waypoints smoothly
+      while (this.denisPath.length > 0) {
+        const wp = this.denisPath[0];
+        if (Math.hypot(wp.x - this.denisX, wp.z - this.denisZ) < 1.05) {
+          this.denisPath.shift();
+        } else {
+          break;
+        }
+      }
+      if (this.denisPath.length > 0) {
+        const wp = this.denisPath[0];
+        moveX = wp.x - this.denisX;
+        moveZ = wp.z - this.denisZ;
       }
     }
 
     const len = Math.hypot(moveX, moveZ);
+    const bodyRadius = 0.52;
     if (len > 0.05) {
-      const nx = moveX / len;
-      const nz = moveZ / len;
-      const candX = this.denisX + nx * targetSpeed * dt;
-      const candZ = this.denisZ + nz * targetSpeed * dt;
-      if (!this.map.isSolidWorld(candX, this.denisZ, 0.62)) {
-        this.denisX = candX;
+      const baseNx = moveX / len;
+      const baseNz = moveZ / len;
+      const stepDist = targetSpeed * dt;
+
+      // Angled whisker steering so Denis gracefully slides around unexpected corners, pillars & machines!
+      let chosenNx = baseNx;
+      let chosenNz = baseNz;
+      let moved = false;
+      const angles = [0, 0.45 * this.denisSideDir, -0.45 * this.denisSideDir, 0.9 * this.denisSideDir, -0.9 * this.denisSideDir, 1.36 * this.denisSideDir, -1.36 * this.denisSideDir, 1.85 * this.denisSideDir, -1.85 * this.denisSideDir];
+      for (let i = 0; i < angles.length; i++) {
+        const ang = angles[i];
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const tx = baseNx * ca - baseNz * sa;
+        const tz = baseNx * sa + baseNz * ca;
+        const probe = Math.max(stepDist, 0.34);
+        if (!this.map.isSolidWorld(this.denisX + tx * probe, this.denisZ + tz * probe, bodyRadius)) {
+          chosenNx = tx;
+          chosenNz = tz;
+          this.denisX += tx * stepDist;
+          this.denisZ += tz * stepDist;
+          moved = true;
+          break;
+        }
       }
-      if (!this.map.isSolidWorld(this.denisX, candZ, 0.62)) {
-        this.denisZ = candZ;
+      if (!moved) {
+        // Axis-slide fallback
+        const cx = this.denisX + baseNx * stepDist;
+        const cz = this.denisZ + baseNz * stepDist;
+        if (!this.map.isSolidWorld(cx, this.denisZ, bodyRadius)) {
+          this.denisX = cx;
+          moved = true;
+        }
+        if (!this.map.isSolidWorld(this.denisX, cz, bodyRadius)) {
+          this.denisZ = cz;
+          moved = true;
+        }
       }
-      const targetYaw = Math.atan2(nx, nz);
+
+      // Stuck detector: force instant A* re-route + flip preferred bypass side if barely progressing!
+      this.denisStuckTimer += dt;
+      if (this.denisStuckTimer >= 0.5) {
+        const movedDist = Math.hypot(this.denisX - this.denisStuckX, this.denisZ - this.denisStuckZ);
+        if (movedDist < 0.28) {
+          this.denisSideDir = -this.denisSideDir;
+          this.denisPathTimer = 0;
+          if (this.denisState === 'patrol') {
+            this.pickNextPatrolTarget();
+          } else {
+            this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
+          }
+        }
+        this.denisStuckX = this.denisX;
+        this.denisStuckZ = this.denisZ;
+        this.denisStuckTimer = 0;
+      }
+
+      const targetYaw = Math.atan2(chosenNx, chosenNz);
       let dYaw = targetYaw - this.denisYaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      this.denisYaw += dYaw * Math.min(1, dt * 7.5);
-      this.denisSpeed = targetSpeed;
+      this.denisYaw += dYaw * Math.min(1, dt * 8.5);
+      this.denisSpeed = moved ? targetSpeed : 0;
 
       // Heavy metallic footsteps audible through walls + subtle proximity tremor
-      this.denisFootstepTimer -= dt;
-      if (this.denisFootstepTimer <= 0) {
-        this.denisFootstepTimer = this.denisState === 'hunt' ? 0.34 : 0.56;
-        const prox = Math.max(0, 1 - distToPlayer / 32);
-        if (prox > 0.05) {
-          this.audio.playFootstep(true, prox, this.denisState === 'hunt' || isMonster);
-          if (distToPlayer < 16) {
-            const amp = (1 - distToPlayer / 16) * (isMonster ? 0.095 : 0.045);
-            this.camShake = Math.max(this.camShake, amp);
+      if (moved) {
+        this.denisFootstepTimer -= dt;
+        if (this.denisFootstepTimer <= 0) {
+          this.denisFootstepTimer = this.denisState === 'hunt' ? 0.34 : 0.56;
+          const prox = Math.max(0, 1 - distToPlayer / 32);
+          if (prox > 0.05) {
+            this.audio.playFootstep(true, prox, this.denisState === 'hunt' || isMonster);
+            if (distToPlayer < 16) {
+              const amp = (1 - distToPlayer / 16) * (isMonster ? 0.095 : 0.045);
+              this.camShake = Math.max(this.camShake, amp);
+            }
           }
         }
       }
     } else {
       this.denisSpeed = 0;
+      // Creepy scanning head turn while searching in place
+      if (this.denisState === 'search') {
+        this.denisYaw += Math.sin(this.simTime * 2.1) * dt * 1.4;
+      }
     }
 
     // Eerie low-frequency growl when Monster Denis stalks nearby
@@ -1293,12 +1459,53 @@ export class FactoryGameEngine {
   }
 
   private triggerCaught() {
-    this.phase = 'caught';
+    this.phase = 'jumpscare';
     this.denisState = 'caught';
     this.denisLunge = 1;
+    this.jumpscareTime = 0;
+    this.jumpscareFlash = 1;
     this.hidingLocker = null;
+    this.subtitle = null;
     this.exitPointerLockSafe();
-    this.audio.playJumpscare();
+
+    // Pick a GUARANTEED unobstructed camera direction facing straight at Denis's face!
+    const prefDx = this.playerX - this.denisX;
+    const prefDz = this.playerZ - this.denisZ;
+    const prefLen = Math.hypot(prefDx, prefDz);
+    const baseAngle = prefLen > 0.05 ? Math.atan2(prefDx, prefDz) : this.yaw + Math.PI;
+    const checkDist = this.denisForm === 'monster' ? 1.85 : 1.45;
+    let chosenAng = baseAngle;
+    for (let i = 0; i < 8; i++) {
+      const ang = baseAngle + i * (Math.PI / 4);
+      const sx = this.denisX + Math.sin(ang) * checkDist;
+      const sz = this.denisZ + Math.cos(ang) * checkDist;
+      if (!this.map.isSolidWorld(sx, sz, 0.25) && this.map.hasClearMoveLine(this.denisX, this.denisZ, sx, sz, 0.2)) {
+        chosenAng = ang;
+        break;
+      }
+    }
+    this.jumpscareCamDirX = Math.sin(chosenAng);
+    this.jumpscareCamDirZ = Math.cos(chosenAng);
+    // Spin Denis DEAD-ON toward the camera immediately!
+    this.denisYaw = chosenAng;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.denis.root.rotation.y = this.denisYaw;
+
+    this.audio.playJumpscare(this.denisForm === 'monster');
+    try {
+      navigator.vibrate?.([140, 40, 260, 50, 180]);
+    } catch {
+      // ignore unsupported vibration API
+    }
+    this.emitHud();
+  }
+
+  private finishJumpscare() {
+    this.phase = 'caught';
+    this.jumpscareFlash = 0;
+    this.jumpscareLight.intensity = 0;
+    this.camera.fov = 72;
+    this.camera.updateProjectionMatrix();
     this.showSubtitle(
       this.getDenisSpeaker(),
       this.denisForm === 'monster' ? MONSTER_CAUGHT_LINE : DENIS_CAUGHT_LINE,
@@ -1421,8 +1628,8 @@ export class FactoryGameEngine {
         ? 0.28
         : 1;
     const lightMult = lowFlicker * emiWave;
-    this.flashlight.intensity = this.flashlightOn ? 82 * lightMult : 0;
-    this.flashlightBounce.intensity = this.flashlightOn ? 2.0 * lightMult : 0.16;
+    this.flashlight.intensity = this.flashlightOn ? 98 * lightMult : 0;
+    this.flashlightBounce.intensity = this.flashlightOn ? 2.4 * lightMult : 0.22;
 
     // Cooldowns & bolt auto-recharge
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
@@ -1518,23 +1725,30 @@ export class FactoryGameEngine {
       }
     }
 
-    // Assign closest 6 fixtures to active WebGL PointLight pool
-    const sorted = this.factory.animatedLights
-      .map((entry) => {
-        const dx = entry.x - cx;
-        const dz = entry.z - cz;
-        return { entry, d2: dx * dx + dz * dz };
-      })
-      .sort((a, b) => a.d2 - b.d2);
+    // Re-sort nearest active light fixtures ~6.5x/sec instead of allocating/sorting every single frame!
+    this.lightSortAccum += dt;
+    if (this.lightSortAccum >= 0.15 || this.sortedLightEntries.length === 0) {
+      this.lightSortAccum = 0;
+      this.sortedLightEntries = [...this.factory.animatedLights].sort((a, b) => {
+        const da = (a.x - cx) * (a.x - cx) + (a.z - cz) * (a.z - cz);
+        const db = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
+        return da - db;
+      });
+    }
 
     for (let i = 0; i < this.dynamicLights.length; i++) {
       const pl = this.dynamicLights[i];
-      if (i < sorted.length && sorted[i].d2 < 38 * 38) {
-        const e = sorted[i].entry;
-        pl.position.set(e.x, e.y, e.z);
-        pl.color.setHex(e.currentColor);
-        pl.intensity = e.currentIntensity;
-        pl.distance = e.distance;
+      if (i < this.sortedLightEntries.length) {
+        const e = this.sortedLightEntries[i];
+        const d2 = (e.x - cx) * (e.x - cx) + (e.z - cz) * (e.z - cz);
+        if (d2 < 38 * 38) {
+          pl.position.set(e.x, e.y, e.z);
+          pl.color.setHex(e.currentColor);
+          pl.intensity = e.currentIntensity;
+          pl.distance = e.distance;
+        } else {
+          pl.intensity = 0;
+        }
       } else {
         pl.intensity = 0;
       }
@@ -1599,6 +1813,23 @@ export class FactoryGameEngine {
 
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
+
+    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples!
+    for (const wd of this.factory.waterDrips) {
+      wd.phase = (wd.phase + dt * wd.speed) % 1;
+      if (wd.phase < 0.62) {
+        const f = wd.phase / 0.62;
+        wd.drop.visible = true;
+        wd.drop.position.y = wd.ceilY - 0.18 - f * f * (wd.ceilY - 0.18);
+        wd.rippleMat.opacity = 0;
+      } else {
+        wd.drop.visible = false;
+        const rf = (wd.phase - 0.62) / 0.38;
+        const sc = 0.7 + rf * 5.2;
+        wd.ripple.scale.set(sc, sc, 1);
+        wd.rippleMat.opacity = (1 - rf) * 0.44;
+      }
+    }
 
     // Electrical spark bursts (share 1 dynamic spark pool light for max FPS)
     let bestSparkIntensity = 0;
@@ -1927,6 +2158,8 @@ export class FactoryGameEngine {
       pointerLocked: this.pointerLocked,
       objectiveText: this.getObjectiveText(),
       shoutCooldown: this.shoutCooldown / SHOUT_COOLDOWN_SEC,
+      jumpscareProgress: Math.min(1, this.jumpscareTime / this.jumpscareDuration),
+      jumpscareFlash: this.jumpscareFlash,
       isSoftwareGl: this.isSoftwareGl,
     });
   }
@@ -1986,6 +2219,7 @@ export class FactoryGameEngine {
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
       this.updateWorldEffects(dt);
+      this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, true);
     } else if (this.phase === 'cutscene') {
       this.cutsceneTime += dt;
       this.lastCutsceneFrame = evaluateIntroCutscene(
@@ -2030,34 +2264,92 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, this.denisDanger, this.powerRestored, true);
       const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
       this.audio.maybePlayRadarPing(this.simTime, denisDist < 38, this.denisDanger);
-    } else if (this.phase === 'caught') {
-      // Dramatic lunge close-up on Denis's blazing eyes / monster maw!
+    } else if (this.phase === 'jumpscare') {
+      // Bulletproof head-tracked screaming lunge straight into camera — ZERO walls blocking, ZERO clipping!
+      this.jumpscareTime += dt;
+      const p = Math.min(1, this.jumpscareTime / this.jumpscareDuration);
       const isM = this.denisForm === 'monster';
-      const camH = isM ? 2.55 : 1.78;
-      const lookH = isM ? 2.8 : 1.92;
-      const dist = isM ? 2.1 : 1.45;
+
+      this.denis.root.position.set(this.denisX, 0, this.denisZ);
+      this.denis.root.rotation.y = this.denisYaw;
+      this.denis.updateAnimation(this.simTime * 1.45, 0, true, true, 1);
+      this.denis.root.updateMatrixWorld(true);
+      this.denis.head.getWorldPosition(_headWorldPos);
+
+      // Frame slightly lower looking straight into his screaming eyes, goggles, scar & unhinged jaw!
+      const dist = THREE.MathUtils.lerp(isM ? 1.68 : 1.24, isM ? 1.22 : 0.88, Math.min(1, p * 2.2));
+      const shakeAmp = 0.042 + (1 - p) * 0.055;
+      const sx = (Math.random() - 0.5) * shakeAmp;
+      const sy = (Math.random() - 0.5) * shakeAmp;
       this.camera.position.set(
-        this.denisX + Math.sin(this.denisYaw) * dist + (Math.random() - 0.5) * 0.08,
-        camH + (Math.random() - 0.5) * 0.08,
-        this.denisZ + Math.cos(this.denisYaw) * dist,
+        _headWorldPos.x + this.jumpscareCamDirX * dist + sx,
+        _headWorldPos.y - 0.05 + sy,
+        _headWorldPos.z + this.jumpscareCamDirZ * dist,
       );
-      this.camera.lookAt(this.denisX, lookH, this.denisZ);
+      this.camera.lookAt(
+        _headWorldPos.x + sx * 0.35,
+        _headWorldPos.y - 0.02 + sy * 0.35,
+        _headWorldPos.z,
+      );
+      this.camera.rotateZ(Math.sin(this.jumpscareTime * 36) * 0.11 * (1 - p * 0.3));
+      this.camera.fov = 56 + Math.sin(this.jumpscareTime * 28) * 3.5;
+      this.camera.updateProjectionMatrix();
+
+      // Stark high-contrast close-up strobe right on his face!
+      const strobe = Math.sin(this.jumpscareTime * 42) > 0.1 ? 1 : 0.55;
+      this.jumpscareFlash =
+        this.jumpscareTime < 0.11
+          ? 1
+          : this.jumpscareTime > 0.22 && this.jumpscareTime < 0.32
+          ? 0.85
+          : strobe * 0.42 * (1 - p * 0.45);
+      this.jumpscareLight.color.setHex(isM ? 0xff7848 : 0xffe4c4);
+      this.jumpscareLight.intensity = 10.5 + strobe * 11.0;
+
+      this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
-      this.denis.updateAnimation(this.simTime, 0, true, true, 1);
       this.updateWorldEffects(dt);
       this.audio.updateAmbience(this.simTime, 1, this.powerRestored, false);
+
+      if (this.jumpscareTime >= this.jumpscareDuration) {
+        this.finishJumpscare();
+      }
+    } else if (this.phase === 'caught') {
+      // Lingering dark ominous head-tracked close-up behind the death screen
+      const isM = this.denisForm === 'monster';
+      this.denis.root.position.set(this.denisX, 0, this.denisZ);
+      this.denis.root.rotation.y = this.denisYaw;
+      this.denis.updateAnimation(this.simTime, 0, true, true, 0.45);
+      this.denis.root.updateMatrixWorld(true);
+      this.denis.head.getWorldPosition(_headWorldPos);
+
+      const dist = isM ? 2.05 : 1.52;
+      this.camera.position.set(
+        _headWorldPos.x + this.jumpscareCamDirX * dist + (Math.random() - 0.5) * 0.02,
+        _headWorldPos.y - 0.06 + (Math.random() - 0.5) * 0.02,
+        _headWorldPos.z + this.jumpscareCamDirZ * dist,
+      );
+      this.camera.lookAt(_headWorldPos.x, _headWorldPos.y - 0.04, _headWorldPos.z);
+      this.jumpscareLight.color.setHex(0xd96b45);
+      this.jumpscareLight.intensity = 4.2;
+      this.playerBody.root.visible = false;
+      this.playerBody.handGroup.visible = false;
+      this.updateWorldEffects(dt);
+      this.audio.updateAmbience(this.simTime, 0.75, this.powerRestored, false);
     } else {
+      this.jumpscareLight.intensity = 0;
       this.playerBody.root.visible = this.phase === 'paused' && !this.hidingLocker;
       this.playerBody.handGroup.visible = this.phase === 'paused' && !this.hidingLocker;
       this.updateWorldEffects(dt * 0.35);
-      this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false);
+      this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
     }
 
     // Update post shader uniforms
     if (this.postPass) {
       this.postPass.uniforms.uTime.value = this.simTime;
-      this.postPass.uniforms.uDanger.value = this.phase === 'caught' ? 0.95 : this.denisDanger;
+      this.postPass.uniforms.uDanger.value =
+        this.phase === 'jumpscare' || this.phase === 'caught' ? 1.0 : this.denisDanger;
       this.postPass.uniforms.uPowerOn.value = this.powerRestored ? 1.0 : 0.0;
     }
 
@@ -2068,11 +2360,21 @@ export class FactoryGameEngine {
       this.renderer.render(this.scene, this.camera);
     }
 
-    // Emit HUD at ~15Hz (keeps React zero-overhead during 3D frame ticks!)
+    // Emit HUD at ~15Hz (faster ~30Hz during jumpscare for crisp strobe flash!)
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.066) {
+    const emitInterval = this.phase === 'jumpscare' ? 0.032 : 0.066;
+    if (this.hudEmitAccum >= emitInterval) {
       this.hudEmitAccum = 0;
       this.emitHud();
+    }
+
+    // Signal React splash curtain to cross-fade smoothly after 2 warm-up rendered frames
+    if (!this.readyCalled) {
+      this.warmupFrames += 1;
+      if (this.warmupFrames >= 2) {
+        this.readyCalled = true;
+        this.onReadyCb?.();
+      }
     }
 
     if (this.isSoftwareGl) {
@@ -2089,6 +2391,7 @@ export class FactoryGameEngine {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('pointerdown', this.onFirstUserGesture);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
@@ -2103,6 +2406,8 @@ export class FactoryGameEngine {
     this.playerBody.dispose();
     this.factory.dispose();
     this.mats.dispose();
+    this.industrialEnv?.dispose();
+    this.flashlightCookieTex?.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

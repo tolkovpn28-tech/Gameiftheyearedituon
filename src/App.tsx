@@ -55,6 +55,8 @@ const INITIAL_HUD: GameHudState = {
   pointerLocked: false,
   objectiveText: 'Соберите 3 предохранителя (К-1, Р-2, Н-3)',
   shoutCooldown: 0,
+  jumpscareProgress: 0,
+  jumpscareFlash: 0,
   isSoftwareGl: false,
 };
 
@@ -77,24 +79,53 @@ export default function App() {
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
   const [grid, setGrid] = useState<MapGridInfo | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
+  const [engineReady, setEngineReady] = useState(false);
+  const [hideLoader, setHideLoader] = useState(false);
+  const [loadPhase, setLoadPhase] = useState('Подготовка цехов и освещения...');
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
     let engine: FactoryGameEngine | null = null;
-    try {
-      engine = new FactoryGameEngine(el, settings, (nextHud) => {
-        setHud(nextHud);
-      });
-      engineRef.current = engine;
-      setGrid(engine.getMapGridForUi());
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setInitError(msg);
-      console.error('FactoryGameEngine init error:', err);
-    }
+    let cancelled = false;
+    let hideTimer: number | null = null;
+    let startTimer: number | null = null;
+
+    // Yield one paint frame so the dark loading curtain renders crisply BEFORE heavy WebGL build starts!
+    const raf = requestAnimationFrame(() => {
+      startTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setLoadPhase('Сборка Завода №13 и загрузка шейдеров...');
+        try {
+          engine = new FactoryGameEngine(
+            el,
+            settings,
+            (nextHud) => {
+              setHud(nextHud);
+            },
+            () => {
+              if (cancelled) return;
+              setEngineReady(true);
+              hideTimer = window.setTimeout(() => {
+                if (!cancelled) setHideLoader(true);
+              }, 720);
+            },
+          );
+          engineRef.current = engine;
+          setGrid(engine.getMapGridForUi());
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setInitError(msg);
+          console.error('FactoryGameEngine init error:', err);
+        }
+      }, 32);
+    });
 
     return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (startTimer !== null) window.clearTimeout(startTimer);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
       engine?.dispose();
       engineRef.current = null;
     };
@@ -171,6 +202,31 @@ export default function App() {
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onUpdateSettings={handleUpdateSettings}
       />
+
+      {/* Smooth Soviet Terminal Loading Curtain (cross-fades cleanly after GPU warm-up frames) */}
+      {!hideLoader && (
+        <div
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#040608] text-[#ece7dc] transition-opacity duration-700 ease-out ${
+            engineReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
+          <div className="text-[10px] sm:text-xs font-mono-num tracking-[0.26em] text-[#d1a35a]/90 uppercase mb-3">
+            24.10.2007 · 03:17 · Объект №13
+          </div>
+          <h1 className="font-display text-2xl sm:text-4xl tracking-wider text-[#f2ede3] mb-5 text-center px-6">
+            ДЕНИС: <span className="text-[#d1a35a]">ПОСЛЕДНЯЯ</span> СМЕНА
+          </h1>
+          <div className="w-52 sm:w-64 h-[2px] bg-white/12 overflow-hidden mb-3">
+            <div
+              className="h-full bg-[#d1a35a] transition-all duration-700 ease-out"
+              style={{ width: engineReady ? '100%' : '62%' }}
+            />
+          </div>
+          <p className="text-[11px] font-mono-num text-[#98a2ab] tracking-wide">
+            {engineReady ? 'Готово' : loadPhase}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

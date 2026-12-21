@@ -275,6 +275,45 @@ export function GameScreens({
     );
   }
 
+  // --- JUMPSCARE (full-screen visceral lunge strobe BEFORE death screen!) ---
+  if (hud.phase === 'jumpscare') {
+    const blackout = hud.jumpscareProgress > 0.87 ? (hud.jumpscareProgress - 0.87) / 0.13 : 0;
+    const impactFlash = hud.jumpscareProgress < 0.08 ? (1 - hud.jumpscareProgress / 0.08) * 0.45 : 0;
+    const edgePulse = 0.28 + hud.jumpscareFlash * 0.42;
+    return (
+      <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
+        {/* Edge-only crimson framing so Denis's face, eyes & jaw remain 100% visible in center! */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `radial-gradient(ellipse 68% 68% at center, rgba(0, 0, 0, 0) 40%, rgba(165, 14, 8, ${(edgePulse * 0.55).toFixed(2)}) 78%, rgba(10, 0, 0, 0.92) 100%)`,
+          }}
+        />
+        {impactFlash > 0.01 && (
+          <div
+            className="absolute inset-0"
+            style={{ background: `rgba(255, 224, 210, ${impactFlash.toFixed(2)})` }}
+          />
+        )}
+        {/* Subtle CRT scanlines */}
+        <div
+          className="absolute inset-0 opacity-20"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.55) 0px, rgba(0,0,0,0.55) 1px, transparent 1px, transparent 4px)',
+          }}
+        />
+        {/* Hard slam to black right before death screen appears */}
+        {blackout > 0 && (
+          <div
+            className="absolute inset-0 bg-[#050101]"
+            style={{ opacity: Math.min(1, blackout * 1.15) }}
+          />
+        )}
+      </div>
+    );
+  }
+
   // --- CAUGHT ---
   if (hud.phase === 'caught') {
     return (

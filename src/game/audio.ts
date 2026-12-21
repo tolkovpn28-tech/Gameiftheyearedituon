@@ -5,6 +5,8 @@ export class HorrorAudioEngine {
   private reverbGain: GainNode | null = null;
   private droneGain: GainNode | null = null;
   private rumbleGain: GainNode | null = null;
+  private menuPadGain: GainNode | null = null;
+  private menuWindGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -147,6 +149,57 @@ export class HorrorAudioEngine {
       this.sirenGain.connect(this.reverbNode);
       this.sirenOsc.start();
 
+      // Layer 4: Haunting lonely menu soundscape (detuned minor-chord tape pad + howling outside wind)
+      this.menuPadGain = ctx.createGain();
+      this.menuPadGain.gain.value = 0.0;
+      const padLp = ctx.createBiquadFilter();
+      padLp.type = 'lowpass';
+      padLp.frequency.value = 520;
+      const padLfo = ctx.createOscillator();
+      const padLfoG = ctx.createGain();
+      padLfo.frequency.value = 0.09;
+      padLfoG.gain.value = 180;
+      padLfo.connect(padLfoG);
+      padLfoG.connect(padLp.frequency);
+      padLp.connect(this.menuPadGain);
+      this.menuPadGain.connect(this.masterGain);
+      this.menuPadGain.connect(this.reverbNode);
+      padLfo.start();
+
+      // Eerie A-minor/diminished lonely tape-warble chord (Soviet industrial ghost-station mood)
+      [110.0, 130.81, 155.56, 220.6].forEach((f, idx) => {
+        const po = ctx.createOscillator();
+        const pg = ctx.createGain();
+        po.type = idx % 2 === 0 ? 'triangle' : 'sine';
+        po.frequency.value = f;
+        pg.gain.value = idx === 0 ? 0.085 : idx === 3 ? 0.032 : 0.05;
+        po.connect(pg);
+        pg.connect(padLp);
+        po.start();
+      });
+
+      const windSrc = ctx.createBufferSource();
+      windSrc.buffer = this.noiseBuffer;
+      windSrc.loop = true;
+      const windBp = ctx.createBiquadFilter();
+      windBp.type = 'bandpass';
+      windBp.frequency.value = 310;
+      windBp.Q.value = 2.6;
+      const windLfo = ctx.createOscillator();
+      const windLfoG = ctx.createGain();
+      windLfo.frequency.value = 0.075;
+      windLfoG.gain.value = 165;
+      windLfo.connect(windLfoG);
+      windLfoG.connect(windBp.frequency);
+      this.menuWindGain = ctx.createGain();
+      this.menuWindGain.gain.value = 0.0;
+      windSrc.connect(windBp);
+      windBp.connect(this.menuWindGain);
+      this.menuWindGain.connect(this.masterGain);
+      this.menuWindGain.connect(this.reverbNode);
+      windSrc.start();
+      windLfo.start();
+
       this.initialized = true;
     } catch {
       // Ignore blocked audio contexts gracefully
@@ -178,13 +231,25 @@ export class HorrorAudioEngine {
     }
   }
 
-  public updateAmbience(time: number, danger: number, powerRestored: boolean, playing: boolean) {
+  public updateAmbience(
+    time: number,
+    danger: number,
+    powerRestored: boolean,
+    playing: boolean,
+    inMenu = false,
+  ) {
     if (!this.ctx || !this.droneGain || !this.sirenGain || !this.sirenOsc) return;
     const now = this.ctx.currentTime;
-    const droneTarget = playing ? 0.14 + danger * 0.16 : 0.09;
-    this.droneGain.gain.setTargetAtTime(droneTarget, now, 0.25);
+    const droneTarget = playing ? 0.14 + danger * 0.16 : inMenu ? 0.095 : 0.07;
+    this.droneGain.gain.setTargetAtTime(droneTarget, now, 0.35);
     if (this.rumbleGain) {
-      this.rumbleGain.gain.setTargetAtTime(playing ? 0.12 + danger * 0.08 : 0.07, now, 0.3);
+      this.rumbleGain.gain.setTargetAtTime(playing ? 0.12 + danger * 0.08 : inMenu ? 0.085 : 0.06, now, 0.35);
+    }
+    if (this.menuPadGain) {
+      this.menuPadGain.gain.setTargetAtTime(inMenu ? 0.22 : 0.0, now, 0.65);
+    }
+    if (this.menuWindGain) {
+      this.menuWindGain.gain.setTargetAtTime(inMenu ? 0.16 : 0.0, now, 0.55);
     }
 
     if (powerRestored && playing) {
@@ -509,24 +574,151 @@ export class HorrorAudioEngine {
     src.start(now);
   }
 
-  public playJumpscare() {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const freqs = [72, 114, 198, 372, 622, 910, 1280];
-    freqs.forEach((f) => {
-      if (!this.ctx) return;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      osc.frequency.linearRampToValueAtTime(f * 0.52, now + 0.95);
-      g.gain.setValueAtTime(0.15, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
-      osc.connect(g);
-      this.route(g, 0.78);
+  private createDistortionCurve(amount = 48): Float32Array<ArrayBuffer> {
+    const n = 256;
+    const buffer = new ArrayBuffer(n * 4);
+    const curve = new Float32Array(buffer);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((Math.PI + amount) * x) / (Math.PI + amount * Math.abs(x));
+    }
+    return curve;
+  }
+
+  public playJumpscare(isMonster = false) {
+    if (!this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // Dedicated soft-clipping overdrive bus so the jumpscare hits violently without digital crackle
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.createDistortionCurve(isMonster ? 68 : 48);
+    shaper.oversample = '2x';
+    const scareBus = ctx.createGain();
+    scareBus.gain.setValueAtTime(0.95, now);
+    scareBus.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
+    scareBus.connect(shaper);
+    shaper.connect(this.masterGain);
+    this.route(shaper, 0.65);
+
+    // 1. Massive sub-bass chest punch slam
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isMonster ? 112 : 138, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 0.48);
+    subGain.gain.setValueAtTime(0.95, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    sub.connect(subGain);
+    subGain.connect(scareBus);
+    sub.start(now);
+    sub.stop(now + 0.78);
+
+    // 2. Harsh white/brown noise blast transient (pure shock burst!)
+    const blastLen = Math.floor(ctx.sampleRate * 0.95);
+    const blastBuf = ctx.createBuffer(1, blastLen, ctx.sampleRate);
+    const blastData = blastBuf.getChannelData(0);
+    for (let i = 0; i < blastLen; i++) {
+      const k = i / blastLen;
+      const env = Math.pow(1 - k, 1.8);
+      blastData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const blast = ctx.createBufferSource();
+    blast.buffer = blastBuf;
+    const blastBp = ctx.createBiquadFilter();
+    blastBp.type = 'bandpass';
+    blastBp.frequency.setValueAtTime(1950, now);
+    blastBp.frequency.exponentialRampToValueAtTime(420, now + 0.85);
+    blastBp.Q.value = 1.1;
+    const blastGain = ctx.createGain();
+    blastGain.gain.setValueAtTime(0.75, now);
+    blastGain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+    blast.connect(blastBp);
+    blastBp.connect(blastGain);
+    blastGain.connect(scareBus);
+    blast.start(now);
+
+    // 3. Brutal dissonant bowed-metal tritone & minor-second shriek chord
+    const shriekFreqs = isMonster
+      ? [69.3, 103.8, 196.0, 277.2, 415.3, 622.3, 932.3, 1396.9, 1864.7]
+      : [82.4, 155.6, 233.1, 349.2, 587.3, 830.6, 1244.5, 1661.2];
+    shriekFreqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const bp = ctx.createBiquadFilter();
+      osc.type = idx % 3 === 0 ? 'square' : 'sawtooth';
+      osc.frequency.setValueAtTime(f * (1 + (idx % 2 === 0 ? 0.04 : -0.03)), now);
+      osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 1.14 : 0.62), now + 0.24);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.44, now + 1.55);
+      bp.type = 'peaking';
+      bp.frequency.setValueAtTime(1400, now);
+      bp.gain.value = 6;
+      const amp = idx < 2 ? 0.14 : idx < 5 ? 0.11 : 0.075;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(amp, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(scareBus);
       osc.start(now);
-      osc.stop(now + 1.1);
+      osc.stop(now + 1.68);
     });
+
+    // 4. Secondary jarring metallic screech stab at +0.21s (double-shock!)
+    const stabTime = now + 0.21;
+    [311.1, 329.6, 659.3, 1318.5, 2180].forEach((f) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, stabTime);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.56, stabTime + 0.62);
+      g.gain.setValueAtTime(0.001, stabTime);
+      g.gain.linearRampToValueAtTime(0.11, stabTime + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, stabTime + 0.65);
+      osc.connect(g);
+      g.connect(scareBus);
+      osc.start(stabTime);
+      osc.stop(stabTime + 0.7);
+    });
+
+    // 5. Monstrous vocal/industrial roar growl swell underneath
+    const roarA = ctx.createOscillator();
+    const roarB = ctx.createOscillator();
+    const roarLp = ctx.createBiquadFilter();
+    const roarGain = ctx.createGain();
+    roarA.type = 'sawtooth';
+    roarB.type = 'square';
+    roarA.frequency.setValueAtTime(isMonster ? 62 : 84, now);
+    roarA.frequency.exponentialRampToValueAtTime(isMonster ? 32 : 46, now + 1.35);
+    roarB.frequency.setValueAtTime(isMonster ? 44 : 61, now);
+    roarB.frequency.exponentialRampToValueAtTime(24, now + 1.35);
+    roarLp.type = 'lowpass';
+    roarLp.frequency.setValueAtTime(480, now);
+    roarLp.frequency.exponentialRampToValueAtTime(140, now + 1.35);
+    roarGain.gain.setValueAtTime(0.45, now);
+    roarGain.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+    roarA.connect(roarLp);
+    roarB.connect(roarLp);
+    roarLp.connect(roarGain);
+    roarGain.connect(scareBus);
+    roarA.start(now);
+    roarB.start(now);
+    roarA.stop(now + 1.5);
+    roarB.stop(now + 1.5);
+
+    // 6. High ringing tinnitus ear-whine tail fading into the death screen
+    const ear = ctx.createOscillator();
+    const earGain = ctx.createGain();
+    ear.type = 'sine';
+    ear.frequency.setValueAtTime(3450, now + 0.12);
+    ear.frequency.exponentialRampToValueAtTime(2880, now + 2.25);
+    earGain.gain.setValueAtTime(0.0001, now);
+    earGain.gain.linearRampToValueAtTime(0.055, now + 0.35);
+    earGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.3);
+    ear.connect(earGain);
+    earGain.connect(this.masterGain);
+    ear.start(now);
+    ear.stop(now + 2.35);
   }
 
   public playTapeClick() {

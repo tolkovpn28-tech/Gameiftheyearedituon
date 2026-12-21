@@ -45,6 +45,16 @@ export interface TapeRig {
   playing: boolean;
 }
 
+export interface ValveRig {
+  id: string;
+  wheel: THREE.Group;
+  ledMat: THREE.MeshStandardMaterial;
+  dialCtx: CanvasRenderingContext2D;
+  dialTex: THREE.CanvasTexture;
+  targetAngle: number;
+  currentAngle: number;
+}
+
 export interface BuiltFactory {
   root: THREE.Group;
   animatedLights: AnimatedLightEntry[];
@@ -85,6 +95,32 @@ export interface BuiltFactory {
     speed: number;
   }>;
   setTrenchBreak: (amt: number) => void;
+  blastDoorRigs: Array<{
+    id: string;
+    panel: THREE.Group;
+    beaconMat: THREE.MeshStandardMaterial;
+    closedY: number;
+    openY: number;
+  }>;
+  valveRigs: Map<string, ValveRig>;
+  updateValveDial: (id: string, value: number, matched: boolean) => void;
+  clueLedMats: Map<string, THREE.MeshStandardMaterial>;
+  relayRigs: Map<string, { lever: THREE.Group; ledMat: THREE.MeshStandardMaterial }>;
+  puzzleSafeDoor: THREE.Group;
+  puzzleSafeLedMat: THREE.MeshStandardMaterial;
+  puzzleGearMesh: THREE.Group;
+  puzzleMechGears: THREE.Group[];
+  puzzleMechInsertedGear: THREE.Mesh;
+  puzzleMechStatusMat: THREE.MeshStandardMaterial;
+  descentBeaconMat: THREE.MeshStandardMaterial;
+  trapPartMeshes: Map<string, THREE.Group>;
+  installedPartMeshes: Map<string, THREE.Mesh>;
+  pressRam: THREE.Group;
+  pressArcGroup: THREE.Group;
+  pressStatusMat: THREE.MeshStandardMaterial;
+  pressBeaconMat: THREE.MeshStandardMaterial;
+  pressFloorRingMat: THREE.MeshBasicMaterial;
+  pressLight: THREE.PointLight;
   dispose: () => void;
 }
 
@@ -653,6 +689,8 @@ export function buildFactoryScene(
   addRoofSlab(20, 1, 28, 32, WALL_HEIGHT);
   addRoofSlab(10, 1, 19, 9, WALL_HEIGHT);
   addRoofSlab(10, 23, 19, 32, WALL_HEIGHT);
+  // Middle Puzzle Wing, Expanded East Wing & Deep Descent Shaft roof slabs
+  addRoofSlab(29, 1, 61, 32, WALL_HEIGHT);
 
   // Heavy exposed ceiling cross-ribs across corridors & wings for architectural depth
   const beamGeoZ = trackGeo(new THREE.BoxGeometry(0.32, 0.42, 24));
@@ -1053,7 +1091,7 @@ export function buildFactoryScene(
   // Verified solid wall coordinates: West wall face x = 2.0, East wall face x = 114.0, North face of wall row 23 z = 90.0
   addExhaustFanWorld(2.02, 16.5 * CELL_SIZE, 4.7, Math.PI / 2);     // Boiler west wall
   addExhaustFanWorld(2.02, 4.5 * CELL_SIZE, 4.6, Math.PI / 2);      // Pump west wall
-  addExhaustFanWorld(113.98, 15.0 * CELL_SIZE, 4.7, -Math.PI / 2);  // RMC east wall
+  addExhaustFanWorld(113.98, 12.6 * CELL_SIZE, 4.7, -Math.PI / 2);  // RMC east wall (north of chase door)
   addExhaustFanWorld(113.98, 5.0 * CELL_SIZE, 4.6, -Math.PI / 2);   // Storage east wall
   addExhaustFanWorld(11.6 * CELL_SIZE, 89.98, 4.7, Math.PI);        // Main Hall south-west wall block (11..12, 23)
   addExhaustFanWorld(17.4 * CELL_SIZE, 89.98, 4.7, Math.PI);        // Main Hall south-east wall block (17..18, 23)
@@ -1773,6 +1811,9 @@ export function buildFactoryScene(
       rg.add(shoe);
     }
     root.add(rg);
+    const halfLen = len * 0.5;
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addCollider(p.x, p.z, isRot ? 0.22 : halfLen, isRot ? halfLen : 0.22);
   };
   addRail(12.0, 4.9, 3.1, 0);
   addRail(17.0, 4.9, 3.1, 0);
@@ -3595,6 +3636,794 @@ export function buildFactoryScene(
   // NOTE: No glowing floor chevron markers painted on the 3D world — all objective markers live solely on Radar / Map!
   const floorArrowMats: THREE.MeshBasicMaterial[] = [];
 
+  // =========================================================================
+  // --- 9. EXPANDED EAST WING: BLAST DOORS, FITTERS, LATHE & HV PRESS HALL ---
+  // =========================================================================
+  const blastDoorRigs: BuiltFactory['blastDoorRigs'] = [];
+  const trapPartMeshes = new Map<string, THREE.Group>();
+  const installedPartMeshes = new Map<string, THREE.Mesh>();
+
+  // 9A. 3 Sealed Steel Blast Doors (Гермодвери) leading into East Wing
+  for (const door of map.blastDoors) {
+    const dg = new THREE.Group();
+    dg.position.set(door.x, 0, door.z);
+
+    // Overhead hydraulic steel header & frame jambs
+    const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.2, 8.8)), mats.steelDark);
+    header.position.set(0, 6.2, 0);
+    dg.add(header);
+    for (const sz of [-4.15, 4.15]) {
+      const jamb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.35, 7.2, 0.55)), mats.steelRusted);
+      jamb.position.set(0, 3.6, sz);
+      dg.add(jamb);
+    }
+
+    // Sliding armored door leaf
+    const panel = new THREE.Group();
+    const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 5.1, 7.9)), mats.steelDark);
+    slab.position.set(0, 2.55, 0);
+    slab.castShadow = !isSoftwareGl;
+    slab.receiveShadow = true;
+    panel.add(slab);
+    const hazBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.65, 7.7)), mats.hazard);
+    hazBand.position.set(0, 0.65, 0);
+    panel.add(hazBand);
+    for (const ry of [1.8, 3.2, 4.4]) {
+      const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.22, 7.6)), mats.steelRusted);
+      rib.position.set(0, ry, 0);
+      panel.add(rib);
+    }
+    // Hydraulic twin lift pistons
+    for (const pz of [-2.4, 2.4]) {
+      const piston = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 4.6, 8)), chromeMat);
+      piston.position.set(0, 5.1, pz);
+      panel.add(piston);
+    }
+    dg.add(panel);
+
+    // Dual-sided status beacons (red locked -> green unlocked)
+    const beaconMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b1210,
+        emissive: new THREE.Color(0xe62d22),
+        emissiveIntensity: 3.4,
+        roughness: 0.25,
+      }),
+    );
+    for (const sx of [-0.82, 0.82]) {
+      const bulb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.28, 1.4)), beaconMat);
+      bulb.position.set(sx, 5.45, 0);
+      dg.add(bulb);
+
+      const signTex = createWallSignTexture(door.label.toUpperCase(), 'ГЕРМОДВЕРЬ', '#ffad42');
+      signTextures.push(signTex);
+      const signMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.65, metalness: 0.1 }),
+      );
+      const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 0.88)), signMat);
+      sign.position.set(sx, 6.25, 0);
+      sign.rotation.y = sx < 0 ? -Math.PI / 2 : Math.PI / 2;
+      dg.add(sign);
+    }
+
+    root.add(dg);
+    blastDoorRigs.push({ id: door.id, panel, beaconMat, closedY: 0, openY: 4.95 });
+  }
+
+  // 9B. СЛЕСАРНЫЙ ЦЕХ (Fitters / Locksmith Workshop: x=31..44, z=2..10)
+  const addFitterBench = (cx: number, cz: number, rotY = 0) => {
+    const p = map.cellToWorld(cx, cz);
+    const bg = new THREE.Group();
+    bg.position.set(p.x, 0, p.z);
+    bg.rotation.y = rotY;
+    // Heavy angle-iron legs
+    for (const lx of [-1.45, 1.45]) {
+      for (const lz of [-0.48, 0.48]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.92, 0.1)), mats.steelDark);
+        leg.position.set(lx, 0.46, lz);
+        bg.add(leg);
+      }
+    }
+    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.1, 1.16)), mats.steelRusted);
+    top.position.y = 0.94;
+    top.receiveShadow = true;
+    bg.add(top);
+    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.9, 0.06, 0.92)), mats.steelRusted);
+    shelf.position.y = 0.34;
+    bg.add(shelf);
+    // Cast-iron bench vise bolted on corner
+    const viseBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.18, 0.24)), mats.steelDark);
+    viseBase.position.set(1.15, 1.08, 0.22);
+    const viseHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8)), chromeMat);
+    viseHandle.rotation.z = Math.PI / 2;
+    viseHandle.position.set(1.15, 1.12, 0.42);
+    bg.add(viseBase, viseHandle);
+    root.add(bg);
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addGroundShadow(p.x, p.z, isRot ? 1.8 : 3.8, isRot ? 3.8 : 1.8);
+    addCollider(p.x, p.z, isRot ? 0.62 : 1.65, isRot ? 1.65 : 0.62);
+  };
+  addFitterBench(46.5, 4.0, 0);
+  addFitterBench(50.0, 4.0, 0);
+  addFitterBench(47.0, 8.6, 0);
+  addFitterBench(51.0, 8.6, 0);
+
+  // Upright drill presses & pedestal grinders
+  const addDrillPress = (cx: number, cz: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const dg = new THREE.Group();
+    dg.position.set(p.x, 0, p.z);
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.18, 1.15)), mats.steelDark);
+    base.position.y = 0.09;
+    const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 2.35, 12)), mats.steelRusted);
+    col.position.set(0, 1.25, -0.28);
+    const table = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 0.09, 0.72)), mats.steelDark);
+    table.position.set(0, 1.18, 0.14);
+    const head = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.68, 1.05)), mats.pipeCool);
+    head.position.set(0, 2.25, 0.02);
+    const spindle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.015, 0.45, 8)), chromeMat);
+    spindle.position.set(0, 1.72, 0.25);
+    dg.add(base, col, table, head, spindle);
+    root.add(dg);
+    addGroundShadow(p.x, p.z, 1.6, 1.8);
+    addCollider(p.x, p.z, 0.56, 0.64);
+  };
+  addDrillPress(45.2, 7.6);
+  addDrillPress(53.2, 7.8);
+
+  // 9C. ТОКАРНЫЙ ЦЕХ (Lathe / Turning Shop: x=43..56, z=12..21)
+  const addSovietLathe = (cx: number, cz: number, rotY = 0) => {
+    const p = map.cellToWorld(cx, cz);
+    const lg = new THREE.Group();
+    lg.position.set(p.x, 0, p.z);
+    lg.rotation.y = rotY;
+    // Heavy cast-iron pedestal legs & coolant drip pan
+    for (const lx of [-1.8, 1.8]) {
+      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 1.02, 1.18)), mats.steelDark);
+      foot.position.set(lx, 0.51, 0);
+      lg.add(foot);
+    }
+    const pan = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.5, 0.12, 1.32)), mats.steelRusted);
+    pan.position.y = 0.96;
+    // Precision machined steel bed ways
+    const bed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.1, 0.26, 0.68)), chromeMat);
+    bed.position.y = 1.12;
+    // Iconic Soviet green-grey headstock + gearbox dials
+    const headstock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 0.92, 0.96)), mats.pipeCool);
+    headstock.position.set(-1.45, 1.64, 0);
+    // 3-jaw spinning chuck
+    const chuck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.24, 14)), chromeMat);
+    chuck.rotation.z = Math.PI / 2;
+    chuck.position.set(-0.74, 1.62, 0);
+    // Long steel workpiece shaft
+    const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.35, 10)), mats.steelRusted);
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.set(0.45, 1.62, 0);
+    // Tailstock
+    const tail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.66, 0.56)), mats.pipeCool);
+    tail.position.set(1.65, 1.54, 0);
+    // Carriage & handwheels
+    const carriage = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.42, 0.88)), mats.steelDark);
+    carriage.position.set(0.25, 1.34, 0.18);
+    const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.025, 8, 16)), chromeMat);
+    wheel.position.set(0.15, 1.24, 0.66);
+    lg.add(pan, bed, headstock, chuck, shaft, tail, carriage, wheel);
+    root.add(lg);
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addGroundShadow(p.x, p.z, isRot ? 2.0 : 5.2, isRot ? 5.2 : 2.0);
+    addCollider(p.x, p.z, isRot ? 0.72 : 2.32, isRot ? 2.32 : 0.72);
+  };
+  addSovietLathe(47.0, 14.5, 0);
+  addSovietLathe(52.5, 14.5, 0);
+  addSovietLathe(47.5, 18.8, Math.PI);
+
+  // 9D. ПРЕССОВО-ТЕРМИЧЕСКИЙ ЗАЛ — CENTERPIECE HV ELECTRO-PRESS «ЭП-13»
+  const pressGroup = new THREE.Group();
+  pressGroup.position.set(map.press.x, 0, map.press.z);
+
+  // Base heavy hazard anvil deck (flush enough to walk straight across kill zone!)
+  const anvilBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 0.12, 6.8)), mats.steelDark);
+  anvilBase.position.y = 0.06;
+  anvilBase.receiveShadow = true;
+  pressGroup.add(anvilBase);
+  const anvilTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 0.09, 7.2)), mats.hazard);
+  anvilTrim.position.y = 0.045;
+  pressGroup.add(anvilTrim);
+
+  // Glowing floor hazard ring showing exact kill zone (dim amber -> electric cyan when armed!)
+  const pressFloorRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x385060,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  const pressFloorRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(2.6, 3.35, 36)), pressFloorRingMat);
+  pressFloorRing.rotation.x = -Math.PI / 2;
+  pressFloorRing.position.y = 0.14;
+  pressGroup.add(pressFloorRing);
+
+  // 4 towering steel corner columns (colliders on corners ONLY so center stays wide open for baiting Denis!)
+  for (const cx of [-2.85, 2.85]) {
+    for (const cz of [-2.85, 2.85]) {
+      const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 7.1, 0.68)), mats.steelRusted);
+      col.position.set(cx, 3.55, cz);
+      col.castShadow = !isSoftwareGl;
+      pressGroup.add(col);
+      const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.45, 0.86)), mats.hazard);
+      collar.position.set(cx, 0.65, cz);
+      pressGroup.add(collar);
+      addCollider(map.press.x + cx, map.press.z + cz, 0.46, 0.46);
+    }
+  }
+  // Massive overhead gantry crown & twin hydraulic cylinders
+  const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.9, 1.35, 6.9)), mats.steelDark);
+  crown.position.y = 6.55;
+  pressGroup.add(crown);
+  for (const ix of [-2.2, 2.2]) {
+    const ins = new THREE.Mesh(hvInsulatorGeo, ceramicMat);
+    ins.scale.setScalar(1.35);
+    ins.position.set(ix, 5.1, -2.55);
+    pressGroup.add(ins);
+  }
+  // Copper Tesla coil rings mounted around the ram opening
+  for (const cy of [4.85, 5.45]) {
+    const coil = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.15, 0.12, 10, 28)), copperMat);
+    coil.rotation.x = Math.PI / 2;
+    coil.position.y = cy;
+    pressGroup.add(coil);
+  }
+
+  // Animated massive hydraulic ram (starts high at y=4.65 -> plunges to y=0.82 crushing Denis!)
+  const pressRam = new THREE.Group();
+  pressRam.position.y = 4.65;
+  const ramBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 1.15, 3.8)), mats.steelDark);
+  ramBlock.castShadow = !isSoftwareGl;
+  pressRam.add(ramBlock);
+  const ramFace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.92, 0.24, 3.92)), mats.hazard);
+  ramFace.position.y = -0.52;
+  pressRam.add(ramFace);
+  const ramRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 3.6, 16)), chromeMat);
+  ramRod.position.y = 2.0;
+  pressRam.add(ramRod);
+  pressGroup.add(pressRam);
+
+  // 3 visible sockets where collected Trap Parts snap into place once installed
+  const partSocketColors = [0x4cc4ff, 0xf2be54, 0xff6a3d];
+  map.trapParts.forEach((tp, idx) => {
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: partSocketColors[idx],
+        emissive: new THREE.Color(partSocketColors[idx]),
+        emissiveIntensity: 2.2,
+        roughness: 0.28,
+        metalness: 0.65,
+      }),
+    );
+    const socket = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 0.95, 12)), mat);
+    socket.position.set(-2.35 + idx * 2.35, 1.35, -3.15);
+    socket.visible = false;
+    pressGroup.add(socket);
+    installedPartMeshes.set(tp.id, socket);
+  });
+
+  // Electric Arc Bolts group (flashes violently when armed & during execution cutscene!)
+  const pressArcGroup = new THREE.Group();
+  pressArcGroup.visible = false;
+  const arcMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x9cf0ff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2;
+    const pts = [
+      new THREE.Vector3(Math.cos(ang) * 2.65, 4.9, Math.sin(ang) * 2.65),
+      new THREE.Vector3(Math.cos(ang + 0.18) * 1.4, 3.2 + (a % 2) * 0.4, Math.sin(ang - 0.12) * 1.4),
+      new THREE.Vector3(Math.cos(ang - 0.15) * 0.55, 1.8, Math.sin(ang + 0.1) * 0.55),
+      new THREE.Vector3(Math.cos(ang) * 1.1, 0.25, Math.sin(ang) * 1.1),
+    ];
+    const arcGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.055, 6, false));
+    pressArcGroup.add(new THREE.Mesh(arcGeo, arcMat));
+  }
+  pressGroup.add(pressArcGroup);
+
+  const pressLight = new THREE.PointLight(0x5edfff, 0, 22, 1.8);
+  pressLight.position.set(0, 3.1, 0);
+  pressGroup.add(pressLight);
+
+  const pressBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2010,
+      emissive: new THREE.Color(0xff9a38),
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
+    }),
+  );
+  const pressBeacon = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.46, 10)), pressBeaconMat);
+  pressBeacon.position.set(0, 7.4, 0);
+  pressGroup.add(pressBeacon);
+
+  root.add(pressGroup);
+
+  // Armored HV Press Control Console
+  const pcGroup = new THREE.Group();
+  pcGroup.position.set(map.pressConsole.x, 0, map.pressConsole.z);
+  pcGroup.rotation.y = map.pressConsole.rotY;
+  const pcCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 1.55, 0.92)), mats.steelDark);
+  pcCab.position.y = 0.775;
+  pcGroup.add(pcCab);
+  const pcDesk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 0.22, 0.85)), mats.steelRusted);
+  pcDesk.position.set(0, 1.32, 0.28);
+  pcDesk.rotation.x = 0.36;
+  pcGroup.add(pcDesk);
+  const pressStatusMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x201812,
+      emissive: new THREE.Color(0xf2be54),
+      emissiveIntensity: 2.4,
+      roughness: 0.24,
+    }),
+  );
+  const pcScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.28, 0.14)), pressStatusMat);
+  pcScreen.position.set(0, 1.72, 0.05);
+  pcGroup.add(pcScreen);
+  root.add(pcGroup);
+  addGroundShadow(map.pressConsole.x, map.pressConsole.z, 2.5, 1.9);
+  addCollider(map.pressConsole.x, map.pressConsole.z, 0.95, 0.65);
+
+  // 9E. Collectible Glowing Trap Parts perched on sturdy steel crates
+  map.trapParts.forEach((tp, idx) => {
+    const g = new THREE.Group();
+    g.position.set(tp.x, 0, tp.z);
+    g.rotation.y = tp.rotY;
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.88, 0.9, 0.88)), mats.steelRusted);
+    ped.position.y = 0.45;
+    g.add(ped);
+    const pColor = idx === 0 ? 0x4cc4ff : idx === 1 ? 0xf2be54 : 0xff6a3d;
+    const partMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: pColor,
+        emissive: new THREE.Color(pColor),
+        emissiveIntensity: 1.9,
+        roughness: 0.3,
+        metalness: 0.72,
+      }),
+    );
+    const mesh = new THREE.Mesh(
+      trackGeo(
+        idx === 0
+          ? new THREE.CylinderGeometry(0.2, 0.2, 0.56, 12)
+          : idx === 1
+          ? new THREE.CylinderGeometry(0.09, 0.09, 0.76, 10)
+          : new THREE.TorusGeometry(0.22, 0.055, 8, 16),
+      ),
+      partMat,
+    );
+    mesh.position.y = 1.24;
+    if (idx === 1) mesh.rotation.z = Math.PI / 3;
+    g.add(mesh);
+    const halo = new THREE.PointLight(pColor, 6.5, 7.5, 1.8);
+    halo.position.y = 1.45;
+    g.add(halo);
+    root.add(g);
+    addGroundShadow(tp.x, tp.z, 1.45, 1.45);
+    addCollider(tp.x, tp.z, 0.5, 0.5);
+    trapPartMeshes.set(tp.id, g);
+  });
+
+  // =========================================================================
+  // --- 9F. УЗЕЛ КИПиА (Denis-free Pressure Calibration Puzzle Sanctuary) ---
+  // =========================================================================
+  const valveRigs = new Map<string, ValveRig>();
+  const drawValveDial = (ctx: CanvasRenderingContext2D, value: number, matched: boolean) => {
+    ctx.fillStyle = '#0f1416';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = matched ? '#52eb94' : '#c99d57';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(64, 64, 54, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = matched ? '#7dffb3' : '#f2ede2';
+    ctx.font = 'bold 58px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(value), 64, 66);
+
+    ctx.fillStyle = matched ? '#52eb94' : '#ffad42';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('АТМ', 64, 102);
+  };
+
+  // Non-spoiler enameled placard mounted on the north wall behind the 3 valves
+  {
+    const hintTex = createWallSignTexture('КАЛИБРОВКА ДАВЛЕНИЯ', 'СВЕРЬТЕСЬ С ТАБЛИЧКАМИ I · II · III', '#c49650');
+    signTextures.push(hintTex);
+    const hintMat = trackMat(new THREE.MeshStandardMaterial({ map: hintTex, roughness: 0.52, metalness: 0.12 }));
+    const hintPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.6, 2.0)), hintMat);
+    hintPlane.position.set(35.5 * CELL_SIZE, 3.8, 10.5 * CELL_SIZE + 0.16);
+    root.add(hintPlane);
+  }
+
+  // Hidden pressure-code plaques mounted in the 3 corners of Узел КИПиА (discover before turning valves!)
+  const clueLedMats = new Map<string, THREE.MeshStandardMaterial>();
+  map.puzzleClues.forEach((cl) => {
+    const cg = new THREE.Group();
+    cg.position.set(cl.x, 1.95, cl.z);
+    cg.rotation.y = cl.rotY;
+
+    const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.35, 1.45, 0.12)), mats.steelDark);
+    cg.add(frame);
+
+    const clTex = createWallSignTexture(`МАГИСТРАЛЬ ${cl.valveRoman}`, `НОМИНАЛ: ${cl.value} АТМ`, '#d4a359');
+    signTextures.push(clTex);
+    const clMat = trackMat(new THREE.MeshStandardMaterial({ map: clTex, roughness: 0.48, metalness: 0.08 }));
+    const clPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.15, 1.2)), clMat);
+    clPlane.position.set(0, 0, 0.075);
+    cg.add(clPlane);
+
+    const ledMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b2a14,
+        emissive: new THREE.Color(0xc49650),
+        emissiveIntensity: 2.2,
+        roughness: 0.3,
+      }),
+    );
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.09, 0.08)), ledMat);
+    led.position.set(0, 0.82, 0.05);
+    cg.add(led);
+    clueLedMats.set(cl.id, ledMat);
+
+    const clLight = new THREE.PointLight(0xd4a359, 2.8, 7.5, 1.8);
+    clLight.position.set(0, 0.35, 0.9);
+    cg.add(clLight);
+    root.add(cg);
+  });
+
+  // Central instrumentation racks inside Узел КИПиА so the sanctuary feels dense & lived-in
+  for (const [rx, rz] of [
+    [34.2, 16.2],
+    [36.8, 16.2],
+  ] as const) {
+    const rack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 2.85, 3.8)), mats.steelDark);
+    rack.position.set(rx * CELL_SIZE, 1.425, rz * CELL_SIZE);
+    rack.castShadow = !isSoftwareGl;
+    root.add(rack);
+    const rackTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.16, 4.0)), mats.steelRusted);
+    rackTop.position.set(rx * CELL_SIZE, 2.9, rz * CELL_SIZE);
+    root.add(rackTop);
+    const dialStrip = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.66, 0.18, 2.6)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b2a14,
+          emissive: new THREE.Color(0xc49650),
+          emissiveIntensity: 1.5,
+          roughness: 0.35,
+        }),
+      ),
+    );
+    dialStrip.position.set(rx * CELL_SIZE, 2.1, rz * CELL_SIZE);
+    root.add(dialStrip);
+    addGroundShadow(rx * CELL_SIZE, rz * CELL_SIZE, 2.2, 4.4);
+    addCollider(rx * CELL_SIZE, rz * CELL_SIZE, 0.9, 2.0);
+  }
+
+  // Horizontal pressurized manifold pipe feeding all 3 valve stands
+  {
+    const mani = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 22.0, 12)), mats.pipeCool);
+    mani.rotation.z = Math.PI / 2;
+    mani.position.set(35.8 * CELL_SIZE, 0.72, 11.45 * CELL_SIZE);
+    root.add(mani);
+  }
+
+  map.puzzleValves.forEach((v) => {
+    const vg = new THREE.Group();
+    vg.position.set(v.x, 0, v.z);
+    vg.rotation.y = v.rotY;
+
+    const stand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 2.35, 0.72)), mats.steelDark);
+    stand.position.set(0, 1.175, -0.2);
+    stand.castShadow = !isSoftwareGl;
+    vg.add(stand);
+
+    const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.18, 0.8)), mats.hazard);
+    trim.position.set(0, 0.12, -0.2);
+    vg.add(trim);
+
+    // Pipe collar rising out of manifold
+    const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 1.35, 10)), mats.pipeWarm);
+    riser.position.set(0, 0.9, -0.62);
+    vg.add(riser);
+
+    // Numeric dial gauge face
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = 128;
+    dCanvas.height = 128;
+    const dialCtx = dCanvas.getContext('2d')!;
+    drawValveDial(dialCtx, v.value, v.value === v.target);
+    const dialTex = new THREE.CanvasTexture(dCanvas);
+    dialTex.colorSpace = THREE.SRGBColorSpace;
+    signTextures.push(dialTex);
+    const dialMat = trackMat(new THREE.MeshBasicMaterial({ map: dialTex, toneMapped: false }));
+    const dialMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.36, 20)), dialMat);
+    dialMesh.position.set(0, 1.92, 0.18);
+    vg.add(dialMesh);
+
+    // Status LED bar above dial
+    const ledMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b1a12,
+        emissive: new THREE.Color(v.value === v.target ? 0x52eb94 : 0xe64b36),
+        emissiveIntensity: 3.0,
+        roughness: 0.25,
+      }),
+    );
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.14, 0.12)), ledMat);
+    led.position.set(0, 2.42, 0.08);
+    vg.add(led);
+
+    // Interactive rotating red steel handwheel
+    const wheel = new THREE.Group();
+    wheel.position.set(0, 1.15, 0.26);
+    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.045, 8, 18)), valveRedMat);
+    wheel.add(rim);
+    const spoke1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.055, 0.04)), valveRedMat);
+    const spoke2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.62, 0.04)), valveRedMat);
+    const hub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.18, 10)), chromeMat);
+    hub.rotation.x = Math.PI / 2;
+    wheel.add(spoke1, spoke2, hub);
+    vg.add(wheel);
+
+    root.add(vg);
+    addGroundShadow(v.x, v.z, 1.9, 1.5);
+    addCollider(v.x, v.z - 0.15, 0.62, 0.45);
+    valveRigs.set(v.id, { id: v.id, wheel, ledMat, dialCtx, dialTex, targetAngle: 0, currentAngle: 0 });
+  });
+
+  const updateValveDial = (id: string, value: number, matched: boolean) => {
+    const rig = valveRigs.get(id);
+    if (!rig) return;
+    drawValveDial(rig.dialCtx, value, matched);
+    rig.dialTex.needsUpdate = true;
+    rig.ledMat.emissive.setHex(matched ? 0x52eb94 : 0xe64b36);
+    rig.targetAngle += Math.PI * 0.5;
+  };
+
+  // Armored Safe Cabinet housing the glowing «Приводной ключ-редуктор МП-13»
+  const safeGroup = new THREE.Group();
+  safeGroup.position.set(map.puzzleGear.x, 0, map.puzzleGear.z);
+  const safeBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 2.5, 1.1)), mats.steelDark);
+  safeBack.position.set(0, 1.25, -0.35);
+  safeGroup.add(safeBack);
+  const safePlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.9, 0.9)), mats.steelRusted);
+  safePlinth.position.set(0, 0.45, 0.05);
+  safeGroup.add(safePlinth);
+  const puzzleSafeLedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1210,
+      emissive: new THREE.Color(0xe63628),
+      emissiveIntensity: 3.2,
+      roughness: 0.25,
+    }),
+  );
+  const safeLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 0.16, 0.14)), puzzleSafeLedMat);
+  safeLed.position.set(0, 2.6, 0.22);
+  safeGroup.add(safeLed);
+
+  // Sliding armored glass/steel front door covering the gear key until valves match 2·4·1
+  const puzzleSafeDoor = new THREE.Group();
+  const sDoorSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.56, 1.56, 0.12)), mats.steelRusted);
+  sDoorSlab.position.set(0, 1.72, 0.44);
+  const sDoorBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.58, 0.22, 0.15)), mats.hazard);
+  sDoorBand.position.set(0, 1.18, 0.44);
+  puzzleSafeDoor.add(sDoorSlab, sDoorBand);
+  safeGroup.add(puzzleSafeDoor);
+
+  // Glowing Brass/Steel Gear Key inside the safe
+  const puzzleGearMesh = new THREE.Group();
+  puzzleGearMesh.position.set(0, 1.48, 0.1);
+  const gearCore = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12)), brassMat);
+  gearCore.rotation.x = Math.PI / 2;
+  const gearGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffcf6e,
+      emissive: new THREE.Color(0xffb42e),
+      emissiveIntensity: 2.2,
+      roughness: 0.26,
+      metalness: 0.8,
+    }),
+  );
+  for (let t = 0; t < 8; t++) {
+    const ang = (t / 8) * Math.PI * 2;
+    const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.2, 0.18)), gearGlowMat);
+    tooth.position.set(Math.cos(ang) * 0.35, Math.sin(ang) * 0.35, 0);
+    tooth.rotation.z = ang;
+    puzzleGearMesh.add(tooth);
+  }
+  const gearShaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 10)), chromeMat);
+  gearShaft.rotation.x = Math.PI / 2;
+  const gearHalo = new THREE.PointLight(0xffb42e, 5.5, 6.5, 1.8);
+  puzzleGearMesh.add(gearCore, gearShaft, gearHalo);
+  safeGroup.add(puzzleGearMesh);
+  root.add(safeGroup);
+  addGroundShadow(map.puzzleGear.x, map.puzzleGear.z, 2.3, 1.8);
+  addCollider(map.puzzleGear.x, map.puzzleGear.z - 0.15, 0.9, 0.62);
+
+  // Heavy Gate Drive Mechanism beside door_to_lathe (insert MP-13 gear key to spin open East Wing!)
+  const mechGroup = new THREE.Group();
+  mechGroup.position.set(map.puzzleMechanism.x, 0, map.puzzleMechanism.z);
+  const mechBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 2.6, 2.1)), mats.steelDark);
+  mechBody.position.set(0, 1.3, 0);
+  mechGroup.add(mechBody);
+  const puzzleMechStatusMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1a12,
+      emissive: new THREE.Color(0xff9a38),
+      emissiveIntensity: 3.0,
+      roughness: 0.24,
+    }),
+  );
+  const mechLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.26, 1.35)), puzzleMechStatusMat);
+  mechLed.position.set(-0.72, 2.35, 0);
+  mechGroup.add(mechLed);
+
+  const puzzleMechGears: THREE.Group[] = [];
+  for (let gIdx = 0; gIdx < 2; gIdx++) {
+    const cg = new THREE.Group();
+    cg.position.set(-0.76, gIdx === 0 ? 1.55 : 0.92, gIdx === 0 ? -0.35 : 0.35);
+    const disc = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.14, 14)), gIdx === 0 ? brassMat : mats.steelRusted);
+    disc.rotation.z = Math.PI / 2;
+    cg.add(disc);
+    for (let t = 0; t < 8; t++) {
+      const a = (t / 8) * Math.PI * 2;
+      const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.18, 0.12)), gIdx === 0 ? brassMat : chromeMat);
+      tooth.position.set(0, Math.sin(a) * 0.44, Math.cos(a) * 0.44);
+      tooth.rotation.x = -a;
+      cg.add(tooth);
+    }
+    mechGroup.add(cg);
+    puzzleMechGears.push(cg);
+  }
+  const puzzleMechInsertedGear = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 12)), gearGlowMat);
+  puzzleMechInsertedGear.rotation.z = Math.PI / 2;
+  puzzleMechInsertedGear.position.set(-0.84, 1.55, -0.35);
+  puzzleMechInsertedGear.visible = false;
+  mechGroup.add(puzzleMechInsertedGear);
+
+  root.add(mechGroup);
+  addGroundShadow(map.puzzleMechanism.x, map.puzzleMechanism.z, 2.2, 2.8);
+  addCollider(map.puzzleMechanism.x, map.puzzleMechanism.z, 0.85, 1.15);
+
+  // Clean wall sign above exit doorway from puzzle_wing -> Токарный цех
+  {
+    const mechSignTex = createWallSignTexture('ПРИВОД МП-13', 'ВСТАВЬТЕ РЕДУКТОР →', '#ffad42');
+    signTextures.push(mechSignTex);
+    const mechSignMat = trackMat(new THREE.MeshStandardMaterial({ map: mechSignTex, roughness: 0.55 }));
+    const mechSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 1.0)), mechSignMat);
+    mechSign.position.set(40.48 * CELL_SIZE, 3.85, 18.0 * CELL_SIZE);
+    mechSign.rotation.y = -Math.PI / 2;
+    root.add(mechSign);
+  }
+
+  // Subtle calm floor chevron guide inside puzzle_wing connecting valves -> safe -> mechanism
+  const guideMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xc49650, transparent: true, opacity: 0.28, depthWrite: false }));
+  const pipeMark = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(24, 0.14)), guideMat);
+  pipeMark.rotation.x = -Math.PI / 2;
+  pipeMark.position.set(36.2 * CELL_SIZE, 0.025, 12.85 * CELL_SIZE);
+  root.add(pipeMark);
+
+  // =========================================================================
+  // --- 9F-B. EAST WING THERMAL RELAYS (Р-С, Р-Т, Р-П) ---
+  // =========================================================================
+  const relayRigs = new Map<string, { lever: THREE.Group; ledMat: THREE.MeshStandardMaterial }>();
+  map.relays.forEach((rel) => {
+    const rg = new THREE.Group();
+    rg.position.set(rel.x, 0, rel.z);
+    rg.rotation.y = rel.rotY;
+
+    const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.55, 2.5, 0.72)), mats.steelDark);
+    cab.position.set(0, 1.25, -0.1);
+    cab.castShadow = !isSoftwareGl;
+    rg.add(cab);
+
+    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.38, 2.1, 0.08)), mats.steelRusted);
+    door.position.set(0, 1.32, 0.28);
+    rg.add(door);
+
+    const haz = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.58, 0.22, 0.76)), mats.hazard);
+    haz.position.set(0, 0.12, -0.1);
+    rg.add(haz);
+
+    const lblTex = createWallSignTexture(`РЕЛЕ ${rel.code}`, 'СБРОС ПИТАНИЯ ЭП-13', '#c49650');
+    signTextures.push(lblTex);
+    const lblMat = trackMat(new THREE.MeshStandardMaterial({ map: lblTex, roughness: 0.5 }));
+    const lblPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.26, 0.42)), lblMat);
+    lblPlane.position.set(0, 2.15, 0.34);
+    rg.add(lblPlane);
+
+    const ledMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b1210,
+        emissive: new THREE.Color(0xd9382c),
+        emissiveIntensity: 3.0,
+        roughness: 0.25,
+      }),
+    );
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.14, 0.12)), ledMat);
+    led.position.set(0, 2.58, 0.15);
+    rg.add(led);
+
+    const lever = new THREE.Group();
+    lever.position.set(0, 1.35, 0.34);
+    const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.56, 8)), chromeMat);
+    rod.position.set(0, 0.24, 0.12);
+    rod.rotation.x = 0.45;
+    const knob = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.22, 10)), valveRedMat);
+    knob.rotation.z = Math.PI / 2;
+    knob.position.set(0, 0.46, 0.24);
+    lever.add(rod, knob);
+    lever.rotation.x = -0.58;
+    rg.add(lever);
+
+    const rLight = new THREE.PointLight(0xd9382c, 4.2, 8.5, 1.8);
+    rLight.position.set(0, 2.4, 0.9);
+    rg.add(rLight);
+
+    root.add(rg);
+    addGroundShadow(rel.x, rel.z, 2.0, 1.5);
+    addCollider(rel.x, rel.z, 0.85, 0.45);
+    relayRigs.set(rel.id, { lever, ledMat });
+  });
+
+  // =========================================================================
+  // --- 9G. ШАХТА −2 · ГЛУБИНА (Final Deep-Descent Ending Tunnel) ---
+  // =========================================================================
+  const descentBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1210,
+      emissive: new THREE.Color(0xbf2c24),
+      emissiveIntensity: 3.4,
+      roughness: 0.25,
+    }),
+  );
+  const shaftGroup = new THREE.Group();
+  shaftGroup.position.set(58.5 * CELL_SIZE, 0, 26.5 * CELL_SIZE);
+  // Dark abyss floor pit framing the final step downward
+  const abyssMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x020102 }));
+  const abyss = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 6.2)), abyssMat);
+  abyss.rotation.x = -Math.PI / 2;
+  abyss.position.set(4.5, 0.02, 0);
+  shaftGroup.add(abyss);
+  // Crimson emergency tunnel strips drawing Sanya into the depths
+  for (const dz of [-3.3, 3.3]) {
+    const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16, 0.18, 0.18)), descentBeaconMat);
+    strip.position.set(0, 4.9, dz);
+    shaftGroup.add(strip);
+    const hazFloor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(15, 0.05, 0.48)), mats.hazard);
+    hazFloor.position.set(-1.5, 0.03, dz * 0.72);
+    shaftGroup.add(hazFloor);
+  }
+  const shaftSignTex = createWallSignTexture('ШАХТА −2 · ГЛУБИНА', 'ПРОХОД ТОЛЬКО ВНИЗ', '#ff4d3a');
+  signTextures.push(shaftSignTex);
+  const shaftSignMat = trackMat(new THREE.MeshStandardMaterial({ map: shaftSignTex, roughness: 0.5 }));
+  const shaftSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 1.3)), shaftSignMat);
+  shaftSign.position.set(-5.8, 5.2, 0);
+  shaftSign.rotation.y = -Math.PI / 2;
+  shaftGroup.add(shaftSign);
+  const deepLight = new THREE.PointLight(0xd9281e, 14, 18, 1.6);
+  deepLight.position.set(3.0, 2.2, 0);
+  shaftGroup.add(deepLight);
+  root.add(shaftGroup);
+
   return {
     root,
     animatedLights,
@@ -3618,6 +4447,26 @@ export function buildFactoryScene(
     sparkSystems,
     waterDrips,
     setTrenchBreak,
+    blastDoorRigs,
+    valveRigs,
+    updateValveDial,
+    clueLedMats,
+    relayRigs,
+    puzzleSafeDoor,
+    puzzleSafeLedMat,
+    puzzleGearMesh,
+    puzzleMechGears,
+    puzzleMechInsertedGear,
+    puzzleMechStatusMat,
+    descentBeaconMat,
+    trapPartMeshes,
+    installedPartMeshes,
+    pressRam,
+    pressArcGroup,
+    pressStatusMat,
+    pressBeaconMat,
+    pressFloorRingMat,
+    pressLight,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

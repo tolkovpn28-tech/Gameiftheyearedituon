@@ -8,21 +8,32 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HorrorAudioEngine } from './audio';
 import {
   BEST_TIME_STORAGE_KEY,
+  BLAST_DOORS_OPEN_LINE,
   CROUCH_SPEED,
   DENIS_CAUGHT_LINE,
   DENIS_HUNT_LINES,
   DENIS_INVESTIGATE_LINES,
+  DENIS_KILLED_LINE,
+  DENIS_LURED_TRAP_LINE,
   DENIS_PATROL_LINES,
   DENIS_POWER_ON_LINES,
   DENIS_SEARCH_LINES,
+  EAST_RELAYS_OPEN_LINE,
+  EAST_UNLOCKED_LINE,
   FLASHLIGHT_DRAIN_PER_SEC,
   MONSTER_CAUGHT_LINE,
   MONSTER_HUNT_LINES,
   MONSTER_PATROL_LINES,
   NOTES_STORAGE_KEY,
+  PRESS_REARM_LINE,
+  PRESS_STRIKE1_LINE,
+  PUZZLE_LOCKED_IN_LINE,
+  PUZZLE_SOLVED_LINE,
   PLAYER_EYE_CROUCH,
   PLAYER_EYE_STAND,
   PLAYER_RADIUS,
+  SAVE_STORAGE_KEY,
+  TRAP_ARMED_LINE,
   SANYA_SHOUT_LINES,
   SHOUT_COOLDOWN_SEC,
   SPRINT_SPEED,
@@ -44,6 +55,7 @@ import { createFlashlightCookieTexture, createIndustrialEnvironment } from './in
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
 import type {
   ActiveSubtitle,
+  CheckpointStage,
   CutsceneFrame,
   DenisForm,
   DenisState,
@@ -227,6 +239,24 @@ export class FactoryGameEngine {
   private noiseLevel = 0;
   private shoutCooldown = 0;
   private powerRestored = false;
+  private blastDoorsOpen = false;
+  private puzzleEntered = false;
+  private puzzleSolved = false;
+  private puzzleGearCollected = false;
+  private eastUnlocked = false;
+  private relaysActive = 0;
+  private cluesFound = 0;
+  private bossPhase: 0 | 1 | 2 = 0;
+  private checkpointStage: CheckpointStage = 'west';
+  private mechSpinSpeed = 0;
+  private trapPartsCollected = 0;
+  private trapArmed = false;
+  private denisKilled = false;
+  private bossKillTime = 0;
+  private readonly bossKillDuration = 4.9;
+  private bossKillCamStart = new THREE.Vector3();
+  private bossKillSlamPlayed = false;
+  private flashlightToggleLockUntil = 0;
   private gateOpenProgress = 0;
   private gateOpen = false;
   private fusesCollected = 0;
@@ -301,6 +331,8 @@ export class FactoryGameEngine {
   private frameId = 0;
   private lastTickMs = 0;
   private disposed = false;
+  private powerOnLineTimer: number | null = null;
+  private hasSaveFlag = false;
 
   constructor(
     container: HTMLElement,
@@ -461,6 +493,7 @@ export class FactoryGameEngine {
       }
     }
 
+    this.hasSaveFlag = this.checkSavedRunExists();
     this.emitHud();
     this.lastTickMs = performance.now();
     this.tick();
@@ -547,17 +580,89 @@ export class FactoryGameEngine {
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
     this.powerRestored = false;
+    this.blastDoorsOpen = false;
+    this.puzzleEntered = false;
+    this.puzzleSolved = false;
+    this.puzzleGearCollected = false;
+    this.eastUnlocked = false;
+    this.relaysActive = 0;
+    this.cluesFound = 0;
+    this.bossPhase = 0;
+    this.checkpointStage = 'west';
+    this.mechSpinSpeed = 0;
+    this.trapPartsCollected = 0;
+    this.trapArmed = false;
+    this.denisKilled = false;
+    this.bossKillTime = 0;
+    this.bossKillSlamPlayed = false;
+    this.flashlightToggleLockUntil = 0;
     this.gateOpenProgress = 0;
     this.gateOpen = false;
     this.fusesCollected = 0;
     this.tapesPlayed = 0;
+    this.map.setBlastDoorsOpen(false);
+    this.map.setExitGateOpen(false);
+    this.map.rebuildNavGrid();
+    this.map.puzzleValves.forEach((v) => {
+      v.value = 1;
+      this.factory.updateValveDial(v.id, 1, v.target === 1);
+      const rig = this.factory.valveRigs.get(v.id);
+      if (rig) {
+        rig.targetAngle = 0;
+        rig.currentAngle = 0;
+        rig.wheel.rotation.z = 0;
+      }
+    });
+    this.map.puzzleClues.forEach((cl) => {
+      cl.found = false;
+      const led = this.factory.clueLedMats.get(cl.id);
+      if (led) led.emissive.setHex(0xc49650);
+    });
+    this.map.relays.forEach((rel) => {
+      rel.active = false;
+      const rig = this.factory.relayRigs.get(rel.id);
+      if (rig) {
+        rig.lever.rotation.x = -0.58;
+        rig.ledMat.emissive.setHex(0xd9382c);
+      }
+    });
+    this.map.puzzleGear.collected = false;
+    this.factory.puzzleSafeDoor.position.y = 0;
+    this.factory.puzzleSafeLedMat.emissive.setHex(0xe63628);
+    this.factory.puzzleGearMesh.visible = true;
+    this.factory.puzzleMechInsertedGear.visible = false;
+    this.factory.puzzleMechStatusMat.emissive.setHex(0xff9a38);
+    this.factory.descentBeaconMat.emissive.setHex(0xbf2c24);
+    this.denis.setDefeated(false);
+    this.factory.pressRam.position.y = 4.65;
+    this.factory.pressArcGroup.visible = false;
+    this.factory.pressLight.intensity = 0;
+    this.factory.pressStatusMat.emissive.setHex(0xf2be54);
+    this.factory.pressBeaconMat.emissive.setHex(0xff9a38);
+    this.factory.pressFloorRingMat.color.setHex(0x385060);
+    this.factory.pressFloorRingMat.opacity = 0.42;
+    this.factory.gateBeaconMat.emissive.setHex(0xdf3022);
+    this.factory.breakerStatusMat.emissive.setHex(0xdf3022);
+    this.factory.blastDoorRigs.forEach((d) => {
+      d.panel.position.y = d.closedY;
+      d.beaconMat.emissive.setHex(0xe62d22);
+    });
+    this.map.trapParts.forEach((tp) => {
+      tp.collected = false;
+      const m = this.factory.trapPartMeshes.get(tp.id);
+      if (m) m.visible = true;
+      const sock = this.factory.installedPartMeshes.get(tp.id);
+      if (sock) sock.visible = false;
+    });
+    this.clearPowerOnTimer();
     this.bolts = this.boltsMax;
     this.boltRechargeTimer = 0;
     this.camShake = 0;
     this.jumpscareTime = 0;
     this.jumpscareFlash = 0;
     this.jumpscareLight.intensity = 0;
-    this.camera.fov = 72;
+    this.jumpscareRimLight.intensity = 0;
+    this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.monsterGrowlCooldown = 6.0;
     for (const b of this.activeBolts) this.scene.remove(b.mesh);
@@ -632,9 +737,309 @@ export class FactoryGameEngine {
     this.denis.root.rotation.y = this.denisYaw;
   }
 
-  // --- PUBLIC API ---
+  private clearPowerOnTimer() {
+    if (this.powerOnLineTimer !== null) {
+      window.clearTimeout(this.powerOnLineTimer);
+      this.powerOnLineTimer = null;
+    }
+  }
+
+  private checkSavedRunExists(): boolean {
+    try {
+      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { v?: number };
+      return parsed?.v === 1;
+    } catch {
+      return false;
+    }
+  }
+
+  public hasSavedRun(): boolean {
+    return this.hasSaveFlag;
+  }
+
+  private clearSavedRun() {
+    this.hasSaveFlag = false;
+    try {
+      localStorage.removeItem(SAVE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  private saveProgress() {
+    if (this.denisKilled && this.phase === 'escaped') return;
+    try {
+      const payload = {
+        v: 1,
+        checkpointStage: this.checkpointStage,
+        elapsedSeconds: Math.round(this.elapsedSeconds),
+        powerRestored: this.powerRestored,
+        transformTriggered: this.transformTriggered,
+        blastDoorsOpen: this.blastDoorsOpen,
+        puzzleEntered: this.puzzleEntered,
+        puzzleSolved: this.puzzleSolved,
+        puzzleGearCollected: this.puzzleGearCollected,
+        eastUnlocked: this.eastUnlocked,
+        bossPhase: this.bossPhase,
+        denisForm: this.denisForm,
+        battery: Math.round(this.battery),
+        fusesCollected: this.map.fuses.filter((f) => f.collected).map((f) => f.id),
+        batteriesCollected: this.map.batteries.filter((b) => b.collected).map((b) => b.id),
+        tapesPlayed: this.map.tapes.filter((t) => t.played).map((t) => t.id),
+        cluesFound: this.map.puzzleClues.filter((c) => c.found).map((c) => c.id),
+        valveValues: this.map.puzzleValves.map((v) => ({ id: v.id, value: v.value })),
+        relaysActive: this.map.relays.filter((r) => r.active).map((r) => r.id),
+        trapPartsCollected: this.map.trapParts.filter((tp) => tp.collected).map((tp) => tp.id),
+      };
+      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
+      this.hasSaveFlag = true;
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  public continueSavedRun() {
+    this.audio.unlock();
+    let data: {
+      v?: number;
+      checkpointStage?: CheckpointStage;
+      elapsedSeconds?: number;
+      powerRestored?: boolean;
+      transformTriggered?: boolean;
+      blastDoorsOpen?: boolean;
+      puzzleEntered?: boolean;
+      puzzleSolved?: boolean;
+      puzzleGearCollected?: boolean;
+      eastUnlocked?: boolean;
+      bossPhase?: 0 | 1 | 2;
+      denisForm?: DenisForm;
+      battery?: number;
+      fusesCollected?: string[];
+      batteriesCollected?: string[];
+      tapesPlayed?: string[];
+      cluesFound?: string[];
+      valveValues?: Array<{ id: string; value: number }>;
+      relaysActive?: string[];
+      trapPartsCollected?: string[];
+    } | null = null;
+    try {
+      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+      if (raw) data = JSON.parse(raw);
+    } catch {
+      data = null;
+    }
+    if (!data || data.v !== 1) {
+      this.startNewGame(false);
+      return;
+    }
+
+    this.resetWorldState();
+    this.keys.clear();
+    this.factory.setTrenchBreak(1);
+    this.elapsedSeconds = Math.max(0, Number(data.elapsedSeconds) || 0);
+    this.battery = Math.min(100, Math.max(35, Number(data.battery) || 100));
+    this.transformTriggered = Boolean(data.transformTriggered);
+    this.powerRestored = Boolean(data.powerRestored);
+    this.blastDoorsOpen = Boolean(data.blastDoorsOpen);
+    this.puzzleEntered = Boolean(data.puzzleEntered);
+    this.puzzleSolved = Boolean(data.puzzleSolved);
+    this.puzzleGearCollected = Boolean(data.puzzleGearCollected);
+    this.eastUnlocked = Boolean(data.eastUnlocked);
+    this.bossPhase = data.bossPhase === 1 ? 1 : 0;
+    this.checkpointStage =
+      data.checkpointStage === 'boss_phase2' ||
+      data.checkpointStage === 'east' ||
+      data.checkpointStage === 'puzzle'
+        ? data.checkpointStage
+        : 'west';
+
+    const fuseSet = new Set(data.fusesCollected ?? []);
+    this.fusesCollected = 0;
+    this.map.fuses.forEach((f) => {
+      if (fuseSet.has(f.id)) {
+        f.collected = true;
+        this.fusesCollected++;
+        const m = this.factory.fuseMeshes.get(f.id);
+        if (m) m.visible = false;
+        const slot = this.factory.breakerSlotMats[this.fusesCollected - 1];
+        if (slot) {
+          slot.emissive.setHex(0x52eb94);
+          slot.emissiveIntensity = 3.2;
+        }
+      }
+    });
+
+    const batSet = new Set(data.batteriesCollected ?? []);
+    this.map.batteries.forEach((b) => {
+      if (batSet.has(b.id)) {
+        b.collected = true;
+        const m = this.factory.batteryMeshes.get(b.id);
+        if (m) m.visible = false;
+      }
+    });
+
+    const tapeSet = new Set(data.tapesPlayed ?? []);
+    this.tapesPlayed = 0;
+    this.map.tapes.forEach((tp) => {
+      if (tapeSet.has(tp.id)) {
+        tp.played = true;
+        this.tapesPlayed++;
+        const rig = this.factory.tapeRigs.get(tp.id);
+        if (rig) {
+          rig.ledMat.color.setHex(0x6fe39c);
+          rig.ledMat.emissive.setHex(0x6fe39c);
+        }
+      }
+    });
+
+    const clueSet = new Set(data.cluesFound ?? []);
+    this.cluesFound = 0;
+    this.map.puzzleClues.forEach((cl) => {
+      if (clueSet.has(cl.id)) {
+        cl.found = true;
+        this.cluesFound++;
+        const led = this.factory.clueLedMats.get(cl.id);
+        if (led) led.emissive.setHex(0x69b88a);
+      }
+    });
+
+    const valveMap = new Map((data.valveValues ?? []).map((v) => [v.id, v.value]));
+    this.map.puzzleValves.forEach((v) => {
+      const val = valveMap.get(v.id);
+      if (typeof val === 'number' && val >= 1 && val <= 4) {
+        v.value = val;
+        this.factory.updateValveDial(v.id, val, val === v.target);
+        const rig = this.factory.valveRigs.get(v.id);
+        if (rig) {
+          const ang = (val - 1) * (Math.PI * 0.5);
+          rig.targetAngle = ang;
+          rig.currentAngle = ang;
+          rig.wheel.rotation.z = ang;
+        }
+      }
+    });
+
+    if (this.puzzleSolved) {
+      this.factory.puzzleSafeDoor.position.y = 1.55;
+      this.factory.puzzleSafeLedMat.emissive.setHex(0x52eb94);
+    }
+    if (this.puzzleGearCollected) {
+      this.map.puzzleGear.collected = true;
+      this.factory.puzzleGearMesh.visible = false;
+    }
+
+    if (this.powerRestored) {
+      this.factory.breakerLever.rotation.x = 0.65;
+      this.factory.breakerStatusMat.emissive.setHex(0x52eb94);
+      this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
+      if (!this.puzzleEntered) {
+        this.map.setBlastDoorOpen('door_chase_in', true);
+      }
+    }
+    if (this.eastUnlocked) {
+      this.factory.puzzleMechInsertedGear.visible = true;
+      this.factory.puzzleMechStatusMat.emissive.setHex(0x52eb94);
+      this.map.setBlastDoorOpen('door_to_lathe', true);
+      this.map.setBlastDoorOpen('door_chase_in', true);
+    }
+    this.map.rebuildNavGrid();
+    this.factory.blastDoorRigs.forEach((d) => {
+      const def = this.map.blastDoors.find((b) => b.id === d.id);
+      d.panel.position.y = def?.open ? d.openY : d.closedY;
+      d.beaconMat.emissive.setHex(def?.open ? 0x52eb94 : 0xe62d22);
+    });
+
+    const relaySet = new Set(data.relaysActive ?? []);
+    this.relaysActive = 0;
+    this.map.relays.forEach((rel) => {
+      if (relaySet.has(rel.id)) {
+        rel.active = true;
+        this.relaysActive++;
+        const rig = this.factory.relayRigs.get(rel.id);
+        if (rig) {
+          rig.lever.rotation.x = 0.62;
+          rig.ledMat.emissive.setHex(0x69b88a);
+        }
+      }
+    });
+
+    const tpSet = new Set(data.trapPartsCollected ?? []);
+    this.trapPartsCollected = 0;
+    this.map.trapParts.forEach((tp) => {
+      if (tpSet.has(tp.id)) {
+        tp.collected = true;
+        this.trapPartsCollected++;
+        const m = this.factory.trapPartMeshes.get(tp.id);
+        if (m) m.visible = false;
+      }
+    });
+
+    // Restore atmosphere & Denis
+    if (this.puzzleEntered && !this.eastUnlocked) {
+      this.scene.fog = new THREE.FogExp2(0x0b0a12, 0.02);
+      this.hemiLight.intensity = 0.24;
+      this.hemiLight.color.setHex(0x554d75);
+    } else if (this.eastUnlocked || this.powerRestored) {
+      this.scene.fog = new THREE.FogExp2(0x0c0606, 0.023);
+      this.hemiLight.intensity = 0.28;
+      this.hemiLight.color.setHex(0x6e3a34);
+    }
+
+    if (data.denisForm === 'monster' || this.transformTriggered || this.puzzleEntered || this.eastUnlocked) {
+      this.denisForm = 'monster';
+      this.denis.setTransform(1);
+    }
+
+    if (this.checkpointStage === 'boss_phase2') {
+      const sp = this.map.cellToWorld(44.2, 27.0);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.denisX = 54.8 * this.map.cellSize;
+      this.denisZ = 29.8 * this.map.cellSize;
+      this.bossPhase = 1;
+      this.map.trapParts.forEach((tp) => {
+        const sock = this.factory.installedPartMeshes.get(tp.id);
+        if (sock) sock.visible = true;
+      });
+      this.factory.pressStatusMat.emissive.setHex(0xf2be54);
+      this.factory.pressBeaconMat.emissive.setHex(0xff5244);
+      this.factory.pressFloorRingMat.color.setHex(0xff9a38);
+      this.factory.pressFloorRingMat.opacity = 0.48;
+      this.showSubtitle('Завод', 'Смена продолжена: Прессовый зал. Перезапустите контур ЭП-13.');
+    } else if (this.checkpointStage === 'east') {
+      const sp = this.map.cellToWorld(43.8, 15.5);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.denisX = 53.5 * this.map.cellSize;
+      this.denisZ = 5.5 * this.map.cellSize;
+      this.showSubtitle('Завод', 'Смена продолжена: Восточное крыло.');
+    } else if (this.checkpointStage === 'puzzle') {
+      const sp = this.map.cellToWorld(32.5, 15.5);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.showSubtitle('Завод', 'Смена продолжена: Узел КИПиА.');
+    } else {
+      this.playerX = this.map.spawnX;
+      this.playerZ = this.map.spawnZ;
+      this.yaw = 0;
+      this.showSubtitle('Завод', 'Смена продолжена: Южная проходная.');
+    }
+
+    this.denisPath = [];
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.phase = 'playing';
+    this.requestPointerLockSafe();
+    this.emitHud();
+  }
+
   public startNewGame(withCutscene = true) {
     this.audio.unlock();
+    this.clearSavedRun();
     this.resetWorldState();
     this.keys.clear();
     if (withCutscene) {
@@ -646,6 +1051,85 @@ export class FactoryGameEngine {
       this.factory.setTrenchBreak(1);
       this.requestPointerLockSafe();
     }
+    this.emitHud();
+  }
+
+  public restartFromCheckpoint() {
+    this.audio.unlock();
+    this.clearPowerOnTimer();
+    this.keys.clear();
+    this.isDraggingLook = false;
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+    this.touchSprint = false;
+    this.touchHoldBreath = false;
+    this.hidingLocker = null;
+    this.holdingBreath = false;
+    this.breathLeft = 100;
+    this.stamina = 100;
+    this.battery = Math.max(this.battery, 85);
+    this.flashlightOn = true;
+    this.activeNote = null;
+    this.mapExpanded = false;
+    this.subtitle = null;
+    this.subtitleTimer = 0;
+    this.camShake = 0;
+    this.denisLunge = 0;
+    this.denisAlertTimer = 0;
+    this.denisPathTimer = 0;
+    this.denisDanger = 0;
+    this.denisState = 'patrol';
+    this.denis.setDefeated(false);
+    this.jumpscareTime = 0;
+    this.jumpscareFlash = 0;
+    this.jumpscareLight.intensity = 0;
+    this.jumpscareRimLight.intensity = 0;
+    this.camera.fov = this.settings.fov;
+    this.camera.updateProjectionMatrix();
+    this.audio.stopCharacterVoice();
+    this.audio.stopTapeVoice();
+    this.audio.setTapeDucked(false);
+
+    if (this.checkpointStage === 'boss_phase2') {
+      const sp = this.map.cellToWorld(44.2, 27.0);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.denisX = 54.8 * this.map.cellSize;
+      this.denisZ = 29.8 * this.map.cellSize;
+      this.denisForm = 'monster';
+      this.denis.setTransform(1);
+      this.trapArmed = false;
+      this.bossPhase = 1;
+      this.factory.pressArcGroup.visible = false;
+      this.factory.pressStatusMat.emissive.setHex(0xf2be54);
+      this.showSubtitle('Завод', 'Контрольная точка: Прессовый зал. Перезапустите контур ЭП-13 для второго удара.');
+    } else if (this.checkpointStage === 'east') {
+      const sp = this.map.cellToWorld(43.8, 15.5);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.denisX = 53.5 * this.map.cellSize;
+      this.denisZ = 5.5 * this.map.cellSize;
+      this.denisForm = 'monster';
+      this.denis.setTransform(1);
+      this.showSubtitle('Завод', 'Контрольная точка: Токарный цех. Продолжайте сброс реле и сбор деталей.');
+    } else if (this.checkpointStage === 'puzzle') {
+      const sp = this.map.cellToWorld(32.5, 15.5);
+      this.playerX = sp.x;
+      this.playerZ = sp.z;
+      this.yaw = -Math.PI / 2;
+      this.denisForm = 'monster';
+      this.denis.setTransform(1);
+      this.showSubtitle('Завод', 'Контрольная точка: Узел КИПиА. Здесь Денис не достанет.');
+    } else {
+      this.resetWorldState();
+    }
+
+    this.denisPath = [];
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.phase = 'playing';
+    this.requestPointerLockSafe();
     this.emitHud();
   }
 
@@ -768,6 +1252,9 @@ export class FactoryGameEngine {
 
   public toggleFlashlight() {
     if (this.phase !== 'playing') return;
+    const nowMs = performance.now();
+    if (nowMs < this.flashlightToggleLockUntil) return;
+    this.flashlightToggleLockUntil = nowMs + 165;
     this.audio.unlock();
     if (this.battery > 0.5) {
       this.flashlightOn = !this.flashlightOn;
@@ -781,9 +1268,14 @@ export class FactoryGameEngine {
   }
 
   public updateSettings(next: GameSettings) {
-    this.settings = { ...next };
+    const safeFov = Math.min(90, Math.max(65, Number.isFinite(next.fov) ? next.fov : 72));
+    this.settings = { ...next, fov: safeFov };
     this.audio.setVolume(next.volume);
     this.audio.setVoiceEnabled(next.voiceEnabled);
+    if (this.phase === 'menu' || this.phase === 'playing' || this.phase === 'paused') {
+      this.camera.fov = safeFov;
+      this.camera.updateProjectionMatrix();
+    }
     if (!this.isSoftwareGl) {
       const pr = this.getTargetPixelRatio();
       const w = this.container.clientWidth || window.innerWidth;
@@ -924,15 +1416,12 @@ export class FactoryGameEngine {
     if (this.phase !== 'playing') return;
 
     if (e.code === 'KeyF') {
+      if (e.repeat) return;
       if (this.hidingLocker) {
         this.handleInteract();
         return;
       }
-      this.audio.unlock();
-      if (this.battery > 0.5) {
-        this.flashlightOn = !this.flashlightOn;
-        this.audio.playFlashlightClick();
-      }
+      this.toggleFlashlight();
     } else if (e.code === 'KeyC') {
       if (!this.hidingLocker) this.crouching = !this.crouching;
     } else if (e.code === 'KeyE') {
@@ -1039,10 +1528,20 @@ export class FactoryGameEngine {
     this.audio.unlock();
   };
 
+  private onWindowBlur = () => {
+    this.keys.clear();
+    this.isDraggingLook = false;
+    this.touchMoveX = 0;
+    this.touchMoveZ = 0;
+    this.touchSprint = false;
+    this.touchHoldBreath = false;
+  };
+
   private bindEvents() {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('pointerdown', this.onFirstUserGesture, { once: true, passive: true });
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('mousemove', this.onMouseMove);
@@ -1054,6 +1553,13 @@ export class FactoryGameEngine {
   // --- INTERACTIONS ---
   private findNearestInteractable():
     | { kind: 'fuse'; id: string; prompt: string }
+    | { kind: 'puzzle_clue'; id: string; prompt: string }
+    | { kind: 'puzzle_valve'; id: string; prompt: string }
+    | { kind: 'puzzle_gear'; prompt: string }
+    | { kind: 'puzzle_mech'; prompt: string }
+    | { kind: 'relay'; id: string; prompt: string }
+    | { kind: 'trap_part'; id: string; prompt: string }
+    | { kind: 'press_console'; prompt: string }
     | { kind: 'battery'; id: string; prompt: string }
     | { kind: 'tape'; id: string; prompt: string }
     | { kind: 'note'; id: string; prompt: string }
@@ -1064,18 +1570,100 @@ export class FactoryGameEngine {
       return { kind: 'locker', locker: this.hidingLocker, prompt: '[E] Выйти из шкафа' };
     }
 
+    const canReach = (x: number, z: number, maxDist: number) =>
+      Math.hypot(x - this.playerX, z - this.playerZ) < maxDist &&
+      this.map.hasLineOfSight(this.playerX, this.playerZ, x, z);
+
     for (const f of this.map.fuses) {
-      if (!f.collected && Math.hypot(f.x - this.playerX, f.z - this.playerZ) < 2.65) {
+      if (!f.collected && canReach(f.x, f.z, 2.65)) {
         return { kind: 'fuse', id: f.id, prompt: `[E] Взять ${f.label}` };
       }
     }
+    if (this.puzzleEntered && !this.eastUnlocked) {
+      for (const cl of this.map.puzzleClues) {
+        if (canReach(cl.x, cl.z, 3.1)) {
+          return {
+            kind: 'puzzle_clue',
+            id: cl.id,
+            prompt: `[E] Осмотреть ${cl.label} (${cl.valveRoman} → ${cl.value} АТМ)`,
+          };
+        }
+      }
+      if (!this.puzzleSolved) {
+        for (const v of this.map.puzzleValves) {
+          if (canReach(v.x, v.z, 2.65)) {
+            return {
+              kind: 'puzzle_valve',
+              id: v.id,
+              prompt: `[E] Повернуть ${v.label} (сейчас ${v.value} АТМ)`,
+            };
+          }
+        }
+      }
+      if (
+        this.puzzleSolved &&
+        !this.puzzleGearCollected &&
+        canReach(this.map.puzzleGear.x, this.map.puzzleGear.z, 2.85)
+      ) {
+        return { kind: 'puzzle_gear', prompt: '[E] Взять приводной ключ-редуктор МП-13' };
+      }
+      if (canReach(this.map.puzzleMechanism.x, this.map.puzzleMechanism.z, 3.2)) {
+        return {
+          kind: 'puzzle_mech',
+          prompt: this.puzzleGearCollected
+            ? '[E] Вставить редуктор МП-13 и открыть цехи'
+            : 'Нужен приводной ключ-редуктор МП-13 (из сейфа)',
+        };
+      }
+    }
+    if (this.eastUnlocked && !this.denisKilled) {
+      if (this.relaysActive < this.map.relays.length) {
+        for (const rel of this.map.relays) {
+          if (!rel.active && canReach(rel.x, rel.z, 3.1)) {
+            return { kind: 'relay', id: rel.id, prompt: `[E] Взвести ${rel.label}` };
+          }
+        }
+      }
+      if (!this.trapArmed) {
+        for (const tp of this.map.trapParts) {
+          if (!tp.collected && canReach(tp.x, tp.z, 2.75)) {
+            return {
+              kind: 'trap_part',
+              id: tp.id,
+              prompt:
+                this.relaysActive < this.map.relays.length
+                  ? `Сначала взведите тепловые реле (${this.relaysActive}/${this.map.relays.length})`
+                  : `[E] Взять ${tp.label}`,
+            };
+          }
+        }
+        if (canReach(this.map.pressConsole.x, this.map.pressConsole.z, 3.4)) {
+          if (this.relaysActive < this.map.relays.length) {
+            return {
+              kind: 'press_console',
+              prompt: `Линия обесточена: реле ${this.relaysActive}/${this.map.relays.length}`,
+            };
+          }
+          if (this.bossPhase === 1) {
+            return { kind: 'press_console', prompt: '[E] Перезапустить контур ЭП-13 (второй удар)' };
+          }
+          if (this.trapPartsCollected < this.map.trapParts.length) {
+            return {
+              kind: 'press_console',
+              prompt: `Нужно деталей для пресса: ${this.trapPartsCollected}/${this.map.trapParts.length}`,
+            };
+          }
+          return { kind: 'press_console', prompt: '[E] Установить детали и взвести пресс ЭП-13' };
+        }
+      }
+    }
     for (const b of this.map.batteries) {
-      if (!b.collected && Math.hypot(b.x - this.playerX, b.z - this.playerZ) < 2.45) {
+      if (!b.collected && canReach(b.x, b.z, 2.45)) {
         return { kind: 'battery', id: b.id, prompt: '[E] Взять батарею Д-37 (+100%)' };
       }
     }
     for (const tp of this.map.tapes) {
-      if (Math.hypot(tp.x - this.playerX, tp.z - this.playerZ) < 2.75) {
+      if (canReach(tp.x, tp.z, 2.75)) {
         return {
           kind: 'tape',
           id: tp.id,
@@ -1086,11 +1674,11 @@ export class FactoryGameEngine {
       }
     }
     for (const n of this.map.notes) {
-      if (Math.hypot(n.x - this.playerX, n.z - this.playerZ) < 2.4) {
+      if (canReach(n.x, n.z, 2.4)) {
         return { kind: 'note', id: n.id, prompt: `[E] Прочитать: «${n.title}»` };
       }
     }
-    if (!this.powerRestored && Math.hypot(this.map.breaker.x - this.playerX, this.map.breaker.z - this.playerZ) < 3.4) {
+    if (!this.powerRestored && canReach(this.map.breaker.x, this.map.breaker.z, 3.4)) {
       if (this.fusesCollected < this.map.fuses.length) {
         return {
           kind: 'breaker',
@@ -1100,7 +1688,7 @@ export class FactoryGameEngine {
       return { kind: 'breaker', prompt: '[E] ВРУБИТЬ РУБИЛЬНИК ПОДСТАНЦИИ' };
     }
     for (const l of this.map.lockers) {
-      if (Math.hypot(l.exitX - this.playerX, l.exitZ - this.playerZ) < 2.25) {
+      if (canReach(l.exitX, l.exitZ, 2.25)) {
         return { kind: 'locker', locker: l, prompt: '[E] Спрятаться в шкафу' };
       }
     }
@@ -1119,6 +1707,7 @@ export class FactoryGameEngine {
       slot.emissiveIntensity = 3.2;
     }
     this.audio.playPickup('fuse');
+    this.saveProgress();
     if (this.fusesCollected === 2 && !this.transformTriggered) {
       this.startTransformCutscene();
       return;
@@ -1138,17 +1727,34 @@ export class FactoryGameEngine {
     }
     if (!this.powerRestored) {
       this.powerRestored = true;
+      this.blastDoorsOpen = false;
+      // Open ONLY the chase blast door into Узел КИПиА — slams shut behind player!
+      this.map.setBlastDoorOpen('door_chase_in', true);
+      this.map.rebuildNavGrid();
       this.factory.breakerStatusMat.emissive.setHex(0x52eb94);
-      this.factory.gateBeaconMat.emissive.setHex(0x52eb94);
+      this.factory.blastDoorRigs.forEach((d) => {
+        d.beaconMat.emissive.setHex(d.id === 'door_chase_in' ? 0x52eb94 : 0xe62d22);
+      });
+      // South Gate stays permanently sealed red!
+      this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
       this.audio.playBreakerClunk();
-      this.scene.fog = new THREE.FogExp2(0x0e0606, 0.025);
+      this.audio.playBlastDoorOpen();
+      this.scene.fog = new THREE.FogExp2(0x0c0606, 0.024);
       this.hemiLight.intensity = 0.28;
-      this.hemiLight.color.setHex(0x703430);
-      this.showSubtitle(
-        this.getDenisSpeaker(),
-        DENIS_POWER_ON_LINES[Math.floor(Math.random() * DENIS_POWER_ON_LINES.length)],
-        true,
-      );
+      this.hemiLight.color.setHex(0x6e3a34);
+      this.showSubtitle('Завод', BLAST_DOORS_OPEN_LINE, false);
+      this.saveProgress();
+      this.clearPowerOnTimer();
+      this.powerOnLineTimer = window.setTimeout(() => {
+        this.powerOnLineTimer = null;
+        if (!this.disposed && this.phase === 'playing' && !this.puzzleEntered && !this.denisKilled) {
+          this.showSubtitle(
+            this.getDenisSpeaker(),
+            DENIS_POWER_ON_LINES[Math.floor(Math.random() * DENIS_POWER_ON_LINES.length)],
+            true,
+          );
+        }
+      }, 4200);
       this.alertDenis(this.map.breaker.x, this.map.breaker.z, true);
     }
   }
@@ -1160,6 +1766,198 @@ export class FactoryGameEngine {
     if (target.kind === 'fuse') {
       const f = this.map.fuses.find((item) => item.id === target.id);
       if (f) this.collectFuse(f);
+      return;
+    }
+
+    if (target.kind === 'puzzle_clue') {
+      const cl = this.map.puzzleClues.find((item) => item.id === target.id);
+      if (cl) {
+        if (!cl.found) {
+          cl.found = true;
+          this.cluesFound++;
+          const led = this.factory.clueLedMats.get(cl.id);
+          if (led) led.emissive.setHex(0x69b88a);
+        }
+        this.audio.playPickup('note');
+        this.showSubtitle('Завод', `Записано: ${cl.label} — номинал ${cl.value} АТМ.`);
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'puzzle_valve') {
+      const v = this.map.puzzleValves.find((item) => item.id === target.id);
+      if (v && !this.puzzleSolved) {
+        v.value = (v.value % 4) + 1;
+        const matched = v.value === v.target;
+        this.factory.updateValveDial(v.id, v.value, matched);
+        this.audio.playValveTurn(matched);
+        if (this.map.puzzleValves.every((pv) => pv.value === pv.target)) {
+          this.puzzleSolved = true;
+          this.factory.puzzleSafeLedMat.emissive.setHex(0x52eb94);
+          this.audio.playBlastDoorOpen();
+          this.showSubtitle('Завод', PUZZLE_SOLVED_LINE, false);
+          this.saveProgress();
+        } else {
+          const hint = this.cluesFound < 3 ? ` (найдено табличек: ${this.cluesFound}/3)` : '';
+          this.showSubtitle('Завод', `${v.label}: ${v.value} АТМ${hint}.`);
+        }
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'puzzle_gear') {
+      if (this.puzzleSolved && !this.puzzleGearCollected) {
+        this.puzzleGearCollected = true;
+        this.map.puzzleGear.collected = true;
+        this.factory.puzzleGearMesh.visible = false;
+        this.audio.playPickup('fuse');
+        this.showSubtitle(
+          'Завод',
+          'Взят приводной ключ-редуктор МП-13! Вставь его в механизм у гермодвери в Токарный цех.',
+        );
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'puzzle_mech') {
+      if (!this.puzzleGearCollected) {
+        this.showSubtitle(
+          'Завод',
+          'Механизм заблокирован — сперва найди таблички I–III, настрой вентили и забери редуктор МП-13 из сейфа.',
+        );
+        return;
+      }
+      if (!this.eastUnlocked) {
+        this.eastUnlocked = true;
+        this.checkpointStage = 'east';
+        this.blastDoorsOpen = true;
+        this.mechSpinSpeed = 3.8;
+        this.factory.puzzleMechInsertedGear.visible = true;
+        this.factory.puzzleMechStatusMat.emissive.setHex(0x52eb94);
+        this.map.setBlastDoorOpen('door_to_lathe', true);
+        this.map.setBlastDoorOpen('door_chase_in', true);
+        this.map.rebuildNavGrid();
+        this.factory.blastDoorRigs.forEach((d) => {
+          if (d.id === 'door_to_lathe' || d.id === 'door_chase_in') {
+            d.beaconMat.emissive.setHex(0x52eb94);
+          }
+        });
+        this.audio.playGearMechanism();
+        this.audio.playBlastDoorOpen();
+        this.scene.fog = new THREE.FogExp2(0x0c0606, 0.023);
+        this.hemiLight.intensity = 0.28;
+        this.hemiLight.color.setHex(0x6e3a34);
+        // Bring Denis straight back into the chase right behind the player!
+        const reenter = this.map.cellToWorld(32.5, 15.5);
+        if (Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) > 16) {
+          this.denisX = reenter.x;
+          this.denisZ = reenter.z;
+        }
+        this.denisPatrolIdx = 0;
+        this.alertDenis(this.playerX, this.playerZ, true);
+        this.showSubtitle('Завод', EAST_UNLOCKED_LINE, true);
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'relay') {
+      const rel = this.map.relays.find((item) => item.id === target.id);
+      if (rel && !rel.active) {
+        rel.active = true;
+        this.relaysActive++;
+        const rig = this.factory.relayRigs.get(rel.id);
+        if (rig) {
+          rig.ledMat.emissive.setHex(0x69b88a);
+        }
+        this.audio.playBreakerClunk();
+        this.alertDenis(rel.x, rel.z, true);
+        if (this.relaysActive >= this.map.relays.length) {
+          this.showSubtitle('Завод', EAST_RELAYS_OPEN_LINE, false);
+        } else {
+          this.showSubtitle(
+            'Завод',
+            `Реле ${rel.code} включено (${this.relaysActive}/${this.map.relays.length}). Денис услышал щелчок!`,
+          );
+        }
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'trap_part') {
+      if (this.relaysActive < this.map.relays.length) {
+        this.showSubtitle(
+          'Завод',
+          `Отсеки деталей под блокировкой — сначала взведите тепловые реле Р-С, Р-Т и Р-П (${this.relaysActive}/3).`,
+        );
+        return;
+      }
+      const tp = this.map.trapParts.find((item) => item.id === target.id);
+      if (tp && !tp.collected) {
+        tp.collected = true;
+        this.trapPartsCollected++;
+        const mesh = this.factory.trapPartMeshes.get(tp.id);
+        if (mesh) mesh.visible = false;
+        this.audio.playPickup('fuse');
+        this.showSubtitle(
+          'Завод',
+          this.trapPartsCollected >= this.map.trapParts.length
+            ? 'Все 3 детали собраны! Идите к пульту пресса ЭП-13 (Прессовый зал) и взведите ловушку!'
+            : `Подобрана деталь: ${tp.label} (${this.trapPartsCollected}/3).`,
+        );
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'press_console') {
+      if (this.relaysActive < this.map.relays.length) {
+        this.showSubtitle('Завод', `Линия пресса обесточена: взведите реле Р-С, Р-Т и Р-П (${this.relaysActive}/3).`);
+        return;
+      }
+      if (this.bossPhase === 1 && !this.trapArmed && !this.denisKilled) {
+        this.trapArmed = true;
+        this.bossPhase = 2;
+        this.factory.pressStatusMat.emissive.setHex(0xff5244);
+        this.factory.pressBeaconMat.emissive.setHex(0xff5244);
+        this.factory.pressFloorRingMat.color.setHex(0xff5244);
+        this.factory.pressFloorRingMat.opacity = 0.78;
+        this.factory.pressArcGroup.visible = true;
+        this.audio.playTrapArmed();
+        this.showSubtitle('Завод', PRESS_REARM_LINE, true);
+        this.alertDenis(this.map.press.x, this.map.press.z, true);
+        this.emitHud();
+        return;
+      }
+      if (this.trapPartsCollected < this.map.trapParts.length) {
+        this.showSubtitle('Завод', 'Для запуска пресса ЭП-13 нужны 3 детали: К-400 (Слесарный), В-Э (Токарный), КП-1 (Прессовый зал).');
+        return;
+      }
+      if (!this.trapArmed && !this.denisKilled) {
+        this.trapArmed = true;
+        this.map.trapParts.forEach((tp) => {
+          const sock = this.factory.installedPartMeshes.get(tp.id);
+          if (sock) sock.visible = true;
+        });
+        this.factory.pressStatusMat.emissive.setHex(0x4cf0ff);
+        this.factory.pressBeaconMat.emissive.setHex(0x4cf0ff);
+        this.factory.pressFloorRingMat.color.setHex(0x4cf0ff);
+        this.factory.pressFloorRingMat.opacity = 0.72;
+        this.factory.pressArcGroup.visible = true;
+        this.audio.playTrapArmed();
+        this.showSubtitle('Завод', TRAP_ARMED_LINE, false);
+        this.alertDenis(this.map.press.x, this.map.press.z, true);
+        this.emitHud();
+      }
       return;
     }
 
@@ -1191,6 +1989,7 @@ export class FactoryGameEngine {
           rig.ledMat.emissive.setHex(0x6fe39c);
         }
         this.audio.playTapeClick();
+        this.saveProgress();
         this.showSubtitle('Кассета', tp.transcript, false);
         this.audio.playTapeVoice(tp.id, tp.transcript, (dur) => {
           this.subtitleTimer = Math.max(this.subtitleTimer, dur);
@@ -1224,6 +2023,8 @@ export class FactoryGameEngine {
           });
         }
         this.activeNote = n;
+        this.keys.clear();
+        this.isDraggingLook = false;
         this.exitPointerLockSafe();
         this.emitHud();
       }
@@ -1292,8 +2093,9 @@ export class FactoryGameEngine {
   }
 
   private pickNextPatrolTarget() {
-    this.denisPatrolIdx = (this.denisPatrolIdx + 1) % this.map.patrolPoints.length;
-    const nextP = this.map.patrolPoints[this.denisPatrolIdx];
+    const pool = this.eastUnlocked ? this.map.eastPatrolPoints : this.map.patrolPoints;
+    this.denisPatrolIdx = (this.denisPatrolIdx + 1) % pool.length;
+    const nextP = pool[this.denisPatrolIdx];
     const nextW = this.map.cellToWorld(nextP.cx, nextP.cz);
     this.denisTargetX = nextW.x;
     this.denisTargetZ = nextW.z;
@@ -1301,15 +2103,107 @@ export class FactoryGameEngine {
     this.denisPathTimer = 1.6;
   }
 
+  private startBossKillCutscene() {
+    this.phase = 'boss_kill';
+    this.bossKillTime = 0;
+    this.bossKillSlamPlayed = false;
+    this.hidingLocker = null;
+    this.exitPointerLockSafe();
+    this.audio.stopCharacterVoice();
+    this.audio.playElectroExecution();
+    // Snap Denis centered onto HV Press anvil deck facing dramatic camera
+    this.denisX = this.map.press.x;
+    this.denisZ = this.map.press.z;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.denis.root.rotation.y = Math.atan2(-1, 0.7);
+    this.bossKillCamStart.copy(this.camera.position);
+    this.showSubtitle(this.getDenisSpeaker(), DENIS_LURED_TRAP_LINE, true);
+    this.emitHud();
+  }
+
+  private finishBossKillCutscene() {
+    this.denisKilled = true;
+    this.trapArmed = false;
+    this.denis.setDefeated(true);
+    this.factory.pressRam.position.y = 0.85;
+    this.factory.pressArcGroup.visible = false;
+    this.factory.pressLight.intensity = 1.2;
+    this.factory.pressStatusMat.emissive.setHex(0x52eb94);
+    this.factory.pressBeaconMat.emissive.setHex(0x52eb94);
+    this.factory.pressFloorRingMat.color.setHex(0x52eb94);
+    this.factory.pressFloorRingMat.opacity = 0.32;
+    // South Gate stays sealed — unlock deep-descent Shaft -2 door instead!
+    this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
+    this.map.setExitGateOpen(false);
+    this.map.setBlastDoorOpen('door_descent', true);
+    this.map.rebuildNavGrid();
+    this.factory.blastDoorRigs.forEach((d) => {
+      if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0x52eb94);
+    });
+    this.audio.playBlastDoorOpen();
+    this.scene.fog = new THREE.FogExp2(0x0a0507, 0.022);
+    this.hemiLight.intensity = 0.28;
+    this.hemiLight.color.setHex(0x4c2d30);
+    this.phase = 'playing';
+    this.playerX = this.map.pressConsole.x;
+    this.playerZ = this.map.pressConsole.z - 1.8;
+    this.denisDanger = 0;
+    this.showSubtitle('Завод', DENIS_KILLED_LINE, false);
+    this.emitHud();
+  }
+
   private updateDenis(dt: number) {
+    if (this.denisKilled) {
+      this.denisDanger = THREE.MathUtils.damp(this.denisDanger, 0, 5, dt);
+      return;
+    }
+    // Keep KIPiA puzzle sanctuary 100% Denis-free until player unlocks East Wing!
+    if (this.puzzleEntered && !this.eastUnlocked) {
+      this.denisDanger = THREE.MathUtils.damp(this.denisDanger, 0, 4, dt);
+      return;
+    }
     const distToPlayer = Math.hypot(this.playerX - this.denisX, this.playerZ - this.denisZ);
     const hasLos = this.map.hasLineOfSight(this.denisX, this.denisZ, this.playerX, this.playerZ);
+
+    // Check if Monster Denis stepped into the armed HV Electro-Press kill zone!
+    if (
+      this.trapArmed &&
+      Math.hypot(this.denisX - this.map.press.x, this.denisZ - this.map.press.z) < this.map.press.killRadius
+    ) {
+      if (this.bossPhase === 0) {
+        // Phase 1 Strike: scorches & enrages Monster Denis, trips press breaker!
+        this.bossPhase = 1;
+        this.checkpointStage = 'boss_phase2';
+        this.trapArmed = false;
+        this.camShake = 0.9;
+        this.factory.pressArcGroup.visible = false;
+        this.factory.pressLight.intensity = 18;
+        this.factory.pressStatusMat.emissive.setHex(0xff9a38);
+        this.factory.pressBeaconMat.emissive.setHex(0xff5244);
+        this.factory.pressFloorRingMat.color.setHex(0xff9a38);
+        this.factory.pressFloorRingMat.opacity = 0.48;
+        this.audio.playTransformRoar();
+        this.audio.playDoorSlam();
+        // Knock Denis back across the Press Hall so player has room to dodge & re-arm
+        this.denisX = 54.8 * this.map.cellSize;
+        this.denisZ = 29.8 * this.map.cellSize;
+        this.denisPath = [];
+        this.denisAlertTimer = 10.0;
+        this.denisState = 'investigate';
+        this.showSubtitle('Завод', PRESS_STRIKE1_LINE, true);
+        this.saveProgress();
+        this.emitHud();
+        return;
+      }
+      this.startBossKillCutscene();
+      return;
+    }
 
     this.denisLineCooldown -= dt;
     this.denisPathTimer -= dt;
 
     const isMonster = this.denisForm === 'monster';
-    const monsterBoost = isMonster ? 1.18 : 1.0;
+    const monsterBoost = isMonster ? (this.bossPhase >= 1 ? 1.28 : 1.18) : 1.0;
 
     // Detection rules
     const playerHiddenSafe =
@@ -1348,7 +2242,8 @@ export class FactoryGameEngine {
     // State speed & A* goal selection
     let targetSpeed = (this.powerRestored ? 4.3 : 3.3) * monsterBoost;
     if (this.denisState === 'patrol') {
-      const pp = this.map.patrolPoints[this.denisPatrolIdx];
+      const patrolPool = this.eastUnlocked ? this.map.eastPatrolPoints : this.map.patrolPoints;
+      const pp = patrolPool[this.denisPatrolIdx % patrolPool.length];
       const pw = this.map.cellToWorld(pp.cx, pp.cz);
       if (Math.hypot(pw.x - this.denisX, pw.z - this.denisZ) < 2.2) {
         this.pickNextPatrolTarget();
@@ -1593,7 +2488,8 @@ export class FactoryGameEngine {
     this.phase = 'caught';
     this.jumpscareFlash = 0;
     this.jumpscareLight.intensity = 0;
-    this.camera.fov = 72;
+    this.jumpscareRimLight.intensity = 0;
+    this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.showSubtitle(
       this.getDenisSpeaker(),
@@ -1605,6 +2501,7 @@ export class FactoryGameEngine {
 
   private triggerEscaped() {
     this.phase = 'escaped';
+    this.clearSavedRun();
     this.exitPointerLockSafe();
     if (this.bestTimeSeconds === null || this.elapsedSeconds < this.bestTimeSeconds) {
       this.bestTimeSeconds = this.elapsedSeconds;
@@ -1617,7 +2514,7 @@ export class FactoryGameEngine {
     this.audio.stopTapeVoice();
     this.audio.stopCharacterVoice();
     this.audio.playPickup('fuse');
-    this.showSubtitle('Завод', 'Вы вырвались с Завода №13! Ночная смена окончена.');
+    this.showSubtitle('Завод', 'Саня не ушёл с завода. Он спустился в Шахту −2...');
     this.emitHud();
   }
 
@@ -1675,10 +2572,17 @@ export class FactoryGameEngine {
       _vecMove.addScaledVector(_vecRight, strafe);
       if (_vecMove.lengthSq() > 0.001) {
         _vecMove.normalize();
-        const nx = this.playerX + _vecMove.x * speed * dt;
-        const nz = this.playerZ + _vecMove.z * speed * dt;
-        if (!this.map.isSolidWorld(nx, this.playerZ, PLAYER_RADIUS)) this.playerX = nx;
-        if (!this.map.isSolidWorld(this.playerX, nz, PLAYER_RADIUS)) this.playerZ = nz;
+        const totalDist = speed * dt;
+        // Substepped anti-tunneling collision resolution so sprinting diagonally can never clip thin walls/corners
+        const steps = Math.max(1, Math.ceil(totalDist / 0.16));
+        const stepDx = (_vecMove.x * totalDist) / steps;
+        const stepDz = (_vecMove.z * totalDist) / steps;
+        for (let s = 0; s < steps; s++) {
+          const nx = this.playerX + stepDx;
+          if (!this.map.isSolidWorld(nx, this.playerZ, PLAYER_RADIUS)) this.playerX = nx;
+          const nz = this.playerZ + stepDz;
+          if (!this.map.isSolidWorld(this.playerX, nz, PLAYER_RADIUS)) this.playerZ = nz;
+        }
 
         this.headBobPhase += dt * (this.sprinting ? 13.5 : isCrouch ? 6.2 : 9.2);
         this.footstepTimer -= dt;
@@ -1694,12 +2598,38 @@ export class FactoryGameEngine {
       const targetEye = isCrouch ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
       this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
 
-      // Escape check through open South Gate
+      // Lock-in trigger when player escapes chase into Узел КИПиА (slams door shut behind Sanya!)
       if (
-        this.gateOpen &&
-        this.playerX > this.map.exitZone.minX &&
-        this.playerX < this.map.exitZone.maxX &&
-        this.playerZ > this.map.exitZone.minZ
+        this.powerRestored &&
+        !this.puzzleEntered &&
+        this.playerX > 31.8 * this.map.cellSize &&
+        this.playerZ > 11.0 * this.map.cellSize &&
+        this.playerZ < 21.0 * this.map.cellSize
+      ) {
+        this.puzzleEntered = true;
+        this.checkpointStage = 'puzzle';
+        this.map.setBlastDoorOpen('door_chase_in', false);
+        this.map.rebuildNavGrid();
+        this.factory.blastDoorRigs.forEach((d) => {
+          if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
+        });
+        this.audio.playDoorSlam();
+        this.denisDanger = 0;
+        this.denisState = 'patrol';
+        this.scene.fog = new THREE.FogExp2(0x0b0a12, 0.02);
+        this.hemiLight.intensity = 0.24;
+        this.hemiLight.color.setHex(0x554d75);
+        this.showSubtitle('Завод', PUZZLE_LOCKED_IN_LINE, false);
+        this.saveProgress();
+        this.emitHud();
+      }
+
+      // Deep-descent ending trigger inside Shaft -2 tunnel (replaces South Gate escape!)
+      if (
+        this.denisKilled &&
+        this.playerX > this.map.descentZone.minX &&
+        this.playerZ > this.map.descentZone.minZ &&
+        this.playerZ < this.map.descentZone.maxZ
       ) {
         this.triggerEscaped();
       }
@@ -1734,6 +2664,7 @@ export class FactoryGameEngine {
       if (this.boltRechargeTimer >= 14.0) {
         this.boltRechargeTimer = 0;
         this.bolts++;
+        this.audio.playFlashlightClick();
       }
     } else {
       this.boltRechargeTimer = 0;
@@ -1749,7 +2680,8 @@ export class FactoryGameEngine {
     this.camera.position.set(this.playerX + shakeX, this.playerEyeY + bobY + shakeY, this.playerZ);
     _euler.set(this.pitch, this.yaw, 0, 'YXZ');
     this.camera.quaternion.setFromEuler(_euler);
-    const targetFov = this.sprinting ? 78 : this.hidingLocker ? 62 : 72;
+    const baseFov = this.settings.fov;
+    const targetFov = this.sprinting ? Math.min(100, baseFov + 6) : this.hidingLocker ? Math.max(56, baseFov - 10) : baseFov;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
       this.camera.updateProjectionMatrix();
@@ -1799,11 +2731,10 @@ export class FactoryGameEngine {
         const pulse = Math.sin(this.simTime * (this.powerRestored ? 7.2 : entry.flickerSpeed) + entry.flickerSeed) * 0.5 + 0.5;
         const mult = 0.25 + pulse * 0.95;
         entry.currentIntensity = entry.baseIntensity * mult;
-        if (entry.kind === 'gate' && this.powerRestored) {
-          entry.currentColor = 0x52eb94;
-          entry.bulbMat?.emissive.setHex(0x52eb94);
-        } else {
-          entry.currentColor = entry.color;
+        // South Gate stays permanently sealed red even after power is restored
+        entry.currentColor = entry.kind === 'gate' ? 0xe62d22 : entry.color;
+        if (entry.kind === 'gate') {
+          entry.bulbMat?.emissive.setHex(0xe62d22);
         }
         if (entry.bulbMat) entry.bulbMat.emissiveIntensity = 1.2 + pulse * 3.0;
       } else if (entry.kind === 'furnace') {
@@ -1867,7 +2798,7 @@ export class FactoryGameEngine {
       bg.rotation.y += dt * 0.45;
     });
 
-    // Smooth breaker lever pull & motorized South Gate opening
+    // Smooth breaker lever pull, East Wing blast doors sliding open & South Gate unlocking ONLY after Denis is dead!
     if (this.powerRestored) {
       this.factory.breakerLever.rotation.x = THREE.MathUtils.damp(
         this.factory.breakerLever.rotation.x,
@@ -1875,12 +2806,53 @@ export class FactoryGameEngine {
         5,
         dt,
       );
-      if (this.gateOpenProgress < 1) {
-        this.gateOpenProgress = Math.min(1, this.gateOpenProgress + dt * 0.35);
-        this.factory.gateLeft.position.x = this.map.gate.x - 3.95 - this.gateOpenProgress * 6.2;
-        this.factory.gateRight.position.x = this.map.gate.x + 3.95 + this.gateOpenProgress * 6.2;
-        if (this.gateOpenProgress > 0.5) this.gateOpen = true;
-      }
+    }
+    this.factory.blastDoorRigs.forEach((rig) => {
+      const def = this.map.blastDoors.find((d) => d.id === rig.id);
+      const targetY = def?.open ? rig.openY : rig.closedY;
+      rig.panel.position.y = THREE.MathUtils.damp(rig.panel.position.y, targetY, 2.8, dt);
+    });
+    // Animate KIPiA puzzle valve handwheels, safe door, glowing gear & spinning mechanism cogwheels
+    this.factory.valveRigs.forEach((rig) => {
+      rig.currentAngle = THREE.MathUtils.damp(rig.currentAngle, rig.targetAngle, 9, dt);
+      rig.wheel.rotation.z = rig.currentAngle;
+    });
+    const safeTargetY = this.puzzleSolved ? 1.55 : 0;
+    this.factory.puzzleSafeDoor.position.y = THREE.MathUtils.damp(
+      this.factory.puzzleSafeDoor.position.y,
+      safeTargetY,
+      3.5,
+      dt,
+    );
+    if (this.factory.puzzleGearMesh.visible) {
+      this.factory.puzzleGearMesh.rotation.z += dt * 1.1;
+    }
+    if (this.eastUnlocked) {
+      this.mechSpinSpeed = THREE.MathUtils.damp(this.mechSpinSpeed, 1.8, 2.0, dt);
+      this.factory.puzzleMechGears.forEach((g, idx) => {
+        g.rotation.x += dt * this.mechSpinSpeed * (idx === 0 ? 1 : -1);
+      });
+      this.factory.puzzleMechInsertedGear.rotation.x += dt * this.mechSpinSpeed;
+    }
+    this.factory.relayRigs.forEach((rig, id) => {
+      const rel = this.map.relays.find((r) => r.id === id);
+      const targetRot = rel?.active ? 0.62 : -0.58;
+      rig.lever.rotation.x = THREE.MathUtils.damp(rig.lever.rotation.x, targetRot, 7, dt);
+    });
+    if (this.trapArmed && !this.denisKilled) {
+      this.factory.pressArcGroup.visible = Math.sin(this.simTime * 42) > -0.35;
+      this.factory.pressArcGroup.rotation.y += dt * 7.5;
+      this.factory.pressLight.intensity = 10 + Math.sin(this.simTime * 34) * 6;
+      this.factory.pressFloorRingMat.opacity = 0.55 + Math.sin(this.simTime * 8) * 0.2;
+    } else if (!this.denisKilled && this.bossPhase === 1) {
+      const targetPress = 2.2 + Math.sin(this.simTime * 3.8) * 0.8;
+      this.factory.pressLight.intensity = THREE.MathUtils.damp(this.factory.pressLight.intensity, targetPress, 5, dt);
+    } else if (this.factory.pressLight.intensity > 0.05) {
+      this.factory.pressLight.intensity = THREE.MathUtils.damp(this.factory.pressLight.intensity, 0, 5, dt);
+    }
+    // Deep descent shaft beacon pulse after Denis is defeated
+    if (this.denisKilled) {
+      this.factory.descentBeaconMat.emissiveIntensity = 2.4 + Math.sin(this.simTime * 4.2) * 1.4;
     }
 
     // Animate locker doors
@@ -2097,7 +3069,7 @@ export class FactoryGameEngine {
     };
 
     const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
-    if (denisDist < maxRange) {
+    if (!this.denisKilled && denisDist < maxRange) {
       project(this.denisX, this.denisZ, 'denis', Math.max(0.25, 1 - denisDist / maxRange));
     }
 
@@ -2111,16 +3083,108 @@ export class FactoryGameEngine {
       if (this.fusesCollected >= this.map.fuses.length) {
         project(this.map.breaker.x, this.map.breaker.z, 'breaker', 1);
       }
+    } else if (!this.puzzleEntered) {
+      project(29.5 * this.map.cellSize, 15.5 * this.map.cellSize, 'puzzle_mech', 1);
+    } else if (!this.eastUnlocked) {
+      if (!this.puzzleSolved) {
+        for (const cl of this.map.puzzleClues) {
+          if (!cl.found) project(cl.x, cl.z, 'code_plaque', 0.85);
+        }
+        for (const v of this.map.puzzleValves) {
+          if (v.value !== v.target) project(v.x, v.z, 'puzzle_valve', 0.92);
+        }
+      } else if (!this.puzzleGearCollected) {
+        project(this.map.puzzleGear.x, this.map.puzzleGear.z, 'puzzle_gear', 1);
+      } else {
+        project(this.map.puzzleMechanism.x, this.map.puzzleMechanism.z, 'puzzle_mech', 1);
+      }
+    } else if (!this.denisKilled) {
+      if (this.relaysActive < this.map.relays.length) {
+        for (const rel of this.map.relays) {
+          if (!rel.active) project(rel.x, rel.z, 'relay', 0.96);
+        }
+      } else if (!this.trapArmed) {
+        if (this.bossPhase === 1) {
+          project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 1);
+        } else {
+          for (const tp of this.map.trapParts) {
+            if (!tp.collected) project(tp.x, tp.z, 'trap_part', 0.92);
+          }
+          if (this.trapPartsCollected >= this.map.trapParts.length) {
+            project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 1);
+          }
+        }
+      } else {
+        project(this.map.press.x, this.map.press.z, 'kill_zone', 1);
+      }
     } else {
-      project(this.map.gate.x, this.map.gate.z, 'exit', 1);
+      project(this.map.descentTarget.x, this.map.descentTarget.z, 'descent', 1);
     }
 
     return blips;
   }
 
   private getCurrentObjectiveTarget(): { x: number; y: number; z: number; label: string; color: string } {
-    if (this.powerRestored) {
-      return { x: this.map.gate.x, y: 2.6, z: this.map.gate.z, label: 'ВЫХОД', color: '#6fe39c' };
+    if (this.denisKilled) {
+      return {
+        x: this.map.descentTarget.x,
+        y: 2.6,
+        z: this.map.descentTarget.z,
+        label: 'ШАХТА −2 · ГЛУБИНА',
+        color: '#ff5244',
+      };
+    }
+    if (this.powerRestored && !this.puzzleEntered) {
+      return {
+        x: 34.0 * this.map.cellSize,
+        y: 2.2,
+        z: 15.5 * this.map.cellSize,
+        label: 'УЗЕЛ КИПиА (ЧЕРЕЗ РМЦ)',
+        color: '#a58bd9',
+      };
+    }
+    if (this.puzzleEntered && !this.eastUnlocked) {
+      if (!this.puzzleSolved) {
+        const nextClue = this.map.puzzleClues.find((c) => !c.found);
+        if (nextClue) {
+          return { x: nextClue.x, y: 2.0, z: nextClue.z, label: nextClue.label, color: '#c49650' };
+        }
+        const nextV = this.map.puzzleValves.find((v) => v.value !== v.target) ?? this.map.puzzleValves[0];
+        return { x: nextV.x, y: 2.0, z: nextV.z, label: 'Вентили давления', color: '#c49650' };
+      }
+      if (!this.puzzleGearCollected) {
+        return { x: this.map.puzzleGear.x, y: 1.8, z: this.map.puzzleGear.z, label: 'Редуктор МП-13', color: '#d9b468' };
+      }
+      return { x: this.map.puzzleMechanism.x, y: 2.0, z: this.map.puzzleMechanism.z, label: 'Механизм шлюза', color: '#c49650' };
+    }
+    if (this.eastUnlocked) {
+      if (this.relaysActive < this.map.relays.length) {
+        const missingRelays = this.map.relays.filter((r) => !r.active);
+        missingRelays.sort(
+          (a, b) =>
+            Math.hypot(a.x - this.playerX, a.z - this.playerZ) -
+            Math.hypot(b.x - this.playerX, b.z - this.playerZ),
+        );
+        const rel = missingRelays[0];
+        return { x: rel.x, y: 2.0, z: rel.z, label: `${rel.code} · ${rel.zoneName}`, color: '#c49650' };
+      }
+      if (this.trapArmed) {
+        return { x: this.map.press.x, y: 2.2, z: this.map.press.z, label: 'Пресс ЭП-13', color: '#69b88a' };
+      }
+      if (this.bossPhase === 1) {
+        return { x: this.map.pressConsole.x, y: 2.0, z: this.map.pressConsole.z, label: 'Перезапуск ЭП-13', color: '#b83228' };
+      }
+      const missingParts = this.map.trapParts.filter((tp) => !tp.collected);
+      if (missingParts.length > 0) {
+        missingParts.sort(
+          (a, b) =>
+            Math.hypot(a.x - this.playerX, a.z - this.playerZ) -
+            Math.hypot(b.x - this.playerX, b.z - this.playerZ),
+        );
+        const tp = missingParts[0];
+        return { x: tp.x, y: 1.9, z: tp.z, label: `${tp.code} · ${tp.zoneName}`, color: '#69b88a' };
+      }
+      return { x: this.map.pressConsole.x, y: 2.0, z: this.map.pressConsole.z, label: 'Пульт пресса', color: '#69b88a' };
     }
     const missingFuses = this.map.fuses.filter((f) => !f.collected);
     if (missingFuses.length > 0) {
@@ -2168,7 +3232,47 @@ export class FactoryGameEngine {
   }
 
   private getObjectiveText(): string {
-    if (this.powerRestored) return 'Бегите к Южной проходной (выход на юге)!';
+    if (this.denisKilled) return 'Проходная завалена. Спустись в открывшуюся Шахту −2 на востоке.';
+    if (this.powerRestored && !this.puzzleEntered) {
+      return 'Беги через РМЦ в открывшийся шлюз «Узел КИПиА».';
+    }
+    if (this.puzzleEntered && !this.eastUnlocked) {
+      if (!this.puzzleSolved) {
+        if (this.cluesFound < 3) {
+          return `Осмотри таблички магистрали (${this.cluesFound}/3) и выставь вентили давления.`;
+        }
+        return 'Выставь вентили давления по найденным табличкам, чтобы открыть сейф.';
+      }
+      if (!this.puzzleGearCollected) {
+        return 'Забери приводной ключ-редуктор МП-13 из бронешкафа.';
+      }
+      return 'Вставь редуктор МП-13 в механизм шлюза в Токарный цех.';
+    }
+    if (this.eastUnlocked) {
+      if (this.relaysActive < this.map.relays.length) {
+        const left = this.map.relays
+          .filter((r) => !r.active)
+          .map((r) => `${r.code} (${r.zoneName})`)
+          .join(' · ');
+        return `Взведите тепловые реле: ${left}`;
+      }
+      if (this.trapArmed) {
+        return this.bossPhase >= 2
+          ? 'Финальный разряд — заманите Дениса под пресс ЭП-13.'
+          : 'Заманите Дениса в зону дуги под прессом ЭП-13.';
+      }
+      if (this.bossPhase === 1) {
+        return 'Контур выбило! Перезапустите пульт пресса ЭП-13 для второго удара.';
+      }
+      if (this.trapPartsCollected >= this.map.trapParts.length) {
+        return 'Запустите пресс ЭП-13 на пульте в Прессовом зале.';
+      }
+      const left = this.map.trapParts
+        .filter((tp) => !tp.collected)
+        .map((tp) => `${tp.code} (${tp.zoneName})`)
+        .join(' · ');
+      return `Детали пресса: ${left}`;
+    }
     if (this.fusesCollected >= this.map.fuses.length) {
       return 'Дойдите до Подстанции (север) и включите рубильник!';
     }
@@ -2184,7 +3288,8 @@ export class FactoryGameEngine {
     const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
     const interact = this.phase === 'playing' && !this.activeNote && !this.mapExpanded ? this.findNearestInteractable() : null;
     const showMap = (this.radarMode === 'map' || this.mapExpanded) && this.phase === 'playing';
-    const tgt = showMap ? this.getCurrentObjectiveTarget() : null;
+    const tgt = this.phase === 'playing' ? this.getCurrentObjectiveTarget() : null;
+    const objectiveDistance = tgt ? Math.round(Math.hypot(tgt.x - this.playerX, tgt.z - this.playerZ)) : null;
 
     this.onHudUpdate({
       phase: this.phase,
@@ -2206,6 +3311,31 @@ export class FactoryGameEngine {
         zoneName: f.zoneName,
         collected: f.collected,
       })),
+      trapPartsCollected: this.trapPartsCollected,
+      trapPartsTotal: this.map.trapParts.length,
+      trapPartCodes: this.map.trapParts.map((tp) => ({
+        code: tp.code,
+        zoneName: tp.zoneName,
+        collected: tp.collected,
+      })),
+      blastDoorsOpen: this.blastDoorsOpen,
+      puzzleEntered: this.puzzleEntered,
+      puzzleSolved: this.puzzleSolved,
+      puzzleGearCollected: this.puzzleGearCollected,
+      eastUnlocked: this.eastUnlocked,
+      relaysActive: this.relaysActive,
+      relaysTotal: this.map.relays.length,
+      relayCodes: this.map.relays.map((r) => ({
+        code: r.code,
+        zoneName: r.zoneName,
+        active: r.active,
+      })),
+      cluesFound: this.cluesFound,
+      cluesTotal: this.map.puzzleClues.length,
+      bossPhase: this.bossPhase,
+      checkpointAvailable: this.checkpointStage !== 'west',
+      trapArmed: this.trapArmed,
+      denisKilled: this.denisKilled,
       tapesPlayed: this.tapesPlayed,
       tapesTotal: this.map.tapes.length,
       bolts: this.bolts,
@@ -2225,7 +3355,19 @@ export class FactoryGameEngine {
       interactionPrompt: interact ? interact.prompt : null,
       subtitle: this.subtitle,
       cutscene:
-        this.phase === 'cutscene' || this.phase === 'transform' ? this.lastCutsceneFrame : null,
+        this.phase === 'cutscene' || this.phase === 'transform'
+          ? this.lastCutsceneFrame
+          : this.phase === 'boss_kill'
+          ? {
+              shotIndex: 0,
+              caption:
+                this.bossKillTime < 2.45
+                  ? 'Высоковольтная дуга ЭП-13 запирает Дениса в камере пресса!'
+                  : 'Гидравлический удар. Угроза ликвидирована.',
+              timecode: 'ЭП-13 · КАЗНЬ',
+              progress: Math.min(1, this.bossKillTime / this.bossKillDuration),
+            }
+          : null,
       radarMode: this.radarMode,
       mapExpanded: this.mapExpanded,
       radarBlips: this.phase === 'playing' ? this.buildRadarBlips() : [],
@@ -2238,8 +3380,16 @@ export class FactoryGameEngine {
             denisX: this.denisX,
             denisZ: this.denisZ,
             denisForm: this.denisForm,
-            denisVisible: denisDist < 36 || this.powerRestored,
+            denisVisible: !this.denisKilled && (denisDist < 40 || this.powerRestored),
+            denisKilled: this.denisKilled,
             powerRestored: this.powerRestored,
+            blastDoorsOpen: this.blastDoorsOpen,
+            puzzleEntered: this.puzzleEntered,
+            puzzleSolved: this.puzzleSolved,
+            puzzleGearCollected: this.puzzleGearCollected,
+            eastUnlocked: this.eastUnlocked,
+            trapArmed: this.trapArmed,
+            bossPhase: this.bossPhase,
             fuses: this.map.fuses.map((f) => ({
               x: f.x,
               z: f.z,
@@ -2247,19 +3397,48 @@ export class FactoryGameEngine {
               zoneName: f.zoneName,
               collected: f.collected,
             })),
+            trapParts: this.map.trapParts.map((tp) => ({
+              x: tp.x,
+              z: tp.z,
+              code: tp.code,
+              zoneName: tp.zoneName,
+              collected: tp.collected,
+            })),
+            relays: this.map.relays.map((r) => ({
+              x: r.x,
+              z: r.z,
+              code: r.code,
+              zoneName: r.zoneName,
+              active: r.active,
+            })),
             batteries: this.map.batteries.map((b) => ({ x: b.x, z: b.z, collected: b.collected })),
             tapes: this.map.tapes.map((tp) => ({ x: tp.x, z: tp.z, played: tp.played })),
             lockers: this.map.lockers.map((l) => ({ x: l.x, z: l.z })),
+            blastDoors: this.map.blastDoors.map((d) => ({
+              x: d.x,
+              z: d.z,
+              width: d.width,
+              depth: d.depth,
+              open: d.open,
+            })),
             routeCells: this.map.findPath(this.playerX, this.playerZ, tgt.x, tgt.z),
             breakerX: this.map.breaker.x,
             breakerZ: this.map.breaker.z,
+            pressX: this.map.press.x,
+            pressZ: this.map.press.z,
+            pressConsoleX: this.map.pressConsole.x,
+            pressConsoleZ: this.map.pressConsole.z,
             gateX: this.map.gate.x,
             gateZ: this.map.gate.z,
+            descentX: this.map.descentTarget.x,
+            descentZ: this.map.descentTarget.z,
           }
         : null,
       waypoint: null,
       pointerLocked: this.pointerLocked,
       objectiveText: this.getObjectiveText(),
+      objectiveDistance,
+      hasSave: this.hasSaveFlag,
       shoutCooldown: this.shoutCooldown / SHOUT_COOLDOWN_SEC,
       jumpscareProgress: Math.min(1, this.jumpscareTime / this.jumpscareDuration),
       jumpscareFlash: this.jumpscareFlash,
@@ -2408,6 +3587,51 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0.9, this.powerRestored, false);
       if (this.transformTime >= TRANSFORM_DURATION) {
         this.finishTransformCutscene();
+      }
+    } else if (this.phase === 'boss_kill') {
+      // Dramatic 4.9s execution cutscene inside HV Electro-Press «ЭП-13»!
+      this.bossKillTime += dt;
+      const t = this.bossKillTime;
+      const px = this.map.press.x;
+      const pz = this.map.press.z;
+
+      this.flashlight.intensity = 0;
+      this.playerBody.root.visible = false;
+      this.playerBody.handGroup.visible = false;
+
+      // Camera sweeps to heroic low angle outside the corner columns
+      const camX = px - 7.8 + Math.sin(t * 0.6) * 0.8;
+      const camZ = pz + 5.8 - Math.min(1, t / 3.0) * 1.4;
+      const camY = 2.6 + (t > 2.4 ? -0.35 : 0.2);
+      const shake = t < 2.45 ? 0.08 : t < 3.0 ? 0.34 * (1 - (t - 2.45) / 0.55) : 0.02;
+      this.camera.position.set(
+        camX + (Math.random() - 0.5) * shake,
+        camY + (Math.random() - 0.5) * shake,
+        camZ,
+      );
+      this.camera.lookAt(px, t > 2.5 ? 0.9 : 1.75, pz);
+
+      if (t < 2.45) {
+        // High-voltage electrocution convulsion!
+        this.factory.pressArcGroup.visible = Math.sin(t * 58) > -0.5;
+        this.factory.pressArcGroup.rotation.y += dt * 16;
+        this.factory.pressLight.intensity = 22 + Math.sin(t * 48) * 12;
+        this.denis.root.position.set(px + (Math.random() - 0.5) * 0.14, 0, pz + (Math.random() - 0.5) * 0.14);
+        this.denis.updateAnimation(this.simTime * 2.8, 0, true, true, 0.92);
+      } else {
+        // Massive hydraulic press slam crushes Denis straight onto the anvil deck!
+        const slamK = Math.min(1, (t - 2.45) / 0.26);
+        this.factory.pressRam.position.y = THREE.MathUtils.lerp(4.65, 0.82, slamK * slamK);
+        this.factory.pressArcGroup.visible = slamK < 0.95;
+        this.factory.pressLight.intensity = Math.max(1.5, 28 * (1 - slamK));
+        if (!this.bossKillSlamPlayed) {
+          this.bossKillSlamPlayed = true;
+          this.denis.setDefeated(true);
+        }
+      }
+      this.updateWorldEffects(dt);
+      if (t >= this.bossKillDuration) {
+        this.finishBossKillCutscene();
       }
     } else if (this.phase === 'playing' && !this.activeNote && !this.mapExpanded) {
       this.elapsedSeconds += dt;
@@ -2568,11 +3792,13 @@ export class FactoryGameEngine {
 
   public dispose() {
     this.disposed = true;
+    this.clearPowerOnTimer();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('pointerdown', this.onFirstUserGesture);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('mousemove', this.onMouseMove);

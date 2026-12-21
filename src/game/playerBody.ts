@@ -667,6 +667,32 @@ export function createPlayerBody(): PlayerBodyRig {
         ctx.rotate(Math.PI / 4);
         ctx.fillRect(-4.5, -4.5, 9, 9);
         ctx.restore();
+      } else if (b.kind === 'trap_part' || b.kind === 'press_console' || b.kind === 'kill_zone') {
+        ctx.fillStyle = '#4cf0ff';
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-4.8, -4.8, 9.6, 9.6);
+        ctx.restore();
+      } else if (
+        b.kind === 'puzzle_valve' ||
+        b.kind === 'puzzle_gear' ||
+        b.kind === 'puzzle_mech' ||
+        b.kind === 'relay' ||
+        b.kind === 'code_plaque'
+      ) {
+        ctx.fillStyle = b.kind === 'puzzle_gear' ? '#f2cb79' : b.kind === 'relay' ? '#d98a4a' : '#c49650';
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-5, -5, 10, 10);
+        ctx.restore();
+      } else if (b.kind === 'descent') {
+        const pulse = 0.65 + 0.35 * Math.sin(time * 8);
+        ctx.fillStyle = `rgba(255, 62, 46, ${0.42 * pulse})`;
+        ctx.beginPath(); ctx.arc(bx, by, 11 + pulse * 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff4a38';
+        ctx.beginPath(); ctx.arc(bx, by, 5.8, 0, Math.PI * 2); ctx.fill();
       } else if (b.kind === 'exit' || b.kind === 'breaker') {
         ctx.fillStyle = '#7dffb3';
         ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();

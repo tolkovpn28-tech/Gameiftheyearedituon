@@ -1,22 +1,22 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Russo One", sans-serif;
-  --font-sans: "IBM Plex Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-display: "Oswald", sans-serif;
+  --font-sans: "Manrope", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
 }
 
 :root {
   color-scheme: dark;
-  --bg-void: #06090c;
-  --surface-steel: rgba(12, 17, 22, 0.88);
-  --surface-panel: rgba(15, 21, 27, 0.94);
-  --border-hair: rgba(201, 157, 87, 0.22);
-  --accent-alert: #bf2c24;
-  --accent-amber: #c99d57;
-  --accent-crt: #6fe39c;
-  --ink-primary: #ece7dc;
-  --ink-muted: #98a2ab;
+  --bg-void: #07090b;
+  --surface-slate: rgba(13, 16, 19, 0.92);
+  --surface-elevated: rgba(18, 22, 26, 0.96);
+  --border-hair: rgba(230, 221, 208, 0.14);
+  --accent-danger: #b83228;
+  --accent-brass: #c49650;
+  --accent-sage: #69b88a;
+  --ink-primary: #e6ddd0;
+  --ink-muted: #8f969c;
 }
 
 html,
@@ -27,68 +27,73 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background-color: #06090c;
-  font-family: "IBM Plex Sans", sans-serif;
+  background-color: var(--bg-void);
+  font-family: "Manrope", sans-serif;
   color: var(--ink-primary);
   -webkit-font-smoothing: antialiased;
 }
 
 .font-display {
-  font-family: "Russo One", sans-serif;
+  font-family: "Oswald", sans-serif;
 }
 
 .font-mono-num {
-  font-family: "JetBrains Mono", monospace;
+  font-family: "IBM Plex Mono", monospace;
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle CRT scanline overlay (no backdrop-filter over WebGL) */
+/* Subtle CRT scanlines restricted to radar bezel */
 .crt-scanlines {
   background-image: repeating-linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
     rgba(0, 0, 0, 0) 2px,
-    rgba(0, 0, 0, 0.28) 3px,
-    rgba(0, 0, 0, 0.28) 4px
+    rgba(0, 0, 0, 0.24) 3px,
+    rgba(0, 0, 0, 0.24) 4px
   );
 }
 
-/* Screen vignette for horror atmosphere */
+/* Soft optical edge vignette */
 .horror-vignette {
   background: radial-gradient(
     ellipse at center,
-    rgba(6, 9, 12, 0) 48%,
-    rgba(4, 6, 8, 0.42) 78%,
-    rgba(2, 3, 5, 0.86) 100%
+    rgba(7, 9, 11, 0) 52%,
+    rgba(5, 7, 9, 0.34) 80%,
+    rgba(3, 4, 5, 0.78) 100%
   );
 }
 
-/* Metallic range slider */
+/* Clean machined range slider */
 input[type="range"].steel-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  background: rgba(152, 162, 171, 0.25);
-  border-radius: 1px;
+  height: 2px;
+  background: rgba(230, 221, 208, 0.2);
   outline: none;
 }
 
 input[type="range"].steel-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  background: #c99d57;
-  border: 1px solid #ece7dc;
-  border-radius: 1px;
+  width: 12px;
+  height: 12px;
+  background: #c49650;
+  border: 1px solid #e6ddd0;
+  border-radius: 50%;
   cursor: pointer;
 }
 
 input[type="range"].steel-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  background: #c99d57;
-  border: 1px solid #ece7dc;
-  border-radius: 1px;
+  width: 12px;
+  height: 12px;
+  background: #c49650;
+  border: 1px solid #e6ddd0;
+  border-radius: 50%;
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .factory-credits-track {
+    animation: none !important;
+  }
 }

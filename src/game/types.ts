@@ -2,6 +2,7 @@ export type GamePhase =
   | 'menu'
   | 'cutscene'
   | 'transform'
+  | 'boss_kill'
   | 'playing'
   | 'paused'
   | 'jumpscare'
@@ -14,6 +15,8 @@ export type DenisState = 'patrol' | 'investigate' | 'hunt' | 'search' | 'caught'
 
 export type DenisForm = 'human' | 'monster';
 
+export type CheckpointStage = 'west' | 'puzzle' | 'east' | 'boss_phase2';
+
 export type ZoneId =
   | 'gate'
   | 'main_hall'
@@ -22,12 +25,18 @@ export type ZoneId =
   | 'pump'
   | 'substation'
   | 'storage'
+  | 'lathe'
+  | 'fitters'
+  | 'press_hall'
+  | 'puzzle_wing'
+  | 'descent_tunnel'
   | 'corridor';
 
 export interface GameSettings {
   quality: GraphicsQuality;
   volume: number;
   sensitivity: number;
+  fov: number;
   voiceEnabled: boolean;
   subtitlesEnabled: boolean;
 }
@@ -57,6 +66,32 @@ export interface FuseDef extends WorldPropDef {
   label: string;
   zoneName: string;
   collected: boolean;
+}
+
+export interface TrapPartDef extends WorldPropDef {
+  code: 'В-Э' | 'К-400' | 'КП-1';
+  label: string;
+  zoneName: string;
+  collected: boolean;
+}
+
+export interface WorkshopRelayDef extends WorldPropDef {
+  code: 'Р-С' | 'Р-Т' | 'Р-П';
+  label: string;
+  zoneName: string;
+  active: boolean;
+}
+
+export interface BlastDoorDef {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  open: boolean;
+  /** Orientation of doorway: 'x' blocks movement along X (door slab runs along Z). */
+  axis: 'x' | 'z';
 }
 
 export interface BatteryDef extends WorldPropDef {
@@ -120,7 +155,21 @@ export interface RadarBlip {
   relX: number;
   relZ: number;
   strength: number;
-  kind: 'denis' | 'fuse' | 'breaker' | 'exit' | 'tape';
+  kind:
+    | 'denis'
+    | 'fuse'
+    | 'breaker'
+    | 'exit'
+    | 'tape'
+    | 'trap_part'
+    | 'press_console'
+    | 'kill_zone'
+    | 'puzzle_valve'
+    | 'puzzle_gear'
+    | 'puzzle_mech'
+    | 'relay'
+    | 'code_plaque'
+    | 'descent';
 }
 
 export interface WaypointMarker {
@@ -140,16 +189,33 @@ export interface MapSnapshot {
   denisZ: number;
   denisForm: DenisForm;
   denisVisible: boolean;
+  denisKilled: boolean;
   powerRestored: boolean;
+  blastDoorsOpen: boolean;
+  puzzleEntered: boolean;
+  puzzleSolved: boolean;
+  puzzleGearCollected: boolean;
+  eastUnlocked: boolean;
+  trapArmed: boolean;
+  bossPhase: 0 | 1 | 2;
   fuses: Array<{ x: number; z: number; code: string; zoneName: string; collected: boolean }>;
+  trapParts: Array<{ x: number; z: number; code: string; zoneName: string; collected: boolean }>;
+  relays: Array<{ x: number; z: number; code: string; zoneName: string; active: boolean }>;
   batteries: Array<{ x: number; z: number; collected: boolean }>;
   tapes: Array<{ x: number; z: number; played: boolean }>;
   lockers: Array<{ x: number; z: number }>;
+  blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean }>;
   routeCells: GridPoint[];
   breakerX: number;
   breakerZ: number;
+  pressX: number;
+  pressZ: number;
+  pressConsoleX: number;
+  pressConsoleZ: number;
   gateX: number;
   gateZ: number;
+  descentX: number;
+  descentZ: number;
 }
 
 export interface ActiveSubtitle {
@@ -174,6 +240,23 @@ export interface GameHudState {
   fusesCollected: number;
   fusesTotal: number;
   fuseCodes: Array<{ code: string; zoneName: string; collected: boolean }>;
+  trapPartsCollected: number;
+  trapPartsTotal: number;
+  trapPartCodes: Array<{ code: string; zoneName: string; collected: boolean }>;
+  blastDoorsOpen: boolean;
+  puzzleEntered: boolean;
+  puzzleSolved: boolean;
+  puzzleGearCollected: boolean;
+  eastUnlocked: boolean;
+  relaysActive: number;
+  relaysTotal: number;
+  relayCodes: Array<{ code: string; zoneName: string; active: boolean }>;
+  cluesFound: number;
+  cluesTotal: number;
+  bossPhase: 0 | 1 | 2;
+  checkpointAvailable: boolean;
+  trapArmed: boolean;
+  denisKilled: boolean;
   tapesPlayed: number;
   tapesTotal: number;
   bolts: number;
@@ -201,6 +284,8 @@ export interface GameHudState {
   waypoint: WaypointMarker | null;
   pointerLocked: boolean;
   objectiveText: string;
+  objectiveDistance: number | null;
+  hasSave: boolean;
   shoutCooldown: number;
   jumpscareProgress: number;
   jumpscareFlash: number;

@@ -14,7 +14,8 @@ export interface DenisRig {
   visorGlow: THREE.PointLight;
   beamCone: THREE.Mesh;
   beamMat: THREE.ShaderMaterial;
-  setTransform: (amount: number) => void; // 0 = stalker Денчик, 1 = towering ~3.2m МОНСТР ДЕНИС
+  setTransform: (amount: number) => void; // 0 = stalker Денчик, 1 = hulking ~2.34m mutated foreman
+  setDefeated: (dead: boolean) => void;
   updateAnimation: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void;
   dispose: () => void;
 }
@@ -88,6 +89,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   );
 
   let transformAmt = 0;
+  let isDefeated = false;
 
   // --- PBR MATERIALS (real Sobel normal & roughness maps across cloth, skin, flesh & metal!) ---
   const jacketMat = tMat(
@@ -266,29 +268,45 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   );
   const spikeMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x261212,
-      emissive: new THREE.Color(0x52100b),
-      emissiveIntensity: 0.82,
-      roughness: 0.38,
-      metalness: 0.72,
+      color: 0x3b2a22,
+      roughness: 0.72,
+      metalness: 0.78,
     }),
   );
   const coreMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xff5220,
-      emissive: new THREE.Color(0xff2c0a),
-      emissiveIntensity: 5.2,
-      roughness: 0.14,
-      metalness: 0.1,
+      color: 0x6b1d0c,
+      emissive: new THREE.Color(0xc9310c),
+      emissiveIntensity: 1.65,
+      roughness: 0.36,
+      metalness: 0.12,
     }),
   );
   const veinMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xff3b18,
-      emissive: new THREE.Color(0xd91e08),
-      emissiveIntensity: 2.6,
-      roughness: 0.35,
-      metalness: 0.2,
+      color: 0x4f1717,
+      emissive: new THREE.Color(0x3a0705),
+      emissiveIntensity: 0.55,
+      roughness: 0.42,
+      metalness: 0.08,
+    }),
+  );
+  const mutantMuscleMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7a4b49,
+      map: charTex.fleshMap,
+      normalMap: charTex.fleshNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: charTex.fleshRough,
+      roughness: 0.48,
+      metalness: 0.04,
+    }),
+  );
+  const rustRebarMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c301e,
+      roughness: 0.84,
+      metalness: 0.68,
     }),
   );
   const socketMat = tMat(
@@ -724,78 +742,90 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     body.add(rib);
   }
 
-  // --- MUTANT BIO-INDUSTRIAL PARTS (emerge violently during transform!) ---
+  // --- GROUNDED AAA HUMAN-INDUSTRIAL BODY HORROR (no cartoon demon ball or giant horns!) ---
   const mutantGroup = new THREE.Group();
   mutantGroup.scale.setScalar(0.001);
   body.add(mutantGroup);
 
-  // Beating exposed molten reactor heart + steel cooling cage rings
-  const heartCore = new THREE.Mesh(tGeo(new THREE.IcosahedronGeometry(0.24, 3)), coreMat);
-  heartCore.position.set(0, 1.46, 0.24);
-  mutantGroup.add(heartCore);
-  for (let r = 0; r < 2; r++) {
-    const cageRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.275, 0.018, 10, 28)), spikeMat);
-    cageRing.position.set(0, 1.46, 0.24);
-    cageRing.rotation.set(r === 0 ? 0.6 : -0.6, r * 0.9, 0.4);
-    mutantGroup.add(cageRing);
-  }
+  // Recessed smoldering arc-scarred sternum cavity behind real curved human ribs (not a glowing soccer ball!)
+  const chestCavity = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.14, 18, 14)), coreMat);
+  chestCavity.position.set(0, 1.46, 0.19);
+  chestCavity.scale.set(1.05, 1.35, 0.45);
+  mutantGroup.add(chestCavity);
 
-  // 6 pairs of curved jagged ribcage bones bursting through chest
+  // Dark torn sternum flap edges framing the ruptured ribcage
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const y = 1.18 + i * 0.088;
-      const bulge = 0.34 + Math.sin((i / 5) * Math.PI) * 0.085;
+    const flap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.085, 0.34, 0.045)), jacketMat);
+    flap.position.set(side * 0.155, 1.46, 0.245);
+    flap.rotation.y = side * 0.32;
+    flap.rotation.z = side * -0.09;
+    mutantGroup.add(flap);
+
+    // Swollen bruised human deltoid & trapezius muscle tearing through shoulder seams
+    const trap = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.155, 18, 14)), mutantMuscleMat);
+    trap.position.set(side * 0.29, 1.72, -0.02);
+    trap.scale.set(1.25, 0.85, 0.92);
+    mutantGroup.add(trap);
+
+    const pec = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.13, 16, 12)), mutantMuscleMat);
+    pec.position.set(side * 0.16, 1.54, 0.18);
+    pec.scale.set(1.15, 0.88, 0.62);
+    mutantGroup.add(pec);
+
+    // 4 realistic human rib arches exposed over the dark smoldering sternum
+    for (let i = 0; i < 4; i++) {
+      const y = 1.30 + i * 0.075;
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(side * 0.06, y, -0.06),
-        new THREE.Vector3(side * bulge, y + 0.02, 0.14),
-        new THREE.Vector3(side * (0.14 + (5 - i) * 0.014), y - 0.02, 0.36),
+        new THREE.Vector3(side * 0.06, y, 0.12),
+        new THREE.Vector3(side * (0.20 + (i === 2 ? 0.02 : 0)), y + 0.015, 0.21),
+        new THREE.Vector3(side * 0.085, y - 0.01, 0.26),
       ]);
-      const rib = new THREE.Mesh(
-        tGeo(new THREE.TubeGeometry(curve, 18, 0.022 + (i % 2) * 0.004, 8, false)),
-        boneMat,
-      );
+      const rib = new THREE.Mesh(tGeo(new THREE.TubeGeometry(curve, 12, 0.014, 7, false)), boneMat);
       mutantGroup.add(rib);
     }
-    // Jagged bone shoulder pauldron armor
-    const pauldronCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.26, 1.72, -0.16),
-      new THREE.Vector3(side * 0.46, 1.88, 0.02),
-      new THREE.Vector3(side * 0.56, 2.02, 0.14),
+
+    // Thick darkened raised veins pulsing across torso into neck
+    const veinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.08, 1.44, 0.25),
+      new THREE.Vector3(side * 0.18, 1.62, 0.20),
+      new THREE.Vector3(side * 0.11, 1.82, 0.12),
     ]);
-    const pauldron = new THREE.Mesh(
-      tGeo(new THREE.TubeGeometry(pauldronCurve, 16, 0.065, 10, false)),
-      spikeMat,
-    );
-    mutantGroup.add(pauldron);
+    mutantGroup.add(new THREE.Mesh(tGeo(new THREE.TubeGeometry(veinCurve, 12, 0.011, 6, false)), veinMat));
   }
 
-  // 5 pairs of sweeping asymmetrical dorsal osteoderm spines arching from back
-  for (const s of [-1, 1]) {
-    for (let k = 0; k < 5; k++) {
-      const spCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(s * (0.09 + k * 0.045), 1.7 - k * 0.125, -0.14),
-        new THREE.Vector3(s * (0.32 + k * 0.09), 1.94 - k * 0.11, -0.34),
-        new THREE.Vector3(s * (0.45 + k * 0.11), 2.34 - k * 0.18, -0.2),
-      ]);
-      const spine = new THREE.Mesh(
-        tGeo(new THREE.TubeGeometry(spCurve, 18, 0.042 - k * 0.005, 8, false)),
-        spikeMat,
-      );
-      mutantGroup.add(spine);
-    }
-    // Braided glowing molten cable tendrils linking shoulders/ribs to chest reactor core
-    for (let tc = 0; tc < 2; tc++) {
-      const tendrilCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(s * (0.36 + tc * 0.08), 1.72 - tc * 0.2, -0.06),
-        new THREE.Vector3(s * (0.48 + tc * 0.05), 1.54 - tc * 0.12, 0.22),
-        new THREE.Vector3(s * 0.16, 1.46 - tc * 0.08, 0.27),
-      ]);
-      const tendril = new THREE.Mesh(
-        tGeo(new THREE.TubeGeometry(tendrilCurve, 20, 0.02 - tc * 0.004, 8, false)),
-        tc === 0 ? coreMat : veinMat,
-      );
-      mutantGroup.add(tendril);
-    }
+  // Brutal industrial impalements: rusted rebar rods jammed diagonally through his hunched back & left shoulder!
+  const rebarSpecs = [
+    { px: -0.22, py: 1.82, pz: -0.06, rx: 0.35, rz: 0.58, len: 0.92 },
+    { px: 0.18, py: 1.72, pz: -0.18, rx: -0.45, rz: -0.32, len: 0.84 },
+    { px: -0.06, py: 1.56, pz: -0.22, rx: 0.62, rz: 0.12, len: 0.68 },
+  ];
+  for (const rb of rebarSpecs) {
+    const rod = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.014, 0.012, rb.len, 8)), rustRebarMat);
+    rod.position.set(rb.px, rb.py, rb.pz);
+    rod.rotation.set(rb.rx, 0, rb.rz);
+    mutantGroup.add(rod);
+  }
+  // Bent red Soviet industrial steam-valve wheel jammed into his right shoulder/back
+  const valveGroup = new THREE.Group();
+  valveGroup.position.set(0.24, 1.68, -0.24);
+  valveGroup.rotation.set(0.45, -0.62, 0.25);
+  valveGroup.add(new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.145, 0.018, 8, 18)), wrenchRedMat));
+  for (let sp = 0; sp < 4; sp++) {
+    const spoke = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.27, 0.018, 0.018)), rustRebarMat);
+    spoke.rotation.z = (sp * Math.PI) / 4;
+    valveGroup.add(spoke);
+  }
+  const stem = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 8)), steelMat);
+  stem.rotation.x = Math.PI / 2;
+  stem.position.z = 0.08;
+  valveGroup.add(stem);
+  mutantGroup.add(valveGroup);
+
+  // Heavy iron surgical/industrial harness straps bolted into his flesh
+  for (const by of [1.34, 1.64]) {
+    const strap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.62, 0.032, 0.026)), steelMat);
+    strap.position.set(0, by, -0.20);
+    mutantGroup.add(strap);
   }
 
   // --- ANATOMICALLY SCULPTED HEAD + CRACKED SOVIET YELLOW HARD HAT + MONSTER HORNS ---
@@ -1056,57 +1086,65 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   helmetGroup.add(goggleBridge);
   head.add(helmetGroup);
 
-  // Monster horned crown & hinged gaping lower jaw with 14 fangs
+  // Grounded terrifying mutated HUMAN head: iron staples, split stitched cheek & crooked jaw (NO cartoon demon horns!)
   const mutantHead = new THREE.Group();
   mutantHead.scale.setScalar(0.001);
   head.add(mutantHead);
 
-  for (const s of [-1, 1]) {
-    const hornCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(s * 0.095, 0.26, 0.01),
-      new THREE.Vector3(s * 0.23, 0.44, 0.06),
-      new THREE.Vector3(s * 0.18, 0.62, -0.04),
-      new THREE.Vector3(s * 0.12, 0.72, 0.06),
-    ]);
-    const horn = new THREE.Mesh(tGeo(new THREE.TubeGeometry(hornCurve, 20, 0.036, 9, false)), spikeMat);
-    mutantHead.add(horn);
-
-    // Secondary smaller brow horn
-    const subHornCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(s * 0.12, 0.21, 0.09),
-      new THREE.Vector3(s * 0.22, 0.28, 0.14),
-      new THREE.Vector3(s * 0.24, 0.36, 0.12),
-    ]);
-    mutantHead.add(new THREE.Mesh(tGeo(new THREE.TubeGeometry(subHornCurve, 12, 0.018, 7, false)), boneMat));
+  // Rusted surgical iron staples & torn dark scar bridging brow and split cheek
+  const stapleGeo = tGeo(new THREE.BoxGeometry(0.016, 0.004, 0.008));
+  for (let st = 0; st < 5; st++) {
+    const cheekStaple = new THREE.Mesh(stapleGeo, steelMat);
+    cheekStaple.position.set(0.068 + st * 0.011, 0.062 - st * 0.012, 0.138 - st * 0.012);
+    cheekStaple.rotation.set(0, 0.55, 0.72);
+    mutantHead.add(cheekStaple);
+  }
+  for (let st = 0; st < 4; st++) {
+    const browStaple = new THREE.Mesh(stapleGeo, steelMat);
+    browStaple.position.set(-0.075 + st * 0.014, 0.165 + (st % 2) * 0.006, 0.138 - Math.abs(st - 1.5) * 0.008);
+    browStaple.rotation.set(0, -0.35, 0.18);
+    mutantHead.add(browStaple);
   }
 
+  // Torn blackened lower jaw extension with crooked human teeth & wet gums (stays uncanny human!)
   const jawGroup = new THREE.Group();
-  jawGroup.position.set(0, 0.05, 0.04);
-  jawGroup.rotation.x = 0.56;
+  jawGroup.position.set(0, 0.048, 0.036);
+  jawGroup.rotation.x = 0.42;
   const jawBone = new THREE.Mesh(
-    tGeo(new THREE.TorusGeometry(0.088, 0.042, 10, 22, Math.PI)),
-    fleshMat,
+    tGeo(new THREE.TorusGeometry(0.082, 0.032, 10, 20, Math.PI)),
+    mutantMuscleMat,
   );
   jawBone.rotation.x = Math.PI / 2;
-  jawBone.position.set(0, -0.035, 0.04);
+  jawBone.position.set(0, -0.03, 0.038);
   jawGroup.add(jawBone);
-  const gulletGlow = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.088, 16, 12)), coreMat);
-  gulletGlow.position.set(0, 0.012, 0.065);
-  gulletGlow.scale.set(1.12, 0.52, 0.88);
+  const gulletGlow = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.07, 14, 10)), coreMat);
+  gulletGlow.position.set(0, 0.01, 0.055);
+  gulletGlow.scale.set(1.0, 0.42, 0.78);
   jawGroup.add(gulletGlow);
-  for (let t = -4; t <= 4; t++) {
-    const fang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.013, 0.072 + (Math.abs(t) === 3 ? 0.024 : 0), 7)), boneMat);
-    fang.position.set(t * 0.02, 0.014, 0.128 - Math.abs(t) * 0.008);
-    jawGroup.add(fang);
+  // Crooked irregular human teeth (blunt jagged rectangles/cones, NOT monster shark spikes)
+  for (let t = -3; t <= 3; t++) {
+    const toothH = 0.022 + ((Math.abs(t * 7) % 3) * 0.006);
+    const tooth = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, toothH, 0.009)), boneMat);
+    tooth.position.set(t * 0.021, 0.008, 0.116 - Math.abs(t) * 0.009);
+    tooth.rotation.z = (t % 2 === 0 ? 1 : -1) * 0.14;
+    jawGroup.add(tooth);
   }
   mutantHead.add(jawGroup);
-  // Upper monster needle fangs curving straight down from brow jaw
-  for (let t = -4; t <= 4; t++) {
-    const uFang = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.012, 0.062 + (Math.abs(t) === 2 ? 0.022 : 0), 7)), boneMat);
-    uFang.position.set(t * 0.021, 0.078, 0.16 - Math.abs(t) * 0.009);
-    uFang.rotation.x = Math.PI + 0.1;
-    mutantHead.add(uFang);
+  for (let t = -3; t <= 3; t++) {
+    const uTooth = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.024, 0.009)), boneMat);
+    uTooth.position.set(t * 0.021, 0.072, 0.142 - Math.abs(t) * 0.009);
+    uTooth.rotation.z = (t % 2 === 0 ? -1 : 1) * 0.12;
+    mutantHead.add(uTooth);
   }
+  // Bent steel rebar bolt lodged horizontally through left temple (Frankenstein industrial horror!)
+  const templeBolt = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 6)), rustRebarMat);
+  templeBolt.rotation.z = Math.PI / 2 - 0.18;
+  templeBolt.position.set(-0.155, 0.162, 0.02);
+  mutantHead.add(templeBolt);
+  const boltNut = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 6)), steelMat);
+  boltNut.rotation.z = Math.PI / 2 - 0.18;
+  boltNut.position.set(-0.195, 0.17, 0.02);
+  mutantHead.add(boltNut);
 
   // Restrained eerie close-range ember eye glow (catches cheekbones, brow & grin — NO blinding pink laser!)
   const visorLight = new THREE.SpotLight(0xff4c1a, 1.6, 7.2, Math.PI / 6.5, 0.85, 2.0);
@@ -1234,26 +1272,23 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     thumb.rotation.set(0.35, 0, side * 0.55);
     arm.add(thumb);
 
-    // Glowing vein tendril coiled around arm when mutated
+    // Darkened swollen veins creeping down forearm
     const armVeinCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.04, -0.05, 0.06),
-      new THREE.Vector3(-side * 0.07, -0.26, 0.05),
-      new THREE.Vector3(side * 0.06, -0.49, 0.1),
-      new THREE.Vector3(0, -0.72, 0.16),
+      new THREE.Vector3(side * 0.035, -0.08, 0.055),
+      new THREE.Vector3(-side * 0.062, -0.28, 0.048),
+      new THREE.Vector3(side * 0.045, -0.52, 0.095),
+      new THREE.Vector3(0, -0.72, 0.15),
     ]);
-    const armVein = new THREE.Mesh(tGeo(new THREE.TubeGeometry(armVeinCurve, 18, 0.014, 7, false)), veinMat);
+    const armVein = new THREE.Mesh(tGeo(new THREE.TubeGeometry(armVeinCurve, 14, 0.009, 6, false)), veinMat);
     clawGroup.add(armVein);
 
-    // Curved monster scythe claws bursting violently past fingertips
-    clawGroup.position.set(0, -0.82, 0.16);
-    for (let i = -1; i <= 1; i++) {
-      const cCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(i * 0.048, 0, 0),
-        new THREE.Vector3(i * 0.072, -0.26, 0.14),
-        new THREE.Vector3(i * 0.044, -0.54, 0.3),
-      ]);
-      const claw = new THREE.Mesh(tGeo(new THREE.TubeGeometry(cCurve, 14, 0.022, 8, false)), spikeMat);
-      clawGroup.add(claw);
+    // Grounded elongated human fingernails / jagged keratin talons (realistic, NOT cartoon tube scythes)
+    clawGroup.position.set(0, -0.86, 0.17);
+    for (let i = -1.5; i <= 1.5; i += 1) {
+      const talon = new THREE.Mesh(tGeo(new THREE.ConeGeometry(0.009, 0.088 + (Math.abs(i) === 0.5 ? 0.018 : 0), 6)), boneMat);
+      talon.position.set(i * 0.022, -0.042, 0.015);
+      talon.rotation.set(Math.PI + 0.28, 0, i * -0.06);
+      clawGroup.add(talon);
     }
     arm.add(clawGroup);
 
@@ -1322,28 +1357,53 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
 
   const setTransform = (amount: number) => {
     transformAmt = Math.max(0, Math.min(1, amount));
-    const scale = 1.0 + transformAmt * 0.58; // grows from ~2.05m hulking stalker to ~3.25m nightmare!
+    // Terrifying realistic hulking foreman scale (~2.02m -> ~2.38m, NOT a 3.3m cartoon giant!)
+    const scale = 1.0 + transformAmt * 0.18;
     root.scale.set(scale, scale, scale);
     mutantGroup.scale.setScalar(Math.max(0.001, transformAmt));
     mutantHead.scale.setScalar(Math.max(0.001, transformAmt));
     leftClaws.scale.setScalar(Math.max(0.001, transformAmt));
     rightClaws.scale.setScalar(Math.max(0.001, transformAmt));
-    wrench.visible = transformAmt < 0.52;
+    // Keep his iconic heavy pipe wrench gripped tightly even when mutated!
+    wrench.visible = true;
 
-    // Hard hat slips off sideways during transformation
-    helmetGroup.visible = transformAmt < 0.72;
-    helmetGroup.rotation.z = 0.11 + transformAmt * 0.78;
-    helmetGroup.position.x = transformAmt * 0.09;
+    // Hard hat stays crookedly jammed on his bruised skull for unmistakable silhouette continuity
+    helmetGroup.visible = true;
+    helmetGroup.rotation.z = 0.08 + transformAmt * 0.24;
+    helmetGroup.rotation.x = transformAmt * -0.14;
+    helmetGroup.position.x = transformAmt * 0.032;
 
-    // Blend skin & clothes into charred glowing mutated tissue
-    jacketMat.color.setHex(0x5c554f).lerp(new THREE.Color(0x280d0e), transformAmt);
-    shirtMat.color.setHex(0x3e3a34).lerp(new THREE.Color(0x360c08), transformAmt);
-    skinMat.color.setHex(0xcbb2a5).lerp(new THREE.Color(0x5e2b2d), transformAmt);
+    // Blend skin & dirty work canvas into pale bruised corpse-like tones & oil grime
+    jacketMat.color.setHex(0x5c554f).lerp(new THREE.Color(0x3a2f2c), transformAmt);
+    shirtMat.color.setHex(0x3e3a34).lerp(new THREE.Color(0x301b19), transformAmt);
+    skinMat.color.setHex(0xcbb2a5).lerp(new THREE.Color(0x9a837f), transformAmt);
 
-    // Widen shoulders & lengthen claw arms horrifically
-    leftArm.scale.set(1 + transformAmt * 0.28, 1 + transformAmt * 0.45, 1 + transformAmt * 0.28);
-    rightArm.scale.set(1 + transformAmt * 0.28, 1 + transformAmt * 0.45, 1 + transformAmt * 0.28);
-    shadowPlane.scale.setScalar(1 + transformAmt * 0.38);
+    // Subtle unsettling elongation of arms & hunched heavy shoulders
+    leftArm.scale.set(1 + transformAmt * 0.14, 1 + transformAmt * 0.16, 1 + transformAmt * 0.14);
+    rightArm.scale.set(1 + transformAmt * 0.14, 1 + transformAmt * 0.16, 1 + transformAmt * 0.14);
+    shadowPlane.scale.setScalar(1 + transformAmt * 0.22);
+  };
+
+  const setDefeated = (dead: boolean) => {
+    isDefeated = dead;
+    if (dead) {
+      // Crushed, lifeless slump flat beneath the hydraulic press ram
+      body.position.y = -0.82;
+      body.rotation.set(Math.PI * 0.46, 0, 0.24);
+      leftArm.rotation.set(-0.35, 0, 0.72);
+      rightArm.rotation.set(-0.18, 0, -0.68);
+      leftLeg.rotation.x = -0.12;
+      rightLeg.rotation.x = 0.14;
+      head.rotation.set(0.28, -0.35, 0.42);
+      visorLight.intensity = 0;
+      visorGlow.intensity = 0;
+      visorMat.emissiveIntensity = 0.05;
+      coreMat.emissiveIntensity = 0.08;
+      fleshMat.emissiveIntensity = 0.0;
+    } else {
+      body.position.y = 0;
+      body.rotation.set(0, 0, 0);
+    }
   };
 
   const updateAnimation = (
@@ -1353,6 +1413,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     enraged: boolean,
     lunge: number,
   ) => {
+    if (isDefeated) {
+      return;
+    }
     const moveFactor = Math.min(1, speed / 3.8);
     const freq = chasing ? (enraged || transformAmt > 0.5 ? 11.8 : 9.2) : 4.8;
     const phase = time * freq;
@@ -1441,9 +1504,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     beamMat.uniforms.uOpacity.value = 0.0;
     beamCone.visible = false;
 
-    // Pulsing molten heart & flesh glow
-    coreMat.emissiveIntensity = 4.2 + Math.sin(time * 11) * 2.2;
-    fleshMat.emissiveIntensity = 0.48 + Math.sin(time * 7) * 0.25;
+    // Restrained smoldering sternum glow (not blinding neon orange!)
+    coreMat.emissiveIntensity = 1.45 + Math.sin(time * 8.5) * 0.45;
+    fleshMat.emissiveIntensity = 0.14 + Math.sin(time * 5.2) * 0.06;
   };
 
   return {
@@ -1460,6 +1523,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     beamCone,
     beamMat,
     setTransform,
+    setDefeated,
     updateAnimation,
     dispose: () => {
       geometries.forEach((g) => g.dispose());

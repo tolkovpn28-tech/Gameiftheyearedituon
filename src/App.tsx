@@ -27,8 +27,33 @@ const INITIAL_HUD: GameHudState = {
     { code: 'Р-2', zoneName: 'РМЦ', collected: false },
     { code: 'Н-3', zoneName: 'Насосная', collected: false },
   ],
+  trapPartsCollected: 0,
+  trapPartsTotal: 3,
+  trapPartCodes: [
+    { code: 'К-400', zoneName: 'Слесарный цех', collected: false },
+    { code: 'В-Э', zoneName: 'Токарный цех', collected: false },
+    { code: 'КП-1', zoneName: 'Прессово-термический зал', collected: false },
+  ],
+  blastDoorsOpen: false,
+  puzzleEntered: false,
+  puzzleSolved: false,
+  puzzleGearCollected: false,
+  eastUnlocked: false,
+  relaysActive: 0,
+  relaysTotal: 3,
+  relayCodes: [
+    { code: 'Р-С', zoneName: 'Слесарный цех', active: false },
+    { code: 'Р-Т', zoneName: 'Токарный цех', active: false },
+    { code: 'Р-П', zoneName: 'Прессово-термический зал', active: false },
+  ],
+  cluesFound: 0,
+  cluesTotal: 3,
+  bossPhase: 0,
+  checkpointAvailable: false,
+  trapArmed: false,
+  denisKilled: false,
   tapesPlayed: 0,
-  tapesTotal: 3,
+  tapesTotal: 6,
   bolts: 3,
   boltsMax: 3,
   powerRestored: false,
@@ -41,7 +66,7 @@ const INITIAL_HUD: GameHudState = {
   elapsedSeconds: 0,
   bestTimeSeconds: null,
   notesRead: 0,
-  notesTotal: 5,
+  notesTotal: 8,
   activeNote: null,
   interactionPrompt: null,
   subtitle: null,
@@ -54,6 +79,8 @@ const INITIAL_HUD: GameHudState = {
   waypoint: null,
   pointerLocked: false,
   objectiveText: 'Соберите 3 предохранителя (К-1, Р-2, Н-3)',
+  objectiveDistance: null,
+  hasSave: false,
   shoutCooldown: 0,
   jumpscareProgress: 0,
   jumpscareFlash: 0,
@@ -64,7 +91,9 @@ function loadInitialSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<GameSettings>) };
+      const parsed = { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<GameSettings>) };
+      parsed.fov = Math.min(90, Math.max(65, Number.isFinite(parsed.fov) ? parsed.fov : 72));
+      return parsed;
     }
   } catch {
     // Ignore storage errors
@@ -143,7 +172,7 @@ export default function App() {
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
 
-    setTransitionLabel(withCutscene ? '24.10.2007 · 03:17 · ВЪЕЗД НА ЗАВОД' : '24.10.2007 · 03:17 · НАЧАЛО СМЕНЫ');
+    setTransitionLabel(withCutscene ? '24 октября 2007 · 03:17' : 'Завод №13 · Начало смены');
     setTransitionActive(true);
     // Yield a frame so the curtain mounts at opacity 0 and then smoothly fades to black
     requestAnimationFrame(() => {
@@ -151,6 +180,30 @@ export default function App() {
       const t1 = window.setTimeout(() => {
         engineRef.current?.startNewGame(withCutscene);
         // Hold briefly behind black so the first cutscene/gameplay frames render seamlessly
+        const t2 = window.setTimeout(() => {
+          setTransitionOpaque(false);
+          const t3 = window.setTimeout(() => {
+            setTransitionActive(false);
+          }, 560);
+          transitionTimersRef.current.push(t3);
+        }, 260);
+        transitionTimersRef.current.push(t2);
+      }, 420);
+      transitionTimersRef.current.push(t1);
+    });
+  };
+
+  const handleContinueSaved = () => {
+    if (transitionActive || !engineRef.current?.hasSavedRun()) return;
+    transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+    transitionTimersRef.current = [];
+
+    setTransitionLabel('Завод №13 · Продолжение смены');
+    setTransitionActive(true);
+    requestAnimationFrame(() => {
+      setTransitionOpaque(true);
+      const t1 = window.setTimeout(() => {
+        engineRef.current?.continueSavedRun();
         const t2 = window.setTimeout(() => {
           setTransitionOpaque(false);
           const t3 = window.setTimeout(() => {
@@ -230,48 +283,49 @@ export default function App() {
         hud={hud}
         settings={settings}
         onStartGame={handleStartWithTransition}
+        onContinueSaved={handleContinueSaved}
+        onRestartCheckpoint={() => engineRef.current?.restartFromCheckpoint()}
         onResume={() => engineRef.current?.resumeGame()}
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onUpdateSettings={handleUpdateSettings}
       />
 
-      {/* Smooth Cinematic Shift Transition Curtain (prevents hitch when entering game/cutscene) */}
+      {/* Minimal shift transition curtain */}
       {transitionActive && (
         <div
-          className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#040608] text-[#ece7dc] transition-opacity ease-out ${
+          className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#060709] text-[#e6ddd0] transition-opacity ease-out ${
             transitionOpaque ? 'opacity-100 duration-400 pointer-events-auto' : 'opacity-0 duration-550 pointer-events-none'
           }`}
         >
-          <div className="w-28 h-[2px] mb-4" style={{ background: 'repeating-linear-gradient(-45deg, #c99d57 0px, #c99d57 6px, #1a1a1a 6px, #1a1a1a 12px)' }} />
-          <div className="text-[11px] sm:text-xs font-mono-num tracking-[0.28em] text-[#c99d57] uppercase mb-2 text-center px-4">
+          <div className="text-xs font-mono-num text-[#8f969c] mb-2 text-center px-4">
             {transitionLabel}
           </div>
-          <div className="font-display text-lg sm:text-2xl tracking-[0.14em] text-[#ece7dc]/95">
-            ЗАВОД №13
+          <div className="font-display text-2xl sm:text-3xl tracking-wide text-[#e6ddd0]">
+            Завод №13
           </div>
         </div>
       )}
 
-      {/* Smooth Soviet Terminal Loading Curtain (cross-fades cleanly after GPU warm-up frames) */}
+      {/* Clean atmospheric loading curtain */}
       {!hideLoader && (
         <div
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#040608] text-[#ece7dc] transition-opacity duration-700 ease-out ${
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060709] text-[#e6ddd0] transition-opacity duration-700 ease-out ${
             engineReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
-          <div className="text-[10px] sm:text-xs font-mono-num tracking-[0.26em] text-[#d1a35a]/90 uppercase mb-3">
-            24.10.2007 · 03:17 · Объект №13
+          <div className="text-xs font-mono-num text-[#8f969c] mb-2">
+            24 октября 2007 · 03:17
           </div>
-          <h1 className="font-display text-2xl sm:text-4xl tracking-wider text-[#f2ede3] mb-5 text-center px-6">
-            ДЕНИС: <span className="text-[#d1a35a]">ПОСЛЕДНЯЯ</span> СМЕНА
+          <h1 className="font-display text-3xl sm:text-5xl tracking-tight text-[#e6ddd0] mb-6 text-center px-6">
+            Завод №13 <span className="text-[#c49650]">— Последняя смена</span>
           </h1>
-          <div className="w-52 sm:w-64 h-[2px] bg-white/12 overflow-hidden mb-3">
+          <div className="w-48 sm:w-56 h-[1px] bg-white/15 overflow-hidden mb-3">
             <div
-              className="h-full bg-[#d1a35a] transition-all duration-700 ease-out"
+              className="h-full bg-[#c49650] transition-all duration-700 ease-out"
               style={{ width: engineReady ? '100%' : '62%' }}
             />
           </div>
-          <p className="text-[11px] font-mono-num text-[#98a2ab] tracking-wide">
+          <p className="text-xs text-[#8f969c]">
             {engineReady ? 'Готово' : loadPhase}
           </p>
         </div>

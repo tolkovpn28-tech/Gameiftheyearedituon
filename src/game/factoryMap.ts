@@ -1,6 +1,7 @@
 import { CELL_SIZE, NOTE_TEMPLATES, TAPE_TEMPLATES, ZONE_LABELS } from './constants';
 import type {
   BatteryDef,
+  BlastDoorDef,
   FuseDef,
   GridPoint,
   LightFixtureDef,
@@ -9,11 +10,34 @@ import type {
   SparkBoxDef,
   SteamVentDef,
   TapeDef,
+  TrapPartDef,
+  WorkshopRelayDef,
   ZoneId,
 } from './types';
 
-export const MAP_W = 30;
+export const MAP_W = 62;
 export const MAP_H = 34;
+
+export interface PuzzleValveDef {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  rotY: number;
+  value: number;
+  target: number;
+}
+
+export interface PuzzleClueDef {
+  id: string;
+  label: string;
+  valveRoman: 'I' | 'II' | 'III';
+  value: number;
+  x: number;
+  z: number;
+  rotY: number;
+  found: boolean;
+}
 
 export interface FactoryMapData {
   width: number;
@@ -28,7 +52,18 @@ export interface FactoryMapData {
   breaker: { x: number; z: number; cx: number; cz: number; rotY: number };
   gate: { x: number; z: number; cx: number; cz: number };
   exitZone: { minX: number; maxX: number; minZ: number; maxZ: number };
+  descentTarget: { x: number; z: number };
+  descentZone: { minX: number; maxX: number; minZ: number; maxZ: number };
   fuses: FuseDef[];
+  trapParts: TrapPartDef[];
+  relays: WorkshopRelayDef[];
+  blastDoors: BlastDoorDef[];
+  puzzleValves: PuzzleValveDef[];
+  puzzleClues: PuzzleClueDef[];
+  puzzleGear: { x: number; z: number; collected: boolean };
+  puzzleMechanism: { x: number; z: number };
+  press: { x: number; z: number; killRadius: number };
+  pressConsole: { x: number; z: number; rotY: number };
   batteries: BatteryDef[];
   tapes: TapeDef[];
   lockers: LockerDef[];
@@ -37,8 +72,12 @@ export interface FactoryMapData {
   steamVents: SteamVentDef[];
   sparkBoxes: SparkBoxDef[];
   patrolPoints: GridPoint[];
+  eastPatrolPoints: GridPoint[];
   pillars: Array<{ x: number; z: number; tall: boolean }>;
   propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  setBlastDoorsOpen: (open: boolean) => void;
+  setBlastDoorOpen: (id: string, open: boolean) => void;
+  setExitGateOpen: (open: boolean) => void;
   isWallCell: (cx: number, cz: number) => boolean;
   isSolidWorld: (x: number, z: number, radius?: number) => boolean;
   getZoneAt: (x: number, z: number) => ZoneId;
@@ -129,6 +168,30 @@ export function createFactoryMap(): FactoryMapData {
   carve(2, 25, 3, 27, 'corridor');
   carve(26, 25, 27, 27, 'corridor');
 
+  // --- 9. MIDDLE BUFFER SECTOR: УЗЕЛ КИПиА (Denis-free puzzle sanctuary between West & East wings!) ---
+  carve(31, 11, 40, 21, 'puzzle_wing');
+  // Single chase tunnel from РМЦ -> Узел КИПиА (door_chase_in opens on breaker, slams shut behind player!)
+  carve(28, 15, 31, 16, 'corridor');
+  // Exit tunnel from Узел КИПиА -> Токарный цех (door_to_lathe opens once MP-13 gear key is inserted!)
+  carve(40, 15, 43, 16, 'corridor');
+
+  // --- 10. EXPANDED EAST WING (shifted +12 on X: x=43..56) ---
+  // Слесарный цех (Fitters / Locksmith Workshop, NE)
+  carve(43, 2, 56, 10, 'fitters');
+  // Токарный цех (Lathe / Turning Shop, E-center)
+  carve(43, 12, 56, 21, 'lathe');
+  // Прессово-термический зал (HV Electro-Press Kill Chamber, SE)
+  carve(43, 23, 56, 31, 'press_hall');
+
+  // Internal heavy service galleries tying the 3 workshops into full chase loops
+  carve(47, 10, 49, 12, 'corridor');
+  carve(53, 10, 54, 12, 'corridor');
+  carve(47, 21, 49, 23, 'corridor');
+  carve(53, 21, 54, 23, 'corridor');
+
+  // --- 11. DEEP DESCENT TUNNEL: ШАХТА −2 · ГЛУБИНА (opens ONLY after Denis is killed!) ---
+  carve(56, 26, 60, 27, 'descent_tunnel');
+
   // Keep Main Hall and Substation open so our multi-part blast furnaces & ribbed HV transformers
   // stand exposed with full silhouettes and dedicated prop colliders!
 
@@ -149,6 +212,54 @@ export function createFactoryMap(): FactoryMapData {
 
   const propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
 
+  // Dynamic blast doors controlling story progression across all 4 acts
+  const blastDoors: BlastDoorDef[] = [
+    {
+      id: 'door_chase_in',
+      label: 'Узел КИПиА',
+      x: 29.5 * CELL_SIZE,
+      z: 15.5 * CELL_SIZE,
+      width: 0.9,
+      depth: 8.2,
+      open: false,
+      axis: 'x',
+    },
+    {
+      id: 'door_to_lathe',
+      label: 'Токарный цех',
+      x: 41.5 * CELL_SIZE,
+      z: 15.5 * CELL_SIZE,
+      width: 0.9,
+      depth: 8.2,
+      open: false,
+      axis: 'x',
+    },
+    {
+      id: 'door_descent',
+      label: 'Шахта −2 · Глубина',
+      x: 56.5 * CELL_SIZE,
+      z: 26.5 * CELL_SIZE,
+      width: 0.9,
+      depth: 8.2,
+      open: false,
+      axis: 'x',
+    },
+  ];
+  let exitGateOpen = false;
+  const setBlastDoorsOpen = (open: boolean) => {
+    for (const d of blastDoors) d.open = open;
+  };
+  const setBlastDoorOpen = (id: string, open: boolean) => {
+    const target = blastDoors.find((d) => d.id === id);
+    if (target) target.open = open;
+  };
+  const setExitGateOpen = (open: boolean) => {
+    exitGateOpen = open;
+  };
+
+  const gateCenterX = 14.5 * CELL_SIZE;
+  const gateBlockZ = 31.8 * CELL_SIZE;
+
   const isSolidWorld = (x: number, z: number, radius = 0.5) => {
     const minCx = Math.floor((x - radius + CELL_SIZE * 0.5) / CELL_SIZE);
     const maxCx = Math.floor((x + radius + CELL_SIZE * 0.5) / CELL_SIZE);
@@ -167,6 +278,29 @@ export function createFactoryMap(): FactoryMapData {
           if (dx * dx + dz * dz < radius * radius) return true;
         }
       }
+    }
+    // Block closed steel blast doors physically
+    for (const d of blastDoors) {
+      if (d.open) continue;
+      const hx = d.width * 0.5;
+      const hz = d.depth * 0.5;
+      const nx = Math.max(d.x - hx, Math.min(x, d.x + hx));
+      const nz = Math.max(d.z - hz, Math.min(z, d.z + hz));
+      const dx = x - nx;
+      const dz = z - nz;
+      if (dx * dx + dz * dz < radius * radius) return true;
+    }
+    // Block closed South Exit Gate leaves so player cannot walk through shut steel gate
+    if (!exitGateOpen) {
+      const gx0 = gateCenterX - 8.5;
+      const gx1 = gateCenterX + 8.5;
+      const gz0 = gateBlockZ - 0.55;
+      const gz1 = gateBlockZ + 0.55;
+      const nx = Math.max(gx0, Math.min(x, gx1));
+      const nz = Math.max(gz0, Math.min(z, gz1));
+      const dx = x - nx;
+      const dz = z - nz;
+      if (dx * dx + dz * dz < radius * radius) return true;
     }
     for (const c of propColliders) {
       const nx = Math.max(c.minX, Math.min(x, c.maxX));
@@ -195,6 +329,11 @@ export function createFactoryMap(): FactoryMapData {
       const pz = az + dz * t;
       const cell = worldToCell(px, pz);
       if (isWallCell(cell.cx, cell.cz)) return false;
+      for (const d of blastDoors) {
+        if (!d.open && Math.abs(px - d.x) < d.width * 0.65 && Math.abs(pz - d.z) < d.depth * 0.52) {
+          return false;
+        }
+      }
     }
     return true;
   };
@@ -583,13 +722,16 @@ export function createFactoryMap(): FactoryMapData {
     makeLocker('lock_corr_e', 19, 23, 1, 0, 'corridor'),      // back against wall (18,23)
   ];
 
-  // Readable 2007 factory notes
+  // Readable 2007 factory notes (8 across all acts)
   const noteCoords: Array<[number, number, ZoneId]> = [
     [12.2, 28.2, 'gate'],
     [17.2, 20.6, 'main_hall'],
     [6.6, 14.2, 'boiler'],
     [22.4, 12.2, 'rmc'],
     [25.2, 6.2, 'storage'],
+    [33.2, 20.4, 'puzzle_wing'],
+    [44.8, 19.6, 'lathe'],
+    [55.2, 28.2, 'press_hall'],
   ];
 
   const notes: NoteDef[] = NOTE_TEMPLATES.map((tpl, i) => ({
@@ -693,6 +835,218 @@ export function createFactoryMap(): FactoryMapData {
     { cx: 14, cz: 27 },
   ];
 
+  const eastPatrolPoints: GridPoint[] = [
+    { cx: 46, cz: 6 },
+    { cx: 53, cz: 6 },
+    { cx: 48, cz: 14 },
+    { cx: 53, cz: 18 },
+    { cx: 46, cz: 19 },
+    { cx: 46, cz: 26 },
+    { cx: 52, cz: 27 },
+    { cx: 50, cz: 29 },
+  ];
+
+  // Add hiding lockers inside puzzle sanctuary and East-Wing workshops
+  lockers.push(
+    {
+      id: 'locker_puzzle_1',
+      ...cellToWorld(31.5, 20.2),
+      rotY: Math.PI / 2,
+      zone: 'puzzle_wing',
+      normalX: 1,
+      normalZ: 0,
+      exitX: 31.5 * CELL_SIZE + 1.5,
+      exitZ: 20.2 * CELL_SIZE,
+    },
+    {
+      id: 'locker_fitters_1',
+      ...cellToWorld(43.5, 3.0),
+      rotY: Math.PI / 2,
+      zone: 'fitters',
+      normalX: 1,
+      normalZ: 0,
+      exitX: 43.5 * CELL_SIZE + 1.5,
+      exitZ: 3.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_lathe_1',
+      ...cellToWorld(55.5, 13.0),
+      rotY: -Math.PI / 2,
+      zone: 'lathe',
+      normalX: -1,
+      normalZ: 0,
+      exitX: 55.5 * CELL_SIZE - 1.5,
+      exitZ: 13.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_press_1',
+      ...cellToWorld(43.5, 30.2),
+      rotY: Math.PI / 2,
+      zone: 'press_hall',
+      normalX: 1,
+      normalZ: 0,
+      exitX: 43.5 * CELL_SIZE + 1.5,
+      exitZ: 30.2 * CELL_SIZE,
+    },
+  );
+
+  // Add extra batteries in Puzzle Wing & East Wing for full 4-act loop
+  batteries.push(
+    { id: 'bat_puzzle', ...cellToWorld(34.5, 19.8), rotY: 0.25, zone: 'puzzle_wing', collected: false },
+    { id: 'bat_fitters', ...cellToWorld(54.5, 8.8), rotY: 0.4, zone: 'fitters', collected: false },
+    { id: 'bat_lathe', ...cellToWorld(45.2, 20.2), rotY: -0.6, zone: 'lathe', collected: false },
+    { id: 'bat_press', ...cellToWorld(55.0, 29.5), rotY: 1.1, zone: 'press_hall', collected: false },
+  );
+
+  // Add Puzzle Wing, East Wing & Deep Descent atmospheric lighting fixtures
+  lights.push(
+    // Узел КИПиА — calm cool lavender-blue sanctuary lights contrasting chase horror
+    { ...cellToWorld(35.5, 13.5), y: 6.2, kind: 'fluorescent', color: 0xb6a8f0, intensity: 40, distance: 24, flickerSpeed: 0.5, flickerSeed: 19 },
+    { ...cellToWorld(35.5, 18.8), y: 6.2, kind: 'fluorescent', color: 0x8fd2e8, intensity: 36, distance: 22, flickerSpeed: 0.8, flickerSeed: 20 },
+    // Слесарный цех — cool blue-white fluorescent workbenches
+    { ...cellToWorld(46.5, 5.5), y: 6.4, kind: 'fluorescent', color: 0xbce0ff, intensity: 46, distance: 26, flickerSpeed: 1.8, flickerSeed: 21 },
+    { ...cellToWorld(53.0, 6.2), y: 6.4, kind: 'fluorescent', color: 0xd0e8ff, intensity: 44, distance: 26, flickerSpeed: 0.9, flickerSeed: 22 },
+    // Токарный цех — warm sodium + green enamel workshop lights
+    { ...cellToWorld(47.0, 16.0), y: 6.4, kind: 'fluorescent', color: 0xffe4b0, intensity: 48, distance: 28, flickerSpeed: 1.2, flickerSeed: 23 },
+    { ...cellToWorld(53.5, 16.5), y: 6.4, kind: 'fluorescent', color: 0xc2f0d4, intensity: 44, distance: 26, flickerSpeed: 2.3, flickerSeed: 24 },
+    // Прессово-термический зал — dramatic industrial emergency + HV bay glow
+    { ...cellToWorld(50.0, 27.0), y: 6.8, kind: 'substation', color: 0xffd28e, intensity: 60, distance: 34, flickerSpeed: 0.4, flickerSeed: 25 },
+    { ...cellToWorld(44.5, 24.5), y: 6.0, kind: 'emergency', color: 0xff3b28, intensity: 28, distance: 18, flickerSpeed: 2.5, flickerSeed: 26 },
+    { ...cellToWorld(55.0, 30.0), y: 6.0, kind: 'emergency', color: 0xff4228, intensity: 28, distance: 18, flickerSpeed: 2.1, flickerSeed: 27 },
+    // Шахта −2 · Глубина — ominous crimson abyss beacons
+    { ...cellToWorld(58.5, 26.5), y: 5.4, kind: 'emergency', color: 0xd9281e, intensity: 34, distance: 20, flickerSpeed: 1.6, flickerSeed: 28 },
+  );
+
+  steamVents.push(
+    { ...cellToWorld(35.5, 11.4), y: 3.6, dirX: 0, dirY: -0.2, dirZ: 1 },
+    { ...cellToWorld(45.0, 2.6), y: 3.1, dirX: 0, dirY: -0.25, dirZ: 1 },
+    { ...cellToWorld(55.4, 17.5), y: 2.8, dirX: -1, dirY: -0.1, dirZ: 0 },
+    { ...cellToWorld(53.5, 23.6), y: 3.2, dirX: -0.3, dirY: -0.2, dirZ: 1 },
+  );
+
+  sparkBoxes.push(
+    { ...cellToWorld(50.5, 2.2), y: 2.2, rotY: 0 },
+    { ...cellToWorld(55.8, 19.5), y: 2.1, rotY: -Math.PI / 2 },
+    { ...cellToWorld(45.0, 30.8), y: 2.1, rotY: Math.PI },
+  );
+
+  // Puzzle Wing interactive 3-valve pressure rig (code discovered via 3 wall plaques around hall!)
+  const puzzleValves: PuzzleValveDef[] = [
+    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(33.5, 12.1), rotY: 0, value: 1, target: 2 },
+    { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(35.5, 12.1), rotY: 0, value: 1, target: 4 },
+    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(37.5, 12.1), rotY: 0, value: 1, target: 1 },
+  ];
+  const puzzleClues: PuzzleClueDef[] = [
+    {
+      id: 'clue_1',
+      label: 'Табличка магистрали I',
+      valveRoman: 'I',
+      value: 2,
+      x: 30.5 * CELL_SIZE + 0.14,
+      z: 13.0 * CELL_SIZE,
+      rotY: Math.PI / 2,
+      found: false,
+    },
+    {
+      id: 'clue_2',
+      label: 'Табличка магистрали II',
+      valveRoman: 'II',
+      value: 4,
+      x: 35.5 * CELL_SIZE,
+      z: 21.5 * CELL_SIZE - 0.14,
+      rotY: Math.PI,
+      found: false,
+    },
+    {
+      id: 'clue_3',
+      label: 'Табличка магистрали III',
+      valveRoman: 'III',
+      value: 1,
+      x: 40.5 * CELL_SIZE - 0.14,
+      z: 20.2 * CELL_SIZE,
+      rotY: -Math.PI / 2,
+      found: false,
+    },
+  ];
+  const puzzleGear = { ...cellToWorld(39.4, 12.4), collected: false };
+  const puzzleMechanism = cellToWorld(39.8, 18.0);
+
+  // 3 East Wing Thermal Breakers / Relays that must be reset BEFORE collecting press parts!
+  const relays: WorkshopRelayDef[] = [
+    {
+      id: 'relay_fitters',
+      code: 'Р-С',
+      label: 'Тепловое реле Р-С (Слесарный цех)',
+      zoneName: 'Слесарный цех',
+      zone: 'fitters',
+      x: 45.0 * CELL_SIZE,
+      z: 1.5 * CELL_SIZE + 0.52,
+      rotY: 0,
+      active: false,
+    },
+    {
+      id: 'relay_lathe',
+      code: 'Р-Т',
+      label: 'Тепловое реле Р-Т (Токарный цех)',
+      zoneName: 'Токарный цех',
+      zone: 'lathe',
+      x: 51.0 * CELL_SIZE,
+      z: 11.5 * CELL_SIZE + 0.52,
+      rotY: 0,
+      active: false,
+    },
+    {
+      id: 'relay_press',
+      code: 'Р-П',
+      label: 'Тепловое реле Р-П (Прессовый зал)',
+      zoneName: 'Прессово-термический зал',
+      zone: 'press_hall',
+      x: 51.0 * CELL_SIZE,
+      z: 31.5 * CELL_SIZE - 0.52,
+      rotY: Math.PI,
+      active: false,
+    },
+  ];
+
+  // Add 3 Trap Parts across the East Wing workshops for killing Monster Denis!
+  const trapParts: TrapPartDef[] = [
+    {
+      id: 'part_capacitor',
+      code: 'К-400',
+      label: 'Конденсатор К-400 (Слесарный цех)',
+      zoneName: 'Слесарный цех',
+      zone: 'fitters',
+      ...cellToWorld(54.2, 4.0),
+      rotY: -0.6,
+      collected: false,
+    },
+    {
+      id: 'part_electrode',
+      code: 'В-Э',
+      label: 'Вал-электрод (Токарный цех)',
+      zoneName: 'Токарный цех',
+      zone: 'lathe',
+      ...cellToWorld(53.8, 19.6),
+      rotY: 0.35,
+      collected: false,
+    },
+    {
+      id: 'part_valve',
+      code: 'КП-1',
+      label: 'Клапан перегрузки (Прессовый зал)',
+      zoneName: 'Прессово-термический зал',
+      zone: 'press_hall',
+      ...cellToWorld(54.8, 24.4),
+      rotY: -1.1,
+      collected: false,
+    },
+  ];
+
+  // Centerpiece HV Electro-Press «ЭП-13» & control console
+  const pressPos = cellToWorld(50.0, 27.0);
+  const pressConsolePos = cellToWorld(45.8, 28.8);
+  const descentTarget = cellToWorld(59.4, 26.5);
+
   return {
     width: MAP_W,
     height: MAP_H,
@@ -711,7 +1065,23 @@ export function createFactoryMap(): FactoryMapData {
       minZ: 31.3 * CELL_SIZE,
       maxZ: 34.0 * CELL_SIZE,
     },
+    descentTarget,
+    descentZone: {
+      minX: 57.6 * CELL_SIZE,
+      maxX: 60.8 * CELL_SIZE,
+      minZ: 25.0 * CELL_SIZE,
+      maxZ: 28.4 * CELL_SIZE,
+    },
     fuses,
+    trapParts,
+    relays,
+    blastDoors,
+    puzzleValves,
+    puzzleClues,
+    puzzleGear,
+    puzzleMechanism,
+    press: { x: pressPos.x, z: pressPos.z, killRadius: 3.8 },
+    pressConsole: { x: pressConsolePos.x, z: pressConsolePos.z, rotY: 0.72 },
     batteries,
     tapes: [
       {
@@ -738,6 +1108,30 @@ export function createFactoryMap(): FactoryMapData {
         rotY: Math.PI / 2,
         played: false,
       },
+      {
+        id: 'tape_4',
+        ...TAPE_TEMPLATES[3],
+        zone: 'puzzle_wing',
+        ...cellToWorld(37.8, 19.5),
+        rotY: -Math.PI * 0.75,
+        played: false,
+      },
+      {
+        id: 'tape_5',
+        ...TAPE_TEMPLATES[4],
+        zone: 'fitters',
+        ...cellToWorld(50.2, 4.2),
+        rotY: 0.15,
+        played: false,
+      },
+      {
+        id: 'tape_6',
+        ...TAPE_TEMPLATES[5],
+        zone: 'press_hall',
+        ...cellToWorld(55.2, 26.5),
+        rotY: -Math.PI / 2,
+        played: false,
+      },
     ],
     lockers,
     notes,
@@ -745,8 +1139,12 @@ export function createFactoryMap(): FactoryMapData {
     steamVents,
     sparkBoxes,
     patrolPoints,
+    eastPatrolPoints,
     pillars,
     propColliders,
+    setBlastDoorsOpen,
+    setBlastDoorOpen,
+    setExitGateOpen,
     isWallCell,
     isSolidWorld,
     getZoneAt,

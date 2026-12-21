@@ -263,6 +263,10 @@ export class HorrorAudioEngine {
   private activeVoiceKey: AudioKey | null = null;
   private voiceToken = 0;
 
+  private activeClickSource: AudioBufferSourceNode | null = null;
+  private activeClickOscs: OscillatorNode[] = [];
+  private lastFlashlightClickMs = 0;
+
   private volume = 0.72;
   private voiceEnabled = true;
   private initialized = false;
@@ -945,26 +949,26 @@ export class HorrorAudioEngine {
 
       const midPeak = ctx.createBiquadFilter();
       midPeak.type = 'peaking';
-      midPeak.frequency.value = 1650;
-      midPeak.Q.value = 1.5;
-      midPeak.gain.value = 6.5;
+      midPeak.frequency.value = 1550;
+      midPeak.Q.value = 1.3;
+      midPeak.gain.value = 2.4;
 
-      // Subtle radio overdrive grit while keeping Russian speech intelligible
+      // Subtle radio overdrive grit while keeping Russian speech intelligible and gentle
       const shaper = ctx.createWaveShaper();
-      shaper.curve = this.createDistortionCurve(14);
+      shaper.curve = this.createDistortionCurve(8);
       shaper.oversample = '2x';
 
-      // Broadcast compressor to flatten dynamics like a handheld transceiver
+      // Broadcast compressor tuned gently so cassettes never blast ear drums
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -24;
-      comp.knee.value = 10;
-      comp.ratio.value = 6;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
+      comp.threshold.value = -20;
+      comp.knee.value = 12;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.008;
+      comp.release.value = 0.16;
 
-      // Makeup gain to compensate for bandpass filtering
+      // Balanced tape level (~3.8x quieter than previous screaming 1.45 gain)
       const voiceGain = ctx.createGain();
-      voiceGain.gain.value = 1.45;
+      voiceGain.gain.value = 0.36;
 
       src.connect(hp);
       hp.connect(lp);
@@ -974,7 +978,7 @@ export class HorrorAudioEngine {
       comp.connect(voiceGain);
       voiceGain.connect(radioBus);
 
-      // Quiet continuous radio static hiss while transmission is active
+      // Subtle continuous radio static hiss while transmission is active
       let noiseSrc: AudioBufferSourceNode | null = null;
       if (this.noiseBuffer) {
         noiseSrc = ctx.createBufferSource();
@@ -985,21 +989,21 @@ export class HorrorAudioEngine {
         staticBp.frequency.value = 1950;
         staticBp.Q.value = 1.15;
         const staticGain = ctx.createGain();
-        staticGain.gain.value = 0.032;
+        staticGain.gain.value = 0.012;
         noiseSrc.connect(staticBp);
         staticBp.connect(staticGain);
         staticGain.connect(radioBus);
         noiseSrc.start(0);
       }
 
-      // Opening radio squelch burst
-      this.playRadioSquelch(radioBus, ctx, 0, 0.09, 0.11);
+      // Soft opening radio squelch burst
+      this.playRadioSquelch(radioBus, ctx, 0, 0.08, 0.042);
 
-      this.route(radioBus, 0.09);
+      this.route(radioBus, 0.06);
 
       src.onended = () => {
         if (this.activeTapeSource === src) {
-          this.playRadioSquelch(radioBus, ctx, 0, 0.11, 0.09);
+          this.playRadioSquelch(radioBus, ctx, 0, 0.09, 0.032);
           if (noiseSrc) {
             try {
               noiseSrc.stop(ctx.currentTime + 0.12);
@@ -1386,13 +1390,43 @@ export class HorrorAudioEngine {
   }
 
   public playFlashlightClick() {
-    if (
-      this.playSample('flashlightClick', {
-        volume: 0.65,
-        rate: 0.96 + Math.random() * 0.08,
-        wet: 0.08,
-      })
-    ) {
+    const nowMs = performance.now();
+    // Gate rapid spam clicks so overlapping switch audio can never crackle or hang
+    if (nowMs - this.lastFlashlightClickMs < 95) return;
+    this.lastFlashlightClickMs = nowMs;
+
+    // Cleanly stop any previous click voice still decaying
+    if (this.activeClickSource) {
+      try {
+        this.activeClickSource.stop();
+        this.activeClickSource.disconnect();
+      } catch {
+        // already stopped
+      }
+      this.activeClickSource = null;
+    }
+    if (this.activeClickOscs.length > 0) {
+      for (const o of this.activeClickOscs) {
+        try {
+          o.stop();
+          o.disconnect();
+        } catch {
+          // already stopped
+        }
+      }
+      this.activeClickOscs.length = 0;
+    }
+
+    const src = this.playSample('flashlightClick', {
+      volume: 0.52,
+      rate: 0.96 + Math.random() * 0.08,
+      wet: 0.04,
+    });
+    if (src) {
+      this.activeClickSource = src;
+      src.onended = () => {
+        if (this.activeClickSource === src) this.activeClickSource = null;
+      };
       return;
     }
     if (!this.ctx) return;
@@ -1402,14 +1436,19 @@ export class HorrorAudioEngine {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'square';
-      osc.frequency.setValueAtTime(idx === 0 ? 1750 : 980, now + d);
-      osc.frequency.exponentialRampToValueAtTime(290, now + d + 0.028);
-      g.gain.setValueAtTime(idx === 0 ? 0.16 : 0.09, now + d);
-      g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.032);
+      osc.frequency.setValueAtTime(idx === 0 ? 1680 : 940, now + d);
+      osc.frequency.exponentialRampToValueAtTime(280, now + d + 0.026);
+      g.gain.setValueAtTime(idx === 0 ? 0.11 : 0.065, now + d);
+      g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.03);
       osc.connect(g);
-      this.route(g, 0.08);
+      this.route(g, 0.04);
       osc.start(now + d);
-      osc.stop(now + d + 0.04);
+      osc.stop(now + d + 0.035);
+      this.activeClickOscs.push(osc);
+      osc.onended = () => {
+        const i = this.activeClickOscs.indexOf(osc);
+        if (i >= 0) this.activeClickOscs.splice(i, 1);
+      };
     });
   }
 
@@ -1537,6 +1576,175 @@ export class HorrorAudioEngine {
     this.route(g, 0.65);
     osc.start(now);
     osc.stop(now + 1.1);
+  }
+
+  public playBlastDoorOpen() {
+    this.playSample('trenchGroan', { volume: 0.72, rate: 0.78, wet: 0.6 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Heavy hydraulic slide groan
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(62, now);
+    osc.frequency.linearRampToValueAtTime(48, now + 2.2);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(260, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+    osc.connect(lp);
+    lp.connect(g);
+    this.route(g, 0.65);
+    osc.start(now);
+    osc.stop(now + 2.6);
+    // Pneumatic seal hiss
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(1400, now);
+      hp.Q.value = 1.4;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.16, now + 0.08);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+      n.connect(hp);
+      hp.connect(ng);
+      this.route(ng, 0.35);
+      n.start(now);
+      n.stop(now + 1.15);
+    }
+  }
+
+  public playTrapArmed() {
+    this.playSample('powerWindup', { volume: 0.72, rate: 1.12, wet: 0.45 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 1.4);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+    osc.connect(g);
+    this.route(g, 0.55);
+    osc.start(now);
+    osc.stop(now + 1.85);
+  }
+
+  public playElectroExecution() {
+    this.playSample('spark', { volume: 0.9, rate: 0.75, wet: 0.55 });
+    this.playSample('breakerSlam', { volume: 0.95, rate: 0.72, wet: 0.6, delay: 2.35 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Continuous brutal 50Hz/100Hz arc buzz during electrocution (0..2.5s)
+    [55, 110, 165].forEach((freq, i) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i === 0 ? 'sawtooth' : 'square';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.linearRampToValueAtTime(freq * 1.18, now + 2.3);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'lowpass';
+      bp.frequency.setValueAtTime(i === 0 ? 480 : 1200, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(i === 0 ? 0.22 : 0.08, now + 0.15);
+      g.gain.setValueAtTime(i === 0 ? 0.24 : 0.1, now + 2.25);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.7);
+      osc.connect(bp);
+      bp.connect(g);
+      this.route(g, 0.55);
+      osc.start(now);
+      osc.stop(now + 2.75);
+    });
+    // Massive hydraulic press slam impact at t=2.45s
+    const slamT = now + 2.45;
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, slamT);
+    sub.frequency.exponentialRampToValueAtTime(24, slamT + 0.75);
+    sg.gain.setValueAtTime(0.55, slamT);
+    sg.gain.exponentialRampToValueAtTime(0.001, slamT + 0.85);
+    sub.connect(sg);
+    this.route(sg, 0.75);
+    sub.start(slamT);
+    sub.stop(slamT + 0.9);
+    if (this.noiseBuffer) {
+      const crunch = this.ctx.createBufferSource();
+      crunch.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1850, slamT);
+      lp.frequency.exponentialRampToValueAtTime(220, slamT + 0.95);
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.38, slamT);
+      cg.gain.exponentialRampToValueAtTime(0.001, slamT + 1.0);
+      crunch.connect(lp);
+      lp.connect(cg);
+      this.route(cg, 0.7);
+      crunch.start(slamT);
+      crunch.stop(slamT + 1.05);
+    }
+  }
+
+  public playValveTurn(correct: boolean) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = correct ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(correct ? 440 : 195, now);
+    osc.frequency.exponentialRampToValueAtTime(correct ? 660 : 120, now + 0.14);
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(g);
+    this.route(g, 0.25);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  public playDoorSlam() {
+    this.playSample('breakerSlam', { volume: 0.92, rate: 0.85, wet: 0.55 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(120, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.45);
+    g.gain.setValueAtTime(0.45, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    sub.connect(g);
+    this.route(g, 0.65);
+    sub.start(now);
+    sub.stop(now + 0.6);
+  }
+
+  public playGearMechanism() {
+    this.playSample('trenchGroan', { volume: 0.8, rate: 0.9, wet: 0.5 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [0, 0.35, 0.7, 1.05].forEach((d, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(120 + idx * 35, now + d);
+      osc.frequency.exponentialRampToValueAtTime(70 + idx * 25, now + d + 0.18);
+      g.gain.setValueAtTime(0.11, now + d);
+      g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.22);
+      osc.connect(g);
+      this.route(g, 0.45);
+      osc.start(now + d);
+      osc.stop(now + d + 0.24);
+    });
   }
 
   public playTrenchCollapse() {

@@ -6,6 +6,8 @@ interface GameScreensProps {
   hud: GameHudState;
   settings: GameSettings;
   onStartGame: (withCutscene: boolean) => void;
+  onContinueSaved: () => void;
+  onRestartCheckpoint: () => void;
   onResume: () => void;
   onReturnToMenu: () => void;
   onUpdateSettings: (next: GameSettings) => void;
@@ -21,6 +23,8 @@ export function GameScreens({
   hud,
   settings,
   onStartGame,
+  onContinueSaved,
+  onRestartCheckpoint,
   onResume,
   onReturnToMenu,
   onUpdateSettings,
@@ -29,32 +33,32 @@ export function GameScreens({
 
   const renderSettingsPanel = () => (
     <div
-      className="flex flex-col gap-3 w-full max-w-md max-h-[82vh] overflow-y-auto p-4 sm:p-6 border border-[#c99d57]/35"
-      style={{ backgroundColor: 'rgba(9, 13, 17, 0.96)', borderRadius: '2px' }}
+      className="flex flex-col gap-5 w-full max-w-md max-h-[82vh] overflow-y-auto p-6 sm:p-8 border border-[#e6ddd0]/15"
+      style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
     >
-      <div className="flex items-center justify-between pb-2 border-b border-white/10">
-        <h2 className="font-display text-base sm:text-lg text-[#ece7dc] tracking-wide">Настройки</h2>
+      <div className="flex items-center justify-between pb-3 border-b border-[#e6ddd0]/12">
+        <h2 className="font-display text-2xl text-[#e6ddd0]">Настройки</h2>
         <button
           type="button"
           onClick={() => setShowSettings(false)}
-          className="px-2.5 py-1 text-xs text-[#c99d57] border border-[#c99d57]/35 hover:text-[#ece7dc] hover:bg-[#c99d57]/15 cursor-pointer"
+          className="text-xs text-[#c49650] hover:text-[#e6ddd0] cursor-pointer whitespace-nowrap shrink-0"
         >
           Готово
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-[#98a2ab]">Качество графики</span>
+      <div className="flex flex-col gap-2">
+        <span className="text-xs text-[#8f969c]">Качество графики</span>
         <div className="grid grid-cols-3 gap-1.5">
           {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
             <button
               key={q}
               type="button"
               onClick={() => onUpdateSettings({ ...settings, quality: q })}
-              className={`py-1.5 sm:py-2 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 settings.quality === q
-                  ? 'bg-[#c99d57] text-[#0c1014] border-[#c99d57]'
-                  : 'bg-[#12181d] text-[#ece7dc] border-white/15 hover:border-[#c99d57]/50'
+                  ? 'bg-[#e6ddd0] text-[#0b0e11]'
+                  : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
               }`}
             >
               {q === 'low' ? 'Низкое' : q === 'medium' ? 'Среднее' : 'Высокое'}
@@ -63,10 +67,10 @@ export function GameScreens({
         </div>
       </div>
 
-      <label className="flex flex-col gap-1">
+      <label className="flex flex-col gap-2">
         <div className="flex justify-between text-xs">
-          <span className="text-[#98a2ab]">Громкость звука</span>
-          <span className="font-mono-num text-[#ece7dc]">{Math.round(settings.volume * 100)}%</span>
+          <span className="text-[#8f969c]">Громкость</span>
+          <span className="font-mono-num text-[#e6ddd0]">{Math.round(settings.volume * 100)}%</span>
         </div>
         <input
           type="range"
@@ -79,10 +83,10 @@ export function GameScreens({
         />
       </label>
 
-      <label className="flex flex-col gap-1">
+      <label className="flex flex-col gap-2">
         <div className="flex justify-between text-xs">
-          <span className="text-[#98a2ab]">Чувствительность</span>
-          <span className="font-mono-num text-[#ece7dc]">{settings.sensitivity.toFixed(1)}x</span>
+          <span className="text-[#8f969c]">Чувствительность мыши</span>
+          <span className="font-mono-num text-[#e6ddd0]">{settings.sensitivity.toFixed(1)}×</span>
         </div>
         <input
           type="range"
@@ -95,139 +99,132 @@ export function GameScreens({
         />
       </label>
 
-      <div className="flex items-center justify-between pt-0.5">
-        <span className="text-xs text-[#ece7dc]">Озвучка реплик (TTS)</span>
-        <button
-          type="button"
-          onClick={() => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled })}
-          className={`px-3 py-1 text-xs border cursor-pointer ${
-            settings.voiceEnabled
-              ? 'border-[#6fe39c]/60 text-[#6fe39c] bg-[#6fe39c]/10'
-              : 'border-white/20 text-[#98a2ab] bg-transparent'
-          }`}
-        >
-          {settings.voiceEnabled ? 'Вкл' : 'Выкл'}
-        </button>
-      </div>
+      <label className="flex flex-col gap-2">
+        <div className="flex justify-between text-xs">
+          <span className="text-[#8f969c]">Угол обзора (FOV)</span>
+          <span className="font-mono-num text-[#e6ddd0]">{Math.round(settings.fov)}°</span>
+        </div>
+        <input
+          type="range"
+          min={65}
+          max={90}
+          step={1}
+          value={settings.fov}
+          onChange={(e) => onUpdateSettings({ ...settings, fov: Number(e.target.value) })}
+          className="steel-slider w-full"
+        />
+      </label>
 
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-[#ece7dc]">Субтитры диалогов</span>
-        <button
-          type="button"
-          onClick={() => onUpdateSettings({ ...settings, subtitlesEnabled: !settings.subtitlesEnabled })}
-          className={`px-3 py-1 text-xs border cursor-pointer ${
-            settings.subtitlesEnabled
-              ? 'border-[#6fe39c]/60 text-[#6fe39c] bg-[#6fe39c]/10'
-              : 'border-white/20 text-[#98a2ab] bg-transparent'
-          }`}
-        >
-          {settings.subtitlesEnabled ? 'Вкл' : 'Выкл'}
-        </button>
+      <div className="flex flex-col gap-3 pt-2 border-t border-[#e6ddd0]/10">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-[#e6ddd0]">Озвучка реплик</span>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled })}
+            className={`text-xs font-medium cursor-pointer transition-colors ${
+              settings.voiceEnabled ? 'text-[#69b88a]' : 'text-[#8f969c]'
+            }`}
+          >
+            {settings.voiceEnabled ? 'Включена' : 'Выключена'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-[#e6ddd0]">Субтитры</span>
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ ...settings, subtitlesEnabled: !settings.subtitlesEnabled })}
+            className={`text-xs font-medium cursor-pointer transition-colors ${
+              settings.subtitlesEnabled ? 'text-[#69b88a]' : 'text-[#8f969c]'
+            }`}
+          >
+            {settings.subtitlesEnabled ? 'Включены' : 'Выключены'}
+          </button>
+        </div>
       </div>
     </div>
   );
 
-  // --- MAIN MENU (atmospheric Soviet industrial horror over live 3D factory scene) ---
+  // Main menu: clean asymmetric Soviet-industrial editorial composition over live 3D scene
   if (hud.phase === 'menu') {
     return (
       <div
-        className="pointer-events-auto fixed inset-0 z-30 flex items-center px-5 py-3 sm:px-10 sm:py-6 lg:px-16 overflow-hidden"
+        className="pointer-events-auto fixed inset-0 z-30 flex items-center px-6 py-6 sm:px-12 lg:px-20 overflow-hidden"
         style={{
           background:
-            'linear-gradient(96deg, rgba(4,7,10,0.94) 0%, rgba(5,8,12,0.82) 38%, rgba(5,8,12,0.28) 68%, rgba(4,6,8,0.18) 100%)',
+            'linear-gradient(100deg, rgba(6,8,10,0.92) 0%, rgba(7,9,11,0.74) 40%, rgba(7,9,11,0.18) 72%, rgba(5,6,8,0.14) 100%)',
         }}
       >
-        {/* Ultra-subtle industrial CRT scanline veil */}
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.16]"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(0deg, rgba(0,0,0,0.5) 0px, rgba(0,0,0,0.5) 1px, transparent 1px, transparent 4px)',
-          }}
-        />
-        {/* Left amber vertical accent rule */}
-        <div
-          className="pointer-events-none hidden sm:block absolute left-0 top-0 bottom-0 w-1.5 opacity-85"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(191,44,36,0) 0%, rgba(201,157,87,0.8) 22%, rgba(191,44,36,0.9) 74%, rgba(191,44,36,0) 100%)',
-          }}
-        />
-
         {showSettings ? (
           <div className="relative z-10 w-full flex items-center justify-center">
             {renderSettingsPanel()}
           </div>
         ) : (
-          <div className="relative z-10 flex flex-col justify-between h-full max-h-[560px] w-full max-w-xl py-1 sm:py-4">
-            {/* Top dossier line */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-xs font-mono-num text-[#c99d57] tracking-[0.2em] uppercase">
-                <span className="inline-block w-1.5 h-1.5 bg-[#bf2c24]" />
-                <span>ГЛАВА I</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span>24.10.2007</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span>03:17</span>
-                <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="text-[#d4dce1]">ЗАВОД №13</span>
-              </div>
-              <div
-                className="w-36 sm:w-48 h-[3px] opacity-85"
-                style={{
-                  background:
-                    'repeating-linear-gradient(-45deg, #c99d57 0px, #c99d57 6px, rgba(12,16,20,0.9) 6px, rgba(12,16,20,0.9) 12px)',
-                }}
-              />
+          <div className="relative z-10 flex flex-col justify-between h-full max-h-[540px] w-full max-w-xl py-2 sm:py-4">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
+              <span>24 октября 2007</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-num">03:17</span>
+              <span aria-hidden="true">·</span>
+              <span>Ночная смена</span>
             </div>
 
-            {/* Center title & atmospheric synopsis */}
-            <div className="flex flex-col gap-2.5 sm:gap-4 my-auto py-1">
-              <h1
-                className="font-display leading-[0.94] tracking-[0.04em] text-[#f0ebe0] uppercase"
-                style={{
-                  fontSize: 'clamp(1.85rem, min(6.5vw, 11.4vh), 4.4rem)',
-                  textShadow: '0 8px 34px rgba(0, 0, 0, 0.85), 0 0 28px rgba(191, 44, 36, 0.16)',
-                }}
-              >
-                ДЕНИС:
-                <br />
-                <span className="text-[#c99d57]">ПОСЛЕДНЯЯ</span>
-                <br className="hidden sm:block" />{' '}
-                <span className="text-[#ece7dc]">СМЕНА</span>
-              </h1>
+            <div className="flex flex-col gap-4 my-auto">
+              <div className="flex flex-col gap-1">
+                <h1
+                  className="font-display leading-[0.95] text-[#e6ddd0] tracking-tight"
+                  style={{
+                    fontSize: 'clamp(2.5rem, min(7vw, 12vh), 5.25rem)',
+                    textWrap: 'balance',
+                  }}
+                >
+                  Завод №13
+                </h1>
+                <p className="font-display text-lg sm:text-2xl text-[#c49650] tracking-wide">
+                  Денис: Последняя смена
+                </p>
+              </div>
 
-              <p
-                className="text-[#bfc8cf] leading-snug sm:leading-relaxed max-w-md border-l-2 border-[#bf2c24]/65 pl-3"
-                style={{ fontSize: 'clamp(0.76rem, min(1.8vw, 3.1vh), 0.96rem)' }}
-              >
-                Связь с ночной бригадой оборвалась в 03:17. Ворота проходной заперты изнутри,
-                домны ещё тлеют — и в темноте цеха кто-то ходит.
+              <p className="text-sm sm:text-[15px] text-[#aeb4b9] leading-relaxed max-w-md">
+                Связь с ночной бригадой оборвалась. Проходная заперта изнутри,
+                под цехами тянет гарью и озоном — дойди до конца смены и узнай,
+                что скрывает Шахта −2.
               </p>
 
-              {/* Primary industrial action bar */}
-              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1.5 sm:pt-2">
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                {hud.hasSave && (
+                  <button
+                    type="button"
+                    onClick={onContinueSaved}
+                    className="px-7 py-3 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Продолжить смену
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onStartGame(true)}
-                  className="px-6 py-2.5 sm:px-8 sm:py-3.5 font-display text-xs sm:text-sm tracking-[0.12em] uppercase bg-[#bf2c24] text-[#f3eee4] border border-[#ff7b6b]/45 hover:bg-[#d8382e] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 shadow-[0_8px_28px_rgba(191,44,36,0.34)]"
-                  style={{ borderRadius: '2px' }}
+                  className={
+                    hud.hasSave
+                      ? 'px-5 py-3 text-sm font-medium text-[#e6ddd0] border border-[#e6ddd0]/25 hover:border-[#c49650] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0'
+                      : 'px-7 py-3 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0'
+                  }
                 >
-                  Начать смену
+                  {hud.hasSave ? 'Новая смена' : 'Начать смену'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onStartGame(false)}
-                  className="px-4 py-2.5 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-medium border border-[#c99d57]/55 text-[#ece7dc] bg-[#0b1116]/90 hover:bg-[#17212b] hover:border-[#c99d57] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-                  style={{ borderRadius: '2px' }}
-                >
-                  Без вступления
-                </button>
+                {!hud.hasSave && (
+                  <button
+                    type="button"
+                    onClick={() => onStartGame(false)}
+                    className="px-4 py-3 text-sm font-medium text-[#e6ddd0] border border-[#e6ddd0]/25 hover:border-[#c49650] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Без вступления
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowSettings(true)}
-                  className="px-4 py-2.5 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-medium border border-white/22 text-[#d7dfe4] bg-[#0b1116]/85 hover:border-[#c99d57]/60 hover:text-[#ece7dc] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-                  style={{ borderRadius: '2px' }}
+                  className="px-3 py-3 text-sm text-[#a6adb3] hover:text-[#e6ddd0] border-b border-transparent hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Настройки
                 </button>
@@ -235,19 +232,16 @@ export function GameScreens({
               </div>
             </div>
 
-            {/* Bottom compact record strip */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-2.5 text-[10px] sm:text-xs font-mono-num text-[#98a2ab] border-t border-white/12">
-              <span>Записки: <strong className="text-[#ece7dc] font-normal">{hud.notesRead}/{hud.notesTotal}</strong></span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-[#8f969c] border-t border-[#e6ddd0]/12">
+              <span className="font-mono-num">Записки {hud.notesRead}/{hud.notesTotal}</span>
               {hud.bestTimeSeconds !== null && (
                 <>
-                  <span aria-hidden="true" className="text-white/25">·</span>
-                  <span className="text-[#6fe39c]">Рекорд: {formatTime(hud.bestTimeSeconds)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num text-[#69b88a]">Рекорд {formatTime(hud.bestTimeSeconds)}</span>
                 </>
               )}
-              <span aria-hidden="true" className="hidden sm:inline text-white/25">·</span>
-              <span className="hidden sm:inline text-[#7a868e]">WASD · Мышь · F · E · C · Q</span>
-              <span aria-hidden="true" className="sm:hidden text-white/25">·</span>
-              <span className="sm:hidden text-[#7a868e]">Сенсорное управление</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">Примерное время: 30–35 минут</span>
             </div>
           </div>
         )}
@@ -255,7 +249,7 @@ export function GameScreens({
     );
   }
 
-  // --- PAUSE MENU ---
+  // Pause menu
   if (hud.phase === 'paused') {
     return (
       <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/72 p-4">
@@ -263,40 +257,52 @@ export function GameScreens({
           renderSettingsPanel()
         ) : (
           <div
-            className="flex flex-col items-stretch gap-4 w-full max-w-sm p-7 border border-[#c99d57]/35"
-            style={{ backgroundColor: 'rgba(10, 14, 18, 0.96)', borderRadius: '2px' }}
+            className="flex flex-col items-stretch gap-3 w-full max-w-sm p-8 border border-[#e6ddd0]/15"
+            style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
           >
-            <h2 className="font-display text-2xl text-[#ece7dc] text-center tracking-wide">Пауза</h2>
-            <div className="flex justify-center gap-3 text-xs font-mono-num text-[#98a2ab] pb-2 border-b border-white/10">
-              <span>{hud.zoneName}</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatTime(hud.elapsedSeconds)}</span>
+            <div className="pb-4 mb-1 border-b border-[#e6ddd0]/12">
+              <h2 className="font-display text-3xl text-[#e6ddd0]">Пауза</h2>
+              <div className="flex items-center gap-2 text-xs text-[#8f969c] mt-1">
+                <span>{hud.zoneName}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
+              </div>
             </div>
+
             <button
               type="button"
               onClick={onResume}
-              className="py-2.5 font-display text-sm tracking-wide bg-[#c99d57] text-[#0c1014] hover:bg-[#d8ad66] transition-colors cursor-pointer"
+              className="py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer"
             >
               Продолжить
             </button>
+            {hud.checkpointAvailable && (
+              <button
+                type="button"
+                onClick={onRestartCheckpoint}
+                className="py-2.5 text-sm text-[#e6ddd0] border border-[#e6ddd0]/20 hover:border-[#c49650] transition-colors cursor-pointer"
+              >
+                К контрольной точке
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              className="py-2.5 text-sm border border-white/15 text-[#ece7dc] hover:border-[#c99d57]/50 transition-colors cursor-pointer"
+              className="py-2.5 text-sm text-[#c7cbcf] hover:text-white border border-transparent hover:border-[#e6ddd0]/15 transition-colors cursor-pointer"
             >
               Настройки
             </button>
             <button
               type="button"
               onClick={() => onStartGame(false)}
-              className="py-2.5 text-sm border border-white/15 text-[#ece7dc] hover:border-[#c99d57]/50 transition-colors cursor-pointer"
+              className="py-2.5 text-sm text-[#c7cbcf] hover:text-white transition-colors cursor-pointer"
             >
-              Начать заново
+              Начать сначала
             </button>
             <button
               type="button"
               onClick={onReturnToMenu}
-              className="py-2 text-xs text-[#98a2ab] hover:text-[#ece7dc] transition-colors cursor-pointer"
+              className="py-2 text-xs text-[#8f969c] hover:text-[#e6ddd0] border-t border-[#e6ddd0]/10 pt-3 mt-1 transition-colors cursor-pointer"
             >
               В главное меню
             </button>
@@ -306,66 +312,32 @@ export function GameScreens({
     );
   }
 
-  // --- JUMPSCARE (full-screen visceral lunge strobe BEFORE death screen!) ---
+  // Jumpscare framing
   if (hud.phase === 'jumpscare') {
     const p = hud.jumpscareProgress;
     const blackout = p > 0.78 ? (p - 0.78) / 0.22 : 0;
     const impactHit = p < 0.032 || (p > 0.19 && p < 0.215);
-    const impactAlpha = impactHit ? (p < 0.032 ? 0.28 : 0.14) : 0;
-    const edgePulse = 0.28 + hud.jumpscareFlash * 0.36;
-    const tearY1 = `${((Math.sin(p * 190) * 0.5 + 0.5) * 14 + 2).toFixed(1)}%`;
-    const tearY2 = `${((Math.cos(p * 230) * 0.5 + 0.5) * 14 + 82).toFixed(1)}%`;
+    const impactAlpha = impactHit ? (p < 0.032 ? 0.26 : 0.12) : 0;
+    const edgePulse = 0.28 + hud.jumpscareFlash * 0.34;
     return (
       <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
-        {/* Subtle outer crimson vignette framing — center stays crystal clear on Denis's face! */}
         <div
           className="absolute inset-0"
           style={{
-            background: `radial-gradient(ellipse 68% 72% at center, rgba(0, 0, 0, 0) 42%, rgba(145, 10, 6, ${(edgePulse * 0.55).toFixed(2)}) 78%, rgba(6, 0, 0, 0.9) 100%)`,
+            background: `radial-gradient(ellipse 68% 72% at center, rgba(0,0,0,0) 44%, rgba(140,16,10,${(edgePulse * 0.52).toFixed(2)}) 78%, rgba(6,0,0,0.9) 100%)`,
           }}
         />
-        {/* Brief restrained impact kick (never washes out the face!) */}
         {impactAlpha > 0.01 && (
           <div
             className="absolute inset-0"
             style={{
               background:
                 p < 0.032
-                  ? `rgba(255, 226, 200, ${impactAlpha.toFixed(2)})`
-                  : `rgba(205, 24, 14, ${impactAlpha.toFixed(2)})`,
+                  ? `rgba(255,228,200,${impactAlpha.toFixed(2)})`
+                  : `rgba(184,34,24,${impactAlpha.toFixed(2)})`,
             }}
           />
         )}
-        {/* Rapid VHS / signal tear bars strictly on outer top & bottom bands */}
-        {hud.jumpscareFlash > 0.35 && (
-          <>
-            <div
-              className="absolute left-0 right-0 h-2 opacity-60"
-              style={{
-                top: tearY1,
-                background:
-                  'linear-gradient(90deg, rgba(255,40,20,0.85) 0%, rgba(255,255,255,0.45) 45%, rgba(20,0,0,0.9) 100%)',
-              }}
-            />
-            <div
-              className="absolute left-0 right-0 h-3 opacity-55"
-              style={{
-                top: tearY2,
-                background:
-                  'linear-gradient(90deg, rgba(10,0,0,0.9) 0%, rgba(255,60,35,0.8) 60%, rgba(255,220,200,0.4) 100%)',
-              }}
-            />
-          </>
-        )}
-        {/* CRT scanlines */}
-        <div
-          className="absolute inset-0 opacity-28"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(0deg, rgba(0,0,0,0.62) 0px, rgba(0,0,0,0.62) 1px, transparent 1px, transparent 3px)',
-          }}
-        />
-        {/* Brutal slam to pitch black right before death screen */}
         {blackout > 0 && (
           <div
             className="absolute inset-0 bg-[#040000]"
@@ -376,43 +348,56 @@ export function GameScreens({
     );
   }
 
-  // --- CAUGHT ---
+  // Caught screen with checkpoint respawn
   if (hud.phase === 'caught') {
     return (
       <div
         className="pointer-events-auto fixed inset-0 z-30 flex flex-col items-center justify-end pb-16 px-6"
         style={{
           background:
-            'linear-gradient(180deg, rgba(60, 8, 6, 0.25) 0%, rgba(16, 4, 4, 0.88) 72%, rgba(8, 2, 2, 0.96) 100%)',
+            'linear-gradient(180deg, rgba(44,8,8,0.22) 0%, rgba(12,4,4,0.88) 70%, rgba(6,2,2,0.97) 100%)',
         }}
       >
-        <h2 className="font-display text-4xl sm:text-6xl text-[#ef4d3d] tracking-wider mb-3">
-          {hud.denisForm === 'monster' ? 'МОНСТР ДОГНАЛ' : 'ПОЙМАН'}
+        <h2 className="font-display text-5xl sm:text-6xl text-[#d4493b] tracking-tight mb-3">
+          {hud.denisForm === 'monster' ? 'Конец смены' : 'Пойман'}
         </h2>
-        <p className="text-sm sm:text-base text-[#ece7dc] text-center max-w-lg mb-6">
+        <p className="text-sm sm:text-base text-[#e6ddd0]/90 text-center max-w-md mb-6">
           {hud.denisForm === 'monster'
-            ? '«С-САНЯ... КОНЕЦ СМЕНЫ. ТЕПЕРЬ ТЫ ОСТАНЕШЬСЯ ЗДЕСЬ НАВСЕГДА...»'
-            : '«Попался, Саня! Кричи сколько влезет — с этого завода живым никто не уходит.»'}
+            ? '«Теперь ты останешься здесь навсегда, Саня.»'
+            : '«С этого завода живым никто не уходит.»'}
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#c4b4b0] mb-6">
-          <span>Время: {formatTime(hud.elapsedSeconds)}</span>
+        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#b8aca8] mb-7">
+          <span>Время {formatTime(hud.elapsedSeconds)}</span>
           <span aria-hidden="true">·</span>
-          <span>Предохранители: {hud.fusesCollected}/{hud.fusesTotal}</span>
+          <span>Предохранители {hud.fusesCollected}/{hud.fusesTotal}</span>
           <span aria-hidden="true">·</span>
-          <span>Кассеты: {hud.tapesPlayed}/{hud.tapesTotal}</span>
+          <span>Кассеты {hud.tapesPlayed}/{hud.tapesTotal}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {hud.checkpointAvailable && (
+            <button
+              type="button"
+              onClick={onRestartCheckpoint}
+              className="px-6 py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              С контрольной точки
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onStartGame(false)}
-            className="px-6 py-2.5 font-display text-sm tracking-wide bg-[#bf2c24] text-[#ece7dc] hover:bg-[#d6362c] transition-colors cursor-pointer"
+            className={`px-6 py-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              hud.checkpointAvailable
+                ? 'border border-[#e6ddd0]/25 text-[#e6ddd0] hover:border-[#c49650]'
+                : 'bg-[#b83228] text-[#e6ddd0] hover:bg-[#cc3a2f]'
+            }`}
           >
-            Ещё попытка
+            Начать сначала
           </button>
           <button
             type="button"
             onClick={onReturnToMenu}
-            className="px-5 py-2.5 text-sm border border-white/20 text-[#ece7dc] hover:bg-white/10 transition-colors cursor-pointer"
+            className="px-5 py-2.5 text-sm text-[#a6adb3] hover:text-[#e6ddd0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             В меню
           </button>
@@ -421,51 +406,124 @@ export function GameScreens({
     );
   }
 
-  // --- ESCAPED ---
+  // Deep descent ending + rolling Russian credits
   if (hud.phase === 'escaped') {
     return (
       <div
-        className="pointer-events-auto fixed inset-0 z-30 flex flex-col items-center justify-center px-6"
-        style={{ backgroundColor: 'rgba(6, 12, 10, 0.9)' }}
+        className="pointer-events-auto fixed inset-0 z-30 flex flex-col justify-between overflow-hidden"
+        style={{
+          background:
+            'radial-gradient(ellipse at 50% 44%, rgba(36, 12, 12, 0.86) 0%, rgba(7, 5, 6, 0.96) 58%, rgba(3, 3, 4, 1) 100%)',
+        }}
       >
-        <div className="text-xs font-mono-num text-[#6fe39c] tracking-widest mb-2">
-          24.10.2007 · Завод №13 · Продолжение следует
+        <style>{`
+          @keyframes factoryCreditsRoll {
+            0% { transform: translateY(42vh); }
+            100% { transform: translateY(-100%); }
+          }
+          .factory-credits-track {
+            animation: factoryCreditsRoll 28s linear forwards;
+          }
+        `}</style>
+
+        <div
+          className="relative z-20 flex items-center justify-between px-6 sm:px-12 pt-6 pb-4 text-xs text-[#8f969c]"
+          style={{
+            background: 'linear-gradient(to bottom, rgba(3,3,4,0.96) 0%, rgba(3,3,4,0) 100%)',
+          }}
+        >
+          <span>24 октября 2007 · Шахта −2</span>
+          <span>Глава I завершена</span>
         </div>
-        <h2 className="font-display text-3xl sm:text-5xl text-[#6fe39c] tracking-wider mb-3 text-center">
-          ГЛАВА 1 ЗАВЕРШЕНА
-        </h2>
-        <p className="text-sm sm:text-base text-[#ece7dc] text-center max-w-lg mb-6">
-          Саня вырвался за ворота Южной проходной, а последняя кассета ещё крутится в голове.
-          Позади в цеху гремит сирена и рычит мутировавший Денчик...
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#c4d8cb] mb-8">
-          <span>Время: {formatTime(hud.elapsedSeconds)}</span>
-          <span aria-hidden="true">·</span>
-          <span>Кассеты: {hud.tapesPlayed}/{hud.tapesTotal}</span>
-          <span aria-hidden="true">·</span>
-          <span>Записки: {hud.notesRead}/{hud.notesTotal}</span>
-          {hud.bestTimeSeconds !== null && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>Рекорд: {formatTime(hud.bestTimeSeconds)}</span>
-            </>
-          )}
+
+        <div className="relative flex-1 overflow-hidden flex justify-center px-6">
+          <div className="factory-credits-track flex flex-col items-center text-center gap-10 max-w-xl pb-24">
+            <div className="flex flex-col items-center gap-4">
+              <h2 className="font-display text-4xl sm:text-6xl text-[#e6ddd0] tracking-tight">
+                Саня не ушёл
+              </h2>
+              <p className="text-sm sm:text-base text-[#cfc6ba] leading-relaxed">
+                Монстр Денис остался под плитой пресса ЭП-13, но ворота проходной
+                наглухо завалены. Вместо побега Саня спускается ниже — в красный
+                воздух Шахты −2, туда, откуда на самом деле начался Завод №13.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-1 text-sm text-[#c49650]">
+              <span className="font-display text-xl">Завод №13 — Последняя смена</span>
+              <span className="text-xs text-[#8f969c]">Финал первой главы</span>
+            </div>
+
+            <div className="flex flex-col gap-6 text-sm text-[#ddd5c9]">
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-[#8f969c]">Действующие лица</span>
+                <span>Саня — слесарь ночной смены</span>
+                <span>Денчик — бригадир / угроза цехов</span>
+                <span>Завод №13 — закрытый объект</span>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-[#8f969c]">Пройденные сектора</span>
+                <span>Главный цех · Котельная · РМЦ · Насосная</span>
+                <span>Подстанция · Склад металла</span>
+                <span>Узел КИПиА (изолятор давления)</span>
+                <span>Слесарный · Токарный · Прессовый зал</span>
+                <span className="text-[#d4493b]">Шахта −2 · Глубина</span>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-xs text-[#8f969c]">Атмосфера и звук</span>
+                <span>Процедурный промышленный звук Web Audio</span>
+                <span>Шесть архивных кассет и радиолокатор МД-13</span>
+              </div>
+
+              <div className="flex flex-col gap-1 pt-2">
+                <span>Спасибо за прохождение ночной смены.</span>
+                <span className="text-[#8f969c]">В глубине всё ещё кто-то дышит.</span>
+              </div>
+            </div>
+
+            <div className="pt-4 font-display text-2xl sm:text-3xl text-[#d4493b] tracking-wide">
+              Продолжение следует
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onStartGame(false)}
-            className="px-6 py-2.5 font-display text-sm tracking-wide bg-[#6fe39c] text-[#07120c] hover:bg-[#82eda9] transition-colors cursor-pointer"
-          >
-            Сыграть снова
-          </button>
-          <button
-            type="button"
-            onClick={onReturnToMenu}
-            className="px-5 py-2.5 text-sm border border-white/20 text-[#ece7dc] hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            В меню
-          </button>
+
+        <div
+          className="relative z-20 flex flex-col items-center gap-4 px-6 pb-8 pt-8"
+          style={{
+            background: 'linear-gradient(to top, rgba(3,3,4,0.98) 45%, rgba(3,3,4,0) 100%)',
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#b8afa5]">
+            <span>Время {formatTime(hud.elapsedSeconds)}</span>
+            <span aria-hidden="true">·</span>
+            <span>Кассеты {hud.tapesPlayed}/{hud.tapesTotal}</span>
+            <span aria-hidden="true">·</span>
+            <span>Записки {hud.notesRead}/{hud.notesTotal}</span>
+            {hud.bestTimeSeconds !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#c49650]">Рекорд {formatTime(hud.bestTimeSeconds)}</span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onStartGame(false)}
+              className="px-6 py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer"
+            >
+              Сыграть снова
+            </button>
+            <button
+              type="button"
+              onClick={onReturnToMenu}
+              className="px-5 py-2.5 text-sm text-[#e6ddd0] border border-[#e6ddd0]/25 hover:border-[#c49650] transition-colors cursor-pointer"
+            >
+              В меню
+            </button>
+          </div>
         </div>
       </div>
     );

@@ -77,28 +77,34 @@ export function createPlayerBody(): PlayerBodyRig {
   const jacketMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.036,
-      color: 0x3b5263,
-      roughness: 0.9,
-      metalness: 0.06,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: charTex.jacketRough,
+      color: 0x415b6d,
+      roughness: 1.0,
+      metalness: 0.05,
+      envMapIntensity: 0.85,
     }),
   );
   const cuffMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x24313b,
-      roughness: 0.88,
+      map: charTex.jacketMap,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      color: 0x2a3944,
+      roughness: 0.86,
       metalness: 0.06,
     }),
   );
   const pantsMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.jacketMap,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.03,
-      color: 0x262d34,
-      roughness: 0.92,
-      metalness: 0.06,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: charTex.jacketRough,
+      color: 0x29323b,
+      roughness: 1.0,
+      metalness: 0.05,
     }),
   );
   const reflectorMat = tMat(
@@ -106,67 +112,117 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0xaab094,
       emissive: new THREE.Color(0x1b1c12),
       emissiveIntensity: 0.16,
-      roughness: 0.45,
-      metalness: 0.42,
+      roughness: 0.42,
+      metalness: 0.48,
+      envMapIntensity: 1.35,
     }),
   );
   const leatherMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e1612,
-      roughness: 0.62,
-      metalness: 0.16,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      color: 0x241913,
+      roughness: 0.56,
+      metalness: 0.14,
+      envMapIntensity: 1.1,
     }),
   );
   const gloveLeatherMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x29211d,
-      bumpMap: charTex.jacketBump,
-      bumpScale: 0.018,
-      roughness: 0.72,
-      metalness: 0.12,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: charTex.jacketRough,
+      color: 0x332722,
+      roughness: 0.82,
+      metalness: 0.1,
+      envMapIntensity: 1.05,
     }),
   );
   const skinMat = tMat(
     new THREE.MeshStandardMaterial({
       map: charTex.skinMap,
-      color: 0xb99684,
-      roughness: 0.66,
-      metalness: 0.04,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: charTex.skinRough,
+      color: 0xc29e8a,
+      roughness: 1.0,
+      metalness: 0.03,
+      envMapIntensity: 0.9,
     }),
   );
   const nailMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xcab4a6,
-      roughness: 0.42,
+      roughness: 0.36,
       metalness: 0.06,
+      envMapIntensity: 1.2,
     }),
   );
   const bootMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x141315, roughness: 0.72, metalness: 0.18 }),
+    new THREE.MeshStandardMaterial({
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      color: 0x1a1718,
+      roughness: 0.62,
+      metalness: 0.18,
+      envMapIntensity: 1.1,
+    }),
   );
   const brassMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0xb88f3c, roughness: 0.34, metalness: 0.88 }),
+    new THREE.MeshStandardMaterial({
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      color: 0xc29842,
+      roughness: 0.26,
+      metalness: 0.92,
+      envMapIntensity: 1.65,
+    }),
   );
   const watchDialMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd0cbb8,
-      emissive: new THREE.Color(0x1d291a),
-      emissiveIntensity: 0.25,
-      roughness: 0.25,
-      metalness: 0.35,
+      color: 0xd6cfb8,
+      emissive: new THREE.Color(0x283822),
+      emissiveIntensity: 0.34,
+      roughness: 0.18,
+      metalness: 0.42,
+      envMapIntensity: 1.5,
     }),
   );
   const gunmetalMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x454d54, roughness: 0.34, metalness: 0.9 }),
+    new THREE.MeshStandardMaterial({
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      color: 0x4c565e,
+      roughness: 0.3,
+      metalness: 0.92,
+      envMapIntensity: 1.55,
+    }),
   );
   const chromeMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0xc2cbd1, roughness: 0.14, metalness: 0.98 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd4da,
+      roughness: 0.12,
+      metalness: 0.98,
+      envMapIntensity: 1.85,
+    }),
   );
   const rubberMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.88, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      color: 0x181a1d,
+      roughness: 0.88,
+      metalness: 0.06,
+      envMapIntensity: 0.7,
+    }),
   );
   const buttonRedMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0xb82b20, roughness: 0.48, metalness: 0.16 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xb82b20,
+      roughness: 0.38,
+      metalness: 0.18,
+      envMapIntensity: 1.2,
+    }),
   );
   const lensMat = tMat(
     new THREE.MeshStandardMaterial({

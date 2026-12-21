@@ -121,6 +121,23 @@ export interface BuiltFactory {
   pressBeaconMat: THREE.MeshStandardMaterial;
   pressFloorRingMat: THREE.MeshBasicMaterial;
   pressLight: THREE.PointLight;
+  emberParticles: THREE.Points;
+  emberData: Array<{ ox: number; oy: number; oz: number; life: number; maxLife: number; speed: number; drift: number }>;
+  rotatingBeacons: Array<{ spinner: THREE.Group; speed: number; phase: number }>;
+  craneHookSwing: THREE.Group;
+  puddleZones: Array<{ x: number; z: number; rx: number; rz: number }>;
+  grateZones: Array<{ x: number; z: number; rx: number; rz: number }>;
+  steamValves: Array<{
+    id: string;
+    x: number;
+    z: number;
+    wheel: THREE.Group;
+    ledMat: THREE.MeshStandardMaterial;
+    cloud: THREE.Mesh;
+    cloudMat: THREE.MeshBasicMaterial;
+    cooldown: number;
+    burstTimer: number;
+  }>;
   dispose: () => void;
 }
 
@@ -143,37 +160,17 @@ export function buildFactoryScene(
     return m;
   };
 
-  // Shared high-craft industrial materials
-  const machineGreenMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x314d41, roughness: 0.56, metalness: 0.52 }),
-  );
-  const valveRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x9e241b, roughness: 0.42, metalness: 0.45 }),
-  );
-  const copperMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xa66238, roughness: 0.34, metalness: 0.88 }),
-  );
-  const brassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb99442, roughness: 0.32, metalness: 0.86 }),
-  );
-  const rubberMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x16181a, roughness: 0.94, metalness: 0.06 }),
-  );
-  const woodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x56412d, roughness: 0.92, metalness: 0.04 }),
-  );
-  const woodDarkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3d2d1f, roughness: 0.95, metalness: 0.04 }),
-  );
-  const craneYellowMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb58421, roughness: 0.58, metalness: 0.52 }),
-  );
-  const ceramicMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8b867b, roughness: 0.28, metalness: 0.1 }),
-  );
-  const gaugeFaceMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd0cbb8, roughness: 0.65, metalness: 0.05 }),
-  );
+  // Shared high-craft PBR industrial materials (owned & disposed by FactoryMaterialLibrary)
+  const machineGreenMat = mats.machineGreen;
+  const valveRedMat = mats.valveRed;
+  const copperMat = mats.copper;
+  const brassMat = mats.brass;
+  const rubberMat = mats.rubber;
+  const woodMat = mats.woodPlank;
+  const woodDarkMat = mats.woodDark;
+  const craneYellowMat = mats.craneYellow;
+  const ceramicMat = mats.ceramic;
+  const gaugeFaceMat = mats.gaugeFace;
   const ingotGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xff5a1f,
@@ -183,15 +180,9 @@ export function buildFactoryScene(
       metalness: 0.35,
     }),
   );
-  const railMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xba8b22, roughness: 0.54, metalness: 0.42 }),
-  );
-  const extinguisherRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8f1d18, roughness: 0.38, metalness: 0.55 }),
-  );
-  const chromeMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x9aa4ab, roughness: 0.24, metalness: 0.9 }),
-  );
+  const railMat = mats.railYellow;
+  const extinguisherRedMat = mats.extinguisherRed;
+  const chromeMat = mats.chrome;
   const insulatorProfile = [
     new THREE.Vector2(0.0, 0.0),
     new THREE.Vector2(0.22, 0.0),
@@ -386,6 +377,10 @@ export function buildFactoryScene(
       [-1, 0],
       [0, 1],
       [0, -1],
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
     ];
     for (const [dx, dz] of dirs) {
       const nx = cx + dx;
@@ -837,21 +832,35 @@ export function buildFactoryScene(
   winchDrum.rotation.z = Math.PI / 2;
   winchDrum.position.y = 0.42;
   craneTrolley.add(winchDrum);
+  const craneHookSwing = new THREE.Group();
+  craneHookSwing.position.set(0, 0.2, 0);
   for (const dx of [-0.22, 0.22]) {
     const cable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 5.4, 6)), mats.steelDark);
-    cable.position.set(dx, -2.55, 0);
-    craneTrolley.add(cable);
+    cable.position.set(dx, -2.7, 0);
+    craneHookSwing.add(cable);
   }
   const hookBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.74, 0.72, 0.42)), mats.hazard);
-  hookBlock.position.y = -5.25;
-  craneTrolley.add(hookBlock);
+  hookBlock.position.y = -5.45;
+  craneHookSwing.add(hookBlock);
   const hookTorus = new THREE.Mesh(
     trackGeo(new THREE.TorusGeometry(0.28, 0.06, 8, 16, Math.PI * 1.45)),
     mats.steelDark,
   );
-  hookTorus.position.y = -5.82;
+  hookTorus.position.y = -6.02;
   hookTorus.rotation.z = Math.PI * 0.78;
-  craneTrolley.add(hookTorus);
+  craneHookSwing.add(hookTorus);
+  // Hanging heavy steel chains dangling asymmetrically from the hook block
+  const chainLinkGeo = trackGeo(new THREE.TorusGeometry(0.075, 0.022, 6, 10));
+  for (const side of [-0.22, 0.22]) {
+    const linkCount = side < 0 ? 7 : 5;
+    for (let li = 0; li < linkCount; li++) {
+      const link = new THREE.Mesh(chainLinkGeo, mats.steelRusted);
+      link.position.set(side, -5.88 - li * 0.14, 0);
+      if (li % 2 === 1) link.rotation.y = Math.PI / 2;
+      craneHookSwing.add(link);
+    }
+  }
+  craneTrolley.add(craneHookSwing);
   root.add(craneTrolley);
 
   // High clerestory windows with steel mullions & soft Fresnel moonlight shafts
@@ -1998,9 +2007,11 @@ export function buildFactoryScene(
   root.add(gateTopBeam);
   // Concrete support piers anchoring gate frame cleanly into side walls & floor
   for (const s of [-1, 1]) {
+    const pierX = map.gate.x + s * (gateFrameW * 0.5 - 0.4);
     const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 6.2, 1.35)), mats.wallConcrete);
-    pier.position.set(map.gate.x + s * (gateFrameW * 0.5 - 0.4), 3.1, map.gate.z);
+    pier.position.set(pierX, 3.1, map.gate.z);
     root.add(pier);
+    addCollider(pierX, map.gate.z, 0.48, 0.72);
   }
   const floorTrack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(gateFrameW + 6, 0.06, 0.52)), mats.steelDark);
   floorTrack.position.set(map.gate.x, 0.03, map.gate.z);
@@ -2120,11 +2131,13 @@ export function buildFactoryScene(
   // Soviet arched steel entrance portal «ЗАВОД №13» over the road
   const portalZ = map.gate.z + 15.8;
   for (const s of [-1, 1]) {
+    const px = map.gate.x + s * 8.2;
     const pPillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 6.9, 1.15)), fenceConcreteMat);
-    pPillar.position.set(map.gate.x + s * 8.2, 3.45, portalZ);
+    pPillar.position.set(px, 3.45, portalZ);
     const pCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.28, 1.42)), curbMat);
-    pCap.position.set(map.gate.x + s * 8.2, 6.95, portalZ);
+    pCap.position.set(px, 6.95, portalZ);
     root.add(pPillar, pCap);
+    addCollider(px, portalZ, 0.62, 0.62);
   }
   const portalBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(17.6, 0.55, 0.68)), mats.steelDark);
   portalBeam.position.set(map.gate.x, 6.65, portalZ);
@@ -2135,7 +2148,20 @@ export function buildFactoryScene(
   archSignFrame.position.set(map.gate.x, 7.65, portalZ);
   const archSignFace = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(8.4, 1.98)),
-    trackMat(new THREE.MeshBasicMaterial({ map: archSignTex, side: THREE.DoubleSide })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: archSignTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.4, 1.4),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: archSignTex,
+        emissiveIntensity: 0.14,
+        side: THREE.DoubleSide,
+      }),
+    ),
   );
   archSignFace.position.set(map.gate.x, 7.65, portalZ + 0.12);
   const archSignBack = archSignFace.clone();
@@ -2162,11 +2188,25 @@ export function buildFactoryScene(
   signTextures.push(kppSignTex);
   const kppSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(3.1, 0.72)),
-    trackMat(new THREE.MeshBasicMaterial({ map: kppSignTex, side: THREE.DoubleSide })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: kppSignTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.4, 1.4),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: kppSignTex,
+        emissiveIntensity: 0.14,
+        side: THREE.DoubleSide,
+      }),
+    ),
   );
   kppSign.position.set(0, 2.68, 1.63);
   booth.add(bBody, bRoof, bWin, bWinFront, bStep, kppSign);
   root.add(booth);
+  addCollider(map.gate.x - 10.6, map.gate.z + 5.8, 1.78, 1.68);
 
   // Lifted/bent barrier boom arm (шлагбаум)
   const barStand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 1.12, 0.38)), mats.hazard);
@@ -2801,6 +2841,7 @@ export function buildFactoryScene(
       drumRibInst.setMatrixAt(i * 2 + r, dummy.matrix);
     }
     addGroundShadow(p.x, p.z, 1.35, 1.35);
+    addCollider(p.x, p.z, 0.40 * s, 0.40 * s);
   });
   [drumInst, drumRibInst].forEach((m) => {
     m.instanceMatrix.needsUpdate = true;
@@ -2832,6 +2873,7 @@ export function buildFactoryScene(
       crateTrimInst.setMatrixAt(i * 2 + t, dummy.matrix);
     }
     addGroundShadow(p.x, p.z, 1.9, 1.9);
+    addCollider(p.x, p.z, 0.58, 0.58);
   });
   [crateInst, crateTrimInst].forEach((m) => {
     m.instanceMatrix.needsUpdate = true;
@@ -2886,13 +2928,34 @@ export function buildFactoryScene(
   addCableReel(24.6, 2.8, 0.6, 1.1);      // Metal Storage north
 
   const oxygenBlueMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x265c8c, roughness: 0.44, metalness: 0.68 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x265c8c,
+      normalMap: mats.enamelSignNormal,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: mats.enamelSignRough,
+      roughness: 1.0,
+      metalness: 0.68,
+    }),
   );
   const propaneRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x99261d, roughness: 0.46, metalness: 0.62 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x99261d,
+      normalMap: mats.enamelSignNormal,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: mats.enamelSignRough,
+      roughness: 1.0,
+      metalness: 0.62,
+    }),
   );
   const toolboxRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8a2820, roughness: 0.48, metalness: 0.58 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x8a2820,
+      normalMap: mats.enamelSignNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: mats.enamelSignRough,
+      roughness: 1.0,
+      metalness: 0.58,
+    }),
   );
   const addGasCylinderRack = (cx: number, cz: number, rotY: number) => {
     const p = map.cellToWorld(cx, cz);
@@ -2934,7 +2997,8 @@ export function buildFactoryScene(
     }
     root.add(cg);
     addGroundShadow(p.x, p.z, 1.85, 1.15);
-    addCollider(p.x, p.z, 0.62, 0.36);
+    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+    addCollider(p.x, p.z, isRot ? 0.36 : 0.68, isRot ? 0.68 : 0.36);
   };
 
   addGasCylinderRack(11.6, 14.5, Math.PI / 2);  // Main Hall west near furnace
@@ -3228,6 +3292,7 @@ export function buildFactoryScene(
     crate.position.set(n.x, 0.39, n.z);
     root.add(crate);
     addGroundShadow(n.x, n.z, 1.35, 1.35);
+    addCollider(n.x, n.z, 0.40, 0.40);
 
     const sheet = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.42, 0.54)), mats.notePaper);
     sheet.rotation.x = -Math.PI / 2;
@@ -3266,7 +3331,7 @@ export function buildFactoryScene(
 
       // Soft Fresnel volumetric dust cone (zero hard triangle edges!)
       const coneH = Math.max(3.6, lf.y - 0.5);
-      const coneMat = makeVolumetricConeMat(lf.color, 0.072);
+      const coneMat = makeVolumetricConeMat(lf.color, 0.095);
       const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.65, coneH, 18, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
       root.add(cone);
@@ -3280,7 +3345,7 @@ export function buildFactoryScene(
       addSuspensionRod(lf.x, lf.z, lf.y + 0.44, ceilY, 0.032);
 
       const coneH = 4.4;
-      const eConeMat = makeVolumetricConeMat(lf.color, 0.095);
+      const eConeMat = makeVolumetricConeMat(lf.color, 0.125);
       const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.85, coneH, 18, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
       root.add(cone);
@@ -3467,6 +3532,8 @@ export function buildFactoryScene(
 
     root.add(tg);
     addGroundShadow(tp.x, tp.z, 1.9, 1.5);
+    const tpRot = Math.abs(Math.sin(tp.rotY)) > 0.5;
+    addCollider(tp.x, tp.z, tpRot ? 0.40 : 0.62, tpRot ? 0.62 : 0.40);
     tapeRigs.set(tp.id, { id: tp.id, ledMat, reelL, reelR, playing: false });
   }
 
@@ -3519,11 +3586,14 @@ export function buildFactoryScene(
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
         map: tex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.5, 1.5),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.45,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: tex,
-        emissiveIntensity: 0.68,
-        roughness: 0.34,
-        metalness: 0.08,
+        emissiveIntensity: 0.16,
         side: THREE.DoubleSide,
       }),
     );
@@ -3590,10 +3660,12 @@ export function buildFactoryScene(
   );
   const rippleGeo = trackGeo(new THREE.RingGeometry(0.12, 0.16, 20));
   const waterDrips: BuiltFactory['waterDrips'] = [];
+  const puddleZones: BuiltFactory['puddleZones'] = [];
 
   for (let i = 0; i < puddleSpots.length; i++) {
     const [cx, cz, sx, sz, rotY, hasDrip] = puddleSpots[i];
     const p = map.cellToWorld(cx, cz);
+    puddleZones.push({ x: p.x, z: p.z, rx: sx * 0.46, rz: sz * 0.46 });
     const pd = new THREE.Mesh(puddleGeo, mats.puddleDecal);
     pd.rotation.x = -Math.PI / 2;
     pd.rotation.z = rotY;
@@ -3698,7 +3770,14 @@ export function buildFactoryScene(
       const signTex = createWallSignTexture(door.label.toUpperCase(), 'ГЕРМОДВЕРЬ', '#ffad42');
       signTextures.push(signTex);
       const signMat = trackMat(
-        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.65, metalness: 0.1 }),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          normalMap: mats.enamelSignNormal,
+          normalScale: new THREE.Vector2(1.3, 1.3),
+          roughnessMap: mats.enamelSignRough,
+          roughness: 1.0,
+          metalness: 0.42,
+        }),
       );
       const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.4, 0.88)), signMat);
       sign.position.set(sx, 6.25, 0);
@@ -4046,7 +4125,19 @@ export function buildFactoryScene(
   {
     const hintTex = createWallSignTexture('КАЛИБРОВКА ДАВЛЕНИЯ', 'СВЕРЬТЕСЬ С ТАБЛИЧКАМИ I · II · III', '#c49650');
     signTextures.push(hintTex);
-    const hintMat = trackMat(new THREE.MeshStandardMaterial({ map: hintTex, roughness: 0.52, metalness: 0.12 }));
+    const hintMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: hintTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.3, 1.3),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: hintTex,
+        emissiveIntensity: 0.1,
+      }),
+    );
     const hintPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.6, 2.0)), hintMat);
     hintPlane.position.set(35.5 * CELL_SIZE, 3.8, 10.5 * CELL_SIZE + 0.16);
     root.add(hintPlane);
@@ -4064,7 +4155,19 @@ export function buildFactoryScene(
 
     const clTex = createWallSignTexture(`МАГИСТРАЛЬ ${cl.valveRoman}`, `НОМИНАЛ: ${cl.value} АТМ`, '#d4a359');
     signTextures.push(clTex);
-    const clMat = trackMat(new THREE.MeshStandardMaterial({ map: clTex, roughness: 0.48, metalness: 0.08 }));
+    const clMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: clTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.3, 1.3),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: clTex,
+        emissiveIntensity: 0.12,
+      }),
+    );
     const clPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.15, 1.2)), clMat);
     clPlane.position.set(0, 0, 0.075);
     cg.add(clPlane);
@@ -4307,7 +4410,19 @@ export function buildFactoryScene(
   {
     const mechSignTex = createWallSignTexture('ПРИВОД МП-13', 'ВСТАВЬТЕ РЕДУКТОР →', '#ffad42');
     signTextures.push(mechSignTex);
-    const mechSignMat = trackMat(new THREE.MeshStandardMaterial({ map: mechSignTex, roughness: 0.55 }));
+    const mechSignMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: mechSignTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.3, 1.3),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: mechSignTex,
+        emissiveIntensity: 0.12,
+      }),
+    );
     const mechSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 1.0)), mechSignMat);
     mechSign.position.set(40.48 * CELL_SIZE, 3.85, 18.0 * CELL_SIZE);
     mechSign.rotation.y = -Math.PI / 2;
@@ -4345,7 +4460,16 @@ export function buildFactoryScene(
 
     const lblTex = createWallSignTexture(`РЕЛЕ ${rel.code}`, 'СБРОС ПИТАНИЯ ЭП-13', '#c49650');
     signTextures.push(lblTex);
-    const lblMat = trackMat(new THREE.MeshStandardMaterial({ map: lblTex, roughness: 0.5 }));
+    const lblMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: lblTex,
+        normalMap: mats.enamelSignNormal,
+        normalScale: new THREE.Vector2(1.3, 1.3),
+        roughnessMap: mats.enamelSignRough,
+        roughness: 1.0,
+        metalness: 0.42,
+      }),
+    );
     const lblPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.26, 0.42)), lblMat);
     lblPlane.position.set(0, 2.15, 0.34);
     rg.add(lblPlane);
@@ -4414,7 +4538,19 @@ export function buildFactoryScene(
   }
   const shaftSignTex = createWallSignTexture('ШАХТА −2 · ГЛУБИНА', 'ПРОХОД ТОЛЬКО ВНИЗ', '#ff4d3a');
   signTextures.push(shaftSignTex);
-  const shaftSignMat = trackMat(new THREE.MeshStandardMaterial({ map: shaftSignTex, roughness: 0.5 }));
+  const shaftSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: shaftSignTex,
+      normalMap: mats.enamelSignNormal,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: mats.enamelSignRough,
+      roughness: 1.0,
+      metalness: 0.42,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: shaftSignTex,
+      emissiveIntensity: 0.14,
+    }),
+  );
   const shaftSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 1.3)), shaftSignMat);
   shaftSign.position.set(-5.8, 5.2, 0);
   shaftSign.rotation.y = -Math.PI / 2;
@@ -4423,6 +4559,1052 @@ export function buildFactoryScene(
   deepLight.position.set(3.0, 2.2, 0);
   shaftGroup.add(deepLight);
   root.add(shaftGroup);
+
+  // =========================================================================
+  // --- 9H. GROUNDED INDUSTRIAL RUBBLE & RUSTED SCRAP DEBRIS (instanced) ---
+  // =========================================================================
+  {
+    const rubbleGeo = trackGeo(new THREE.DodecahedronGeometry(0.16, 0));
+    const rPos = rubbleGeo.attributes.position;
+    for (let i = 0; i < rPos.count; i++) {
+      const vx = rPos.getX(i);
+      const vy = rPos.getY(i);
+      const vz = rPos.getZ(i);
+      const wobble = 0.72 + 0.36 * Math.sin(vx * 19.3 + vy * 13.7 + vz * 23.1);
+      rPos.setXYZ(i, vx * wobble * 1.18, vy * wobble * 0.52, vz * wobble);
+    }
+    rubbleGeo.computeVertexNormals();
+    rubbleGeo.computeBoundingSphere();
+
+    const scrapGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.035, 0.14));
+    scrapGeo.computeBoundingSphere();
+
+    const concreteMatrices: THREE.Matrix4[] = [];
+    const scrapMatrices: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    const maxConcrete = isSoftwareGl ? 140 : 280;
+    const maxScrap = isSoftwareGl ? 70 : 140;
+
+    let dSeed = 48271;
+    const dRand = () => {
+      dSeed = (dSeed * 16807) % 2147483647;
+      return (dSeed - 1) / 2147483646;
+    };
+
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (let cz = 1; cz < map.height - 1; cz++) {
+      for (let cx = 1; cx < map.width - 1; cx++) {
+        if (!map.isWallCell(cx, cz)) continue;
+        for (const [dx, dz] of dirs) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx < 0 || nx >= map.width || nz < 0 || nz >= map.height) continue;
+          if (map.isWallCell(nx, nz)) continue;
+          if (dRand() > 0.24) continue;
+
+          const base = map.cellToWorld(cx, cz);
+          const count = 1 + Math.floor(dRand() * 2);
+          for (let k = 0; k < count; k++) {
+            const tangent = (dRand() - 0.5) * CELL_SIZE * 0.78;
+            const outDist = CELL_SIZE * 0.5 + 0.16 + dRand() * 0.52;
+            const wx = base.x + dx * outDist - dz * tangent;
+            const wz = base.z + dz * outDist + dx * tangent;
+            const sx = 0.55 + dRand() * 0.95;
+            const sy = 0.45 + dRand() * 0.85;
+            const sz = 0.55 + dRand() * 0.95;
+
+            if (dRand() < 0.32 && scrapMatrices.length < maxScrap) {
+              dummy.position.set(wx, 0.018 * sy, wz);
+              dummy.rotation.set((dRand() - 0.5) * 0.16, dRand() * Math.PI * 2, (dRand() - 0.5) * 0.16);
+              dummy.scale.set(sx * 1.1, 1.0, sz * 1.05);
+              dummy.updateMatrix();
+              scrapMatrices.push(dummy.matrix.clone());
+            } else if (concreteMatrices.length < maxConcrete) {
+              dummy.position.set(wx, 0.032 * sy, wz);
+              dummy.rotation.set((dRand() - 0.5) * 0.4, dRand() * Math.PI * 2, (dRand() - 0.5) * 0.4);
+              dummy.scale.set(sx, sy, sz);
+              dummy.updateMatrix();
+              concreteMatrices.push(dummy.matrix.clone());
+            }
+          }
+        }
+      }
+    }
+
+    if (concreteMatrices.length > 0) {
+      const rubbleMesh = new THREE.InstancedMesh(rubbleGeo, mats.wallConcrete, concreteMatrices.length);
+      rubbleMesh.receiveShadow = true;
+      for (let i = 0; i < concreteMatrices.length; i++) {
+        rubbleMesh.setMatrixAt(i, concreteMatrices[i]);
+      }
+      rubbleMesh.instanceMatrix.needsUpdate = true;
+      rubbleMesh.computeBoundingSphere();
+      root.add(rubbleMesh);
+    }
+
+    if (scrapMatrices.length > 0) {
+      const scrapMesh = new THREE.InstancedMesh(scrapGeo, mats.steelRusted, scrapMatrices.length);
+      scrapMesh.receiveShadow = true;
+      for (let i = 0; i < scrapMatrices.length; i++) {
+        scrapMesh.setMatrixAt(i, scrapMatrices[i]);
+      }
+      scrapMesh.instanceMatrix.needsUpdate = true;
+      scrapMesh.computeBoundingSphere();
+      root.add(scrapMesh);
+    }
+  }
+
+  // =========================================================================
+  // --- 9I. DENSE SOVIET INDUSTRIAL CLUTTER (solid colliders, safe clearances) ---
+  // =========================================================================
+  {
+    const keepClearPts: Array<{ x: number; z: number; r: number }> = [
+      { x: map.spawnX, z: map.spawnZ, r: 3.4 },
+      { x: map.breaker.x, z: map.breaker.z, r: 3.2 },
+      { x: map.gate.x, z: map.gate.z, r: 6.5 },
+      { x: map.puzzleGear.x, z: map.puzzleGear.z, r: 3.4 },
+      { x: map.puzzleMechanism.x, z: map.puzzleMechanism.z, r: 3.2 },
+      { x: map.press.x, z: map.press.z, r: 5.8 },
+      { x: map.pressConsole.x, z: map.pressConsole.z, r: 3.0 },
+      { x: 56.5 * CELL_SIZE, z: 26.5 * CELL_SIZE, r: 4.5 },
+      { x: 29.5 * CELL_SIZE, z: 15.5 * CELL_SIZE, r: 4.5 },
+      { x: 41.5 * CELL_SIZE, z: 15.5 * CELL_SIZE, r: 4.5 },
+      { x: 14.5 * CELL_SIZE, z: 29.5 * CELL_SIZE, r: 4.2 },
+    ];
+    map.fuses.forEach((f) => keepClearPts.push({ x: f.x, z: f.z, r: 2.5 }));
+    map.batteries.forEach((b) => keepClearPts.push({ x: b.x, z: b.z, r: 1.8 }));
+    map.notes.forEach((n) => keepClearPts.push({ x: n.x, z: n.z, r: 2.0 }));
+    map.tapes.forEach((t) => keepClearPts.push({ x: t.x, z: t.z, r: 2.3 }));
+    map.lockers.forEach((l) => keepClearPts.push({ x: l.x, z: l.z, r: 2.6 }));
+    map.puzzleValves.forEach((v) => keepClearPts.push({ x: v.x, z: v.z, r: 2.3 }));
+    map.puzzleClues.forEach((c) => keepClearPts.push({ x: c.x, z: c.z, r: 2.2 }));
+    map.relays.forEach((r) => keepClearPts.push({ x: r.x, z: r.z, r: 2.5 }));
+    map.trapParts.forEach((tp) => keepClearPts.push({ x: tp.x, z: tp.z, r: 2.2 }));
+    map.blastDoors.forEach((d) => keepClearPts.push({ x: d.x, z: d.z, r: 4.6 }));
+
+    const isClear = (x: number, z: number, hx: number, hz: number) => {
+      const r = Math.hypot(hx, hz) + 0.55;
+      if (map.isSolidWorld(x, z, r)) return false;
+      for (const kp of keepClearPts) {
+        if (Math.hypot(x - kp.x, z - kp.z) < kp.r + Math.max(hx, hz)) return false;
+      }
+      return true;
+    };
+
+    const cabLedGreen = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1b4029,
+        emissive: new THREE.Color(0x52eb94),
+        emissiveIntensity: 1.9,
+        roughness: 0.25,
+      }),
+    );
+    const cabLedAmber = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x453112,
+        emissive: new THREE.Color(0xf0a83a),
+        emissiveIntensity: 1.8,
+        roughness: 0.25,
+      }),
+    );
+
+    // 1. Tall Soviet electrical switch/control cabinets
+    const addControlCabinet = (cx: number, cz: number, rotY = 0) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = isRot ? 0.36 : 0.72;
+      const hz = isRot ? 0.72 : 0.36;
+      if (!isClear(p.x, p.z, hx, hz)) return;
+      const cg = new THREE.Group();
+      cg.position.set(p.x, 0, p.z);
+      cg.rotation.y = rotY;
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 2.25, 0.62)), machineGreenMat);
+      body.position.y = 1.125;
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.16, 0.66)), mats.hazard);
+      base.position.y = 0.08;
+      const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.1, 0.7)), mats.steelDark);
+      cap.position.y = 2.28;
+      const doorSeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.03, 1.95, 0.03)), mats.steelDark);
+      doorSeam.position.set(0, 1.16, 0.315);
+      const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.22, 0.07)), chromeMat);
+      handle.position.set(0.14, 1.18, 0.335);
+      const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14)), gaugeFaceMat);
+      gauge.rotation.x = Math.PI / 2;
+      gauge.position.set(-0.34, 1.72, 0.315);
+      const led = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.16, 0.07, 0.05)),
+        Math.round(cx + cz) % 2 === 0 ? cabLedAmber : cabLedGreen,
+      );
+      led.position.set(0.34, 1.82, 0.32);
+      const louver = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.34, 0.04)), mats.steelRusted);
+      louver.position.set(-0.34, 0.64, 0.315);
+      const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 8)), mats.steelRusted);
+      conduit.position.set(0.4, 2.95, -0.14);
+      cg.add(body, base, cap, doorSeam, handle, gauge, led, louver, conduit);
+      root.add(cg);
+      addGroundShadow(p.x, p.z, isRot ? 1.1 : 1.75, isRot ? 1.75 : 1.1);
+      addCollider(p.x, p.z, hx, hz);
+    };
+
+    // 2. Pressurized steel coolant / receiver tanks with brass gauges & red valve wheels
+    const addPressureTank = (cx: number, cz: number, colorMat: THREE.Material) => {
+      const p = map.cellToWorld(cx, cz);
+      if (!isClear(p.x, p.z, 0.66, 0.66)) return;
+      const tg = new THREE.Group();
+      tg.position.set(p.x, 0, p.z);
+      const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.72, 0.14, 16)), mats.wallConcrete);
+      pad.position.y = 0.07;
+      const leg1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.38, 0.85)), mats.steelDark);
+      leg1.position.set(-0.32, 0.25, 0);
+      const leg2 = leg1.clone();
+      leg2.position.x = 0.32;
+      const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.52, 0.52, 2.1, 18)), colorMat);
+      tank.position.y = 1.42;
+      const domeTop = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.52, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+        colorMat,
+      );
+      domeTop.position.y = 2.47;
+      const band = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.53, 0.032, 8, 20)), mats.hazard);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 1.88;
+      const topPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.65, 8)), copperMat);
+      topPipe.position.y = 3.12;
+      const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.025, 8, 14)), valveRedMat);
+      wheel.position.set(0, 1.45, 0.58);
+      const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 12)), gaugeFaceMat);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(0.28, 1.98, 0.52);
+      tg.add(pad, leg1, leg2, tank, domeTop, band, topPipe, wheel, dial);
+      root.add(tg);
+      addGroundShadow(p.x, p.z, 1.85, 1.85);
+      addCollider(p.x, p.z, 0.62, 0.62);
+    };
+
+    // 3. Heavy wheeled steel cargo carts loaded with wooden crates & copper coils
+    const addCargoCart = (cx: number, cz: number, rotY = 0) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = isRot ? 0.56 : 0.96;
+      const hz = isRot ? 0.96 : 0.56;
+      if (!isClear(p.x, p.z, hx, hz)) return;
+      const cg = new THREE.Group();
+      cg.position.set(p.x, 0, p.z);
+      cg.rotation.y = rotY;
+      const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.78, 0.1, 0.98)), mats.diamondPlate);
+      deck.position.y = 0.28;
+      for (const [wx, wz] of [[-0.68, -0.38], [0.68, -0.38], [-0.68, 0.38], [0.68, 0.38]]) {
+        const w = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 12)), rubberMat);
+        w.rotation.x = Math.PI / 2;
+        w.position.set(wx, 0.14, wz);
+        cg.add(w);
+      }
+      const handleL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.88, 6)), craneYellowMat);
+      handleL.position.set(-0.84, 0.72, -0.38);
+      const handleR = handleL.clone();
+      handleR.position.z = 0.38;
+      const cross = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.82, 6)), craneYellowMat);
+      cross.rotation.x = Math.PI / 2;
+      cross.position.set(-0.84, 1.14, 0);
+      const crate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.62, 0.74)), woodMat);
+      crate.position.set(0.32, 0.64, 0.04);
+      crate.rotation.y = 0.08;
+      const coil = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.42, 14)), copperMat);
+      coil.position.set(-0.36, 0.54, -0.05);
+      cg.add(deck, handleL, handleR, cross, crate, coil);
+      root.add(cg);
+      addGroundShadow(p.x, p.z, isRot ? 1.5 : 2.3, isRot ? 2.3 : 1.5);
+      addCollider(p.x, p.z, hx, hz);
+    };
+
+    // 4. Stacked steel I-beam / billet bundles on timber skids
+    const addIBeamStack = (cx: number, cz: number, rotY = 0) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = isRot ? 0.62 : 1.55;
+      const hz = isRot ? 1.55 : 0.62;
+      if (!isClear(p.x, p.z, hx, hz)) return;
+      const ig = new THREE.Group();
+      ig.position.set(p.x, 0, p.z);
+      ig.rotation.y = rotY;
+      for (const sx of [-1.05, 1.05]) {
+        const skid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.14, 1.12)), woodDarkMat);
+        skid.position.set(sx, 0.07, 0);
+        ig.add(skid);
+      }
+      for (let row = 0; row < 2; row++) {
+        const count = row === 0 ? 3 : 2;
+        for (let k = 0; k < count; k++) {
+          const zOff = (k - (count - 1) * 0.5) * 0.34;
+          const beam = new THREE.Mesh(
+            trackGeo(new THREE.BoxGeometry(3.0, 0.22, 0.24)),
+            row === 0 ? mats.steelRusted : mats.steelDark,
+          );
+          beam.position.set(0, 0.25 + row * 0.24, zOff);
+          ig.add(beam);
+        }
+      }
+      root.add(ig);
+      addGroundShadow(p.x, p.z, isRot ? 1.6 : 3.5, isRot ? 3.5 : 1.6);
+      addCollider(p.x, p.z, hx, hz);
+    };
+
+    // 5. Bolted steel spare-parts racks (loaded with brass gears, crates, oil drums, toolboxes)
+    const addPartsRack = (cx: number, cz: number, rotY = 0) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = isRot ? 0.44 : 1.28;
+      const hz = isRot ? 1.28 : 0.44;
+      if (!isClear(p.x, p.z, hx, hz)) return;
+      const rg = new THREE.Group();
+      rg.position.set(p.x, 0, p.z);
+      rg.rotation.y = rotY;
+      for (const sx of [-1.18, 0, 1.18]) {
+        for (const sz of [-0.36, 0.36]) {
+          const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.07, 2.55, 0.07)), mats.steelDark);
+          post.position.set(sx, 1.275, sz);
+          rg.add(post);
+        }
+      }
+      for (const sy of [0.16, 0.96, 1.76, 2.48]) {
+        const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.44, 0.06, 0.78)), mats.steelRusted);
+        shelf.position.y = sy;
+        rg.add(shelf);
+      }
+      const box1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.48, 0.56)), woodMat);
+      box1.position.set(-0.62, 0.43, 0);
+      const box2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.28, 0.34)), toolboxRedMat);
+      box2.position.set(0.54, 1.13, 0.04);
+      const gear = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 12)), brassMat);
+      gear.rotation.x = Math.PI / 2;
+      gear.position.set(-0.56, 1.22, 0);
+      const can = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.46, 12)), craneYellowMat);
+      can.position.set(0.62, 2.02, 0);
+      const can2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.36, 12)), oxygenBlueMat);
+      can2.position.set(0.18, 1.97, -0.05);
+      rg.add(box1, box2, gear, can, can2);
+      root.add(rg);
+      addGroundShadow(p.x, p.z, isRot ? 1.2 : 2.9, isRot ? 2.9 : 1.2);
+      addCollider(p.x, p.z, hx, hz);
+    };
+
+    // 6. Yellow/black hazard safety saw-horse barricades
+    const addHazardBarrier = (cx: number, cz: number, rotY = 0) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hx = isRot ? 0.34 : 0.92;
+      const hz = isRot ? 0.92 : 0.34;
+      if (!isClear(p.x, p.z, hx, hz)) return;
+      const bg = new THREE.Group();
+      bg.position.set(p.x, 0, p.z);
+      bg.rotation.y = rotY;
+      for (const sx of [-0.72, 0.72]) {
+        const l1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.08, 0.08)), mats.steelDark);
+        l1.position.set(sx, 0.52, -0.18);
+        l1.rotation.x = 0.24;
+        const l2 = l1.clone();
+        l2.position.z = 0.18;
+        l2.rotation.x = -0.24;
+        bg.add(l1, l2);
+      }
+      const railTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.76, 0.22, 0.08)), mats.hazard);
+      railTop.position.set(0, 0.94, 0);
+      const railBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.76, 0.12, 0.07)), craneYellowMat);
+      railBot.position.set(0, 0.54, 0);
+      bg.add(railTop, railBot);
+      root.add(bg);
+      addGroundShadow(p.x, p.z, isRot ? 0.9 : 2.1, isRot ? 2.1 : 0.9);
+      addCollider(p.x, p.z, hx, hz);
+    };
+
+    // 7. Stacked heavy rubber industrial tires
+    const addTireStack = (cx: number, cz: number, count = 3) => {
+      const p = map.cellToWorld(cx, cz);
+      if (!isClear(p.x, p.z, 0.48, 0.48)) return;
+      const tg = new THREE.Group();
+      tg.position.set(p.x, 0, p.z);
+      for (let i = 0; i < count; i++) {
+        const tire = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.14, 10, 18)), rubberMat);
+        tire.rotation.x = Math.PI / 2;
+        tire.position.set(((i % 2) - 0.5) * 0.05, 0.14 + i * 0.25, ((i + 1) % 2 - 0.5) * 0.04);
+        tg.add(tire);
+      }
+      root.add(tg);
+      addGroundShadow(p.x, p.z, 1.3, 1.3);
+      addCollider(p.x, p.z, 0.46, 0.46);
+    };
+
+    // 8. Safe solid oil drum cluster helper
+    const addDrumCluster = (cx: number, cz: number) => {
+      const p = map.cellToWorld(cx, cz);
+      if (!isClear(p.x, p.z, 0.42, 0.42)) return;
+      const dg = new THREE.Group();
+      dg.position.set(p.x, 0, p.z);
+      const body = new THREE.Mesh(drumGeo, Math.round(cx * 3) % 2 === 0 ? mats.pipeWarm : oxygenBlueMat);
+      body.position.y = 0.525;
+      dg.add(body);
+      for (const ry of [0.35, 0.72]) {
+        const rib = new THREE.Mesh(drumRibGeo, mats.steelDark);
+        rib.rotation.x = Math.PI / 2;
+        rib.position.y = ry;
+        dg.add(rib);
+      }
+      root.add(dg);
+      addGroundShadow(p.x, p.z, 1.3, 1.3);
+      addCollider(p.x, p.z, 0.40, 0.40);
+    };
+
+    // --- POPULATE EVERY SPARSE ZONE AROUND THE FACTORY ---
+    // Узел КИПиА (puzzle_wing: x=31..40, z=11..21)
+    addControlCabinet(31.8, 13.0, Math.PI / 2);
+    addControlCabinet(31.8, 19.2, Math.PI / 2);
+    addControlCabinet(39.2, 12.2, -Math.PI / 2);
+    addPressureTank(32.2, 11.9, oxygenBlueMat);
+    addPressureTank(38.9, 19.9, machineGreenMat);
+    addPartsRack(33.2, 20.6, Math.PI);
+    addCargoCart(36.8, 19.2, 0.35);
+    addHazardBarrier(31.7, 17.5, 0.15);
+    addDrumCluster(38.8, 13.8);
+
+    // Слесарный цех (fitters: x=43..56, z=2..10)
+    addPartsRack(44.2, 2.8, 0);
+    addPartsRack(49.2, 2.8, 0);
+    addPartsRack(54.2, 2.8, 0);
+    addControlCabinet(55.4, 5.2, -Math.PI / 2);
+    addControlCabinet(43.6, 6.2, Math.PI / 2);
+    addCargoCart(49.8, 6.1, -0.2);
+    addIBeamStack(54.2, 9.0, 0);
+    addPressureTank(44.0, 9.2, mats.pipeWarm);
+    addTireStack(55.2, 3.8, 3);
+    addDrumCluster(44.2, 4.4);
+    addDrumCluster(55.0, 7.2);
+    addHazardBarrier(51.8, 5.6, Math.PI / 2);
+
+    // Токарный цех (lathe: x=43..56, z=12..21)
+    addPartsRack(44.5, 12.8, 0);
+    addPartsRack(51.5, 12.8, 0);
+    addControlCabinet(55.4, 14.5, -Math.PI / 2);
+    addControlCabinet(55.4, 17.8, -Math.PI / 2);
+    addIBeamStack(53.4, 19.6, 0);
+    addCargoCart(44.6, 19.4, 0.4);
+    addPressureTank(55.0, 20.0, oxygenBlueMat);
+    addDrumCluster(44.0, 17.8);
+    addDrumCluster(50.2, 19.9);
+    addTireStack(55.1, 13.0, 2);
+
+    // Прессово-термический зал (press_hall: x=43..56, z=23..31 — perimeter ONLY, center wide open!)
+    addControlCabinet(43.8, 24.5, Math.PI / 2);
+    addControlCabinet(43.8, 29.0, Math.PI / 2);
+    addPressureTank(44.4, 30.2, propaneRedMat);
+    addPressureTank(55.2, 24.0, mats.pipeWarm);
+    addIBeamStack(47.2, 30.3, 0);
+    addPartsRack(52.0, 30.3, Math.PI);
+    addCargoCart(45.2, 23.9, 0.25);
+    addHazardBarrier(45.4, 26.8, Math.PI / 2);
+    addHazardBarrier(54.2, 28.8, -0.35);
+    addTireStack(55.2, 30.2, 3);
+    addDrumCluster(55.2, 29.0);
+    addDrumCluster(43.8, 26.8);
+
+    // Главный цех (main_hall flanks), Южная проходная (gate), Подстанция, Насосная, Котельная, РМЦ
+    addControlCabinet(11.6, 11.4, Math.PI / 2);
+    addControlCabinet(17.4, 14.2, -Math.PI / 2);
+    addCargoCart(12.2, 15.8, -0.3);
+    addIBeamStack(17.2, 18.2, Math.PI / 2);
+    addPressureTank(11.7, 29.6, mats.pipeWarm);
+    addHazardBarrier(12.8, 28.2, 0.2);
+    addHazardBarrier(16.2, 28.2, -0.2);
+    addTireStack(17.8, 29.0, 3);
+    addPartsRack(2.0, 2.8, Math.PI / 2);
+    addPressureTank(6.2, 3.0, oxygenBlueMat);
+    addControlCabinet(10.8, 2.6, Math.PI / 2);
+    addControlCabinet(18.2, 5.2, -Math.PI / 2);
+    addCargoCart(4.5, 13.8, 0.5);
+    addIBeamStack(6.6, 13.5, Math.PI / 2);
+    addPartsRack(27.5, 12.2, -Math.PI / 2);
+    addCargoCart(23.5, 19.2, -0.4);
+    addTireStack(21.8, 20.8, 2);
+    addDrumCluster(27.4, 19.5);
+    addDrumCluster(2.2, 16.0);
+    addDrumCluster(10.6, 29.2);
+  }
+
+  // --- 9J. LIVING ATMOSPHERIC DETAILS (Embers, Ductwork, 03:17 Clocks, Rotating Beacons, Drag Trail) ---
+  // 1) Rising molten embers around the twin blast furnaces in Главный цех
+  const emberCount = isSoftwareGl ? 60 : 120;
+  const emberPos = new Float32Array(emberCount * 3);
+  const emberData: Array<{ ox: number; oy: number; oz: number; life: number; maxLife: number; speed: number; drift: number }> = [];
+  const furnaceCenters = [
+    [13.0 * CELL_SIZE, 14.5 * CELL_SIZE],
+    [16.0 * CELL_SIZE, 14.5 * CELL_SIZE],
+  ];
+  for (let i = 0; i < emberCount; i++) {
+    const fc = furnaceCenters[i % 2];
+    const ang = Math.random() * Math.PI * 2;
+    const rad = 0.8 + Math.random() * 2.6;
+    const ox = fc[0] + Math.cos(ang) * rad;
+    const oz = fc[1] + Math.sin(ang) * rad + Math.random() * 2.1;
+    const oy = 1.45 + Math.random() * 2.0;
+    const maxLife = 4.2 + Math.random() * 3.8;
+    const life = Math.random() * maxLife;
+    emberData.push({
+      ox,
+      oy,
+      oz,
+      life,
+      maxLife,
+      speed: 0.95 + Math.random() * 1.15,
+      drift: 0.35 + Math.random() * 0.75,
+    });
+    emberPos[i * 3] = ox;
+    emberPos[i * 3 + 1] = oy;
+    emberPos[i * 3 + 2] = oz;
+  }
+  const emberGeo = trackGeo(new THREE.BufferGeometry());
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+  const emberMat = trackMat(
+    new THREE.PointsMaterial({
+      map: mats.softParticleTex,
+      color: 0xff8b36,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const emberParticles = new THREE.Points(emberGeo, emberMat);
+  emberParticles.frustumCulled = false;
+  root.add(emberParticles);
+
+  // 2) Overhead sheet-metal ventilation ductwork across East Wing & puzzle sanctuary ceilings
+  const addVentDuctRun = (cx0: number, cz0: number, cx1: number, cz1: number, y = WALL_HEIGHT - 0.56) => {
+    const x0 = cx0 * CELL_SIZE;
+    const z0 = cz0 * CELL_SIZE;
+    const x1 = cx1 * CELL_SIZE;
+    const z1 = cz1 * CELL_SIZE;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) return;
+    const angle = Math.atan2(dx, dz);
+    const group = new THREE.Group();
+    group.position.set((x0 + x1) * 0.5, y, (z0 + z1) * 0.5);
+    group.rotation.y = angle;
+
+    const ductBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.44, len)), mats.steelDark);
+    group.add(ductBody);
+
+    const flangeGeo = trackGeo(new THREE.BoxGeometry(0.88, 0.56, 0.08));
+    const strapGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.58, 0.05));
+    const steps = Math.max(2, Math.floor(len / (CELL_SIZE * 1.45)));
+    for (let i = 0; i <= steps; i++) {
+      const zOff = -len * 0.5 + (i / steps) * len;
+      const flange = new THREE.Mesh(flangeGeo, mats.steelRusted);
+      flange.position.z = zOff;
+      group.add(flange);
+      if (i % 2 === 0 || i === 0 || i === steps) {
+        const sL = new THREE.Mesh(strapGeo, mats.steelRusted);
+        sL.position.set(-0.42, 0.29, zOff);
+        group.add(sL);
+        const sR = new THREE.Mesh(strapGeo, mats.steelRusted);
+        sR.position.set(0.42, 0.29, zOff);
+        group.add(sR);
+      }
+    }
+    root.add(group);
+  };
+  addVentDuctRun(31.4, 12.6, 39.6, 12.6);
+  addVentDuctRun(31.4, 19.6, 39.6, 19.6);
+  addVentDuctRun(43.4, 4.6, 55.6, 4.6);
+  addVentDuctRun(43.4, 8.2, 55.6, 8.2);
+  addVentDuctRun(43.4, 14.2, 55.6, 14.2);
+  addVentDuctRun(43.4, 19.2, 55.6, 19.2);
+  addVentDuctRun(43.4, 24.4, 55.6, 24.4);
+  addVentDuctRun(43.4, 29.8, 55.6, 29.8);
+
+  // 3) Soviet wall clocks frozen at 03:17 (exact time of the shift blackout)
+  const makeFrozenClockTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const cx = 128;
+    const cy = 128;
+    const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 120);
+    grad.addColorStop(0, '#cfc3a1');
+    grad.addColorStop(0.75, '#a89a78');
+    grad.addColorStop(1, '#5d533f');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle grime ring
+    ctx.strokeStyle = 'rgba(42, 30, 18, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Minute & hour ticks
+    for (let m = 0; m < 60; m++) {
+      const a = (m / 60) * Math.PI * 2 - Math.PI / 2;
+      const major = m % 5 === 0;
+      const r0 = major ? 92 : 104;
+      const r1 = 112;
+      ctx.strokeStyle = major ? '#1d1812' : '#3a3022';
+      ctx.lineWidth = major ? 5 : 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.stroke();
+    }
+
+    // Major numerals
+    ctx.fillStyle = '#1b1610';
+    ctx.font = 'bold 28px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('12', cx, 48);
+    ctx.fillText('3', 208, cy);
+    ctx.fillText('6', cx, 208);
+    ctx.fillText('9', 48, cy);
+
+    // Plant stamp
+    ctx.fillStyle = '#472d22';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('ЗАВОД №13', cx, 82);
+
+    // Glass hairline crack
+    ctx.strokeStyle = 'rgba(30, 26, 22, 0.48)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(42, 62);
+    ctx.lineTo(96, 118);
+    ctx.lineTo(138, 134);
+    ctx.lineTo(188, 198);
+    ctx.stroke();
+
+    // Hands frozen at 03:17
+    const hrA = ((3 + 17 / 60) / 12) * Math.PI * 2 - Math.PI / 2;
+    const minA = (17 / 60) * Math.PI * 2 - Math.PI / 2;
+    ctx.strokeStyle = '#14110d';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(cx - Math.cos(hrA) * 14, cy - Math.sin(hrA) * 14);
+    ctx.lineTo(cx + Math.cos(hrA) * 62, cy + Math.sin(hrA) * 62);
+    ctx.stroke();
+
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cx - Math.cos(minA) * 18, cy - Math.sin(minA) * 18);
+    ctx.lineTo(cx + Math.cos(minA) * 88, cy + Math.sin(minA) * 88);
+    ctx.stroke();
+
+    // Thin red second hand stopped at 42s
+    const secA = (42 / 60) * Math.PI * 2 - Math.PI / 2;
+    ctx.strokeStyle = '#8b241d';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - Math.cos(secA) * 18, cy - Math.sin(secA) * 18);
+    ctx.lineTo(cx + Math.cos(secA) * 94, cy + Math.sin(secA) * 94);
+    ctx.stroke();
+
+    ctx.fillStyle = '#1c1711';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    signTextures.push(tex);
+    return tex;
+  };
+  const clockTex = makeFrozenClockTex();
+  const clockFaceMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: clockTex,
+      roughness: 0.42,
+      metalness: 0.08,
+      emissive: 0x1a150c,
+      emissiveIntensity: 0.25,
+    }),
+  );
+  const clockBezelGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.48, 0.12, 24));
+  const clockFaceGeo = trackGeo(new THREE.CircleGeometry(0.41, 24));
+  const addWallClock = (wx: number, wy: number, wz: number, rotY: number) => {
+    const cg = new THREE.Group();
+    cg.position.set(wx, wy, wz);
+    cg.rotation.y = rotY;
+    const bezel = new THREE.Mesh(clockBezelGeo, mats.steelRusted);
+    bezel.rotation.x = Math.PI / 2;
+    bezel.position.z = 0.06;
+    cg.add(bezel);
+    const face = new THREE.Mesh(clockFaceGeo, clockFaceMat);
+    face.position.z = 0.125;
+    cg.add(face);
+    root.add(cg);
+  };
+  // Solid wall faces verified from carved room boundaries
+  addWallClock(10.52 * CELL_SIZE, 4.9, 16.0 * CELL_SIZE, Math.PI / 2);      // main_hall west wall
+  addWallClock(18.48 * CELL_SIZE, 4.9, 16.0 * CELL_SIZE, -Math.PI / 2);     // main_hall east wall
+  addWallClock(10.52 * CELL_SIZE, 4.5, 29.8 * CELL_SIZE, Math.PI / 2);      // gate west wall
+  addWallClock(35.5 * CELL_SIZE, 4.6, 10.52 * CELL_SIZE, 0);                // puzzle_wing north wall
+  addWallClock(49.5 * CELL_SIZE, 4.6, 1.52 * CELL_SIZE, 0);                 // fitters north wall
+  addWallClock(56.48 * CELL_SIZE, 4.6, 16.5 * CELL_SIZE, -Math.PI / 2);     // lathe east wall
+  addWallClock(49.5 * CELL_SIZE, 4.6, 31.48 * CELL_SIZE, Math.PI);          // press_hall south wall
+
+  // 4) Rotating amber / crimson industrial warning beacons with soft volumetric sweep cones
+  const rotatingBeacons: Array<{ spinner: THREE.Group; speed: number; phase: number }> = [];
+  const beaconConeGeo = trackGeo(new THREE.ConeGeometry(1.15, 4.8, 12, 1, true));
+  beaconConeGeo.translate(0, -2.4, 0);
+  beaconConeGeo.rotateX(Math.PI / 2);
+  const beaconBulbGeo = trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
+  const beaconAmberConeMat = makeVolumetricConeMat(0xf59e0b, 0.085);
+  const beaconRedConeMat = makeVolumetricConeMat(0xef4444, 0.10);
+  const beaconAmberBulbMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xffb732 }),
+  );
+  const beaconRedBulbMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xff453a }),
+  );
+  const addRotatingBeacon = (cx: number, cz: number, y: number, color: 'amber' | 'red', speed: number) => {
+    const bg = new THREE.Group();
+    bg.position.set(cx * CELL_SIZE, y, cz * CELL_SIZE);
+    const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 0.16, 14)), mats.steelDark);
+    base.position.y = -0.08;
+    bg.add(base);
+    const dome = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.17, 0.19, 0.28, 14)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: color === 'amber' ? 0xd97706 : 0xb91c1c,
+          emissive: color === 'amber' ? 0xd97706 : 0xdc2626,
+          emissiveIntensity: 0.9,
+          transparent: true,
+          opacity: 0.58,
+          roughness: 0.18,
+        }),
+      ),
+    );
+    dome.position.y = -0.28;
+    bg.add(dome);
+
+    const spinner = new THREE.Group();
+    spinner.position.y = -0.28;
+    const bulbMat = color === 'amber' ? beaconAmberBulbMat : beaconRedBulbMat;
+    const coneMat = color === 'amber' ? beaconAmberConeMat : beaconRedConeMat;
+    for (const dir of [1, -1]) {
+      const bulb = new THREE.Mesh(beaconBulbGeo, bulbMat);
+      bulb.position.z = dir * 0.08;
+      spinner.add(bulb);
+      const cone = new THREE.Mesh(beaconConeGeo, coneMat);
+      cone.rotation.y = dir === 1 ? 0 : Math.PI;
+      cone.rotation.x = 0.22;
+      spinner.add(cone);
+    }
+    bg.add(spinner);
+    root.add(bg);
+    rotatingBeacons.push({ spinner, speed, phase: Math.random() * Math.PI * 2 });
+  };
+  addRotatingBeacon(14.5, 17.5, MAIN_HALL_HEIGHT - 0.18, 'amber', 2.4);
+  addRotatingBeacon(14.5, 3.6, WALL_HEIGHT - 0.04, 'amber', 2.8);
+  addRotatingBeacon(35.5, 15.8, WALL_HEIGHT - 0.04, 'amber', 1.9);
+  addRotatingBeacon(43.8, 15.8, WALL_HEIGHT - 0.04, 'red', 3.1);
+  addRotatingBeacon(54.8, 26.5, WALL_HEIGHT - 0.04, 'red', 3.6);
+
+  // 5) Ominous dark rust / oil drag streaks leading from Press EP-13 toward Shaft −2 · Глубина
+  const makeDragStreakTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 128, 64);
+    for (let i = 0; i < 6; i++) {
+      const y = 14 + i * 7 + (Math.random() - 0.5) * 4;
+      const g = ctx.createLinearGradient(0, y, 128, y);
+      g.addColorStop(0, 'rgba(38, 16, 12, 0)');
+      g.addColorStop(0.25, 'rgba(46, 14, 10, 0.55)');
+      g.addColorStop(0.75, 'rgba(28, 10, 8, 0.45)');
+      g.addColorStop(1, 'rgba(28, 10, 8, 0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 3 + Math.random() * 5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(40, y + (Math.random() - 0.5) * 8, 86, y + (Math.random() - 0.5) * 8, 128, y + (Math.random() - 0.5) * 4);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    signTextures.push(tex);
+    return tex;
+  };
+  const dragStreakMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: makeDragStreakTex(),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  const dragGeo = trackGeo(new THREE.PlaneGeometry(3.2, 1.35));
+  const targetShaftX = 57.5 * CELL_SIZE;
+  const targetShaftZ = 26.5 * CELL_SIZE;
+  const trailSteps = 6;
+  for (let i = 0; i < trailSteps; i++) {
+    const t = i / (trailSteps - 1);
+    const sx = THREE.MathUtils.lerp(map.press.x + 1.9, targetShaftX, t);
+    const sz = THREE.MathUtils.lerp(map.press.z, targetShaftZ, t) + Math.sin(t * Math.PI) * 0.65;
+    const dx = targetShaftX - (map.press.x + 1.9);
+    const dz = targetShaftZ - map.press.z;
+    const sm = new THREE.Mesh(dragGeo, dragStreakMat);
+    sm.rotation.x = -Math.PI / 2;
+    sm.rotation.z = -Math.atan2(dz, dx) + (Math.random() - 0.5) * 0.14;
+    sm.position.set(sx, 0.015, sz);
+    root.add(sm);
+  }
+
+  // --- 9K. INTERACTIVE STEAM-TRAP VALVES, GLOWING GRAFFITI & TORN SOVIET POSTERS ---
+  const steamValves: BuiltFactory['steamValves'] = [];
+  const steamValveSpecs: Array<[string, number, number, number]> = [
+    ['sv_main', 11.15, 16.4, Math.PI / 2],
+    ['sv_boiler', 7.35, 19.6, -Math.PI / 2],
+    ['sv_rmc', 21.65, 16.2, Math.PI / 2],
+    ['sv_lathe', 47.4, 13.0, Math.PI / 2],
+  ];
+  const valvePipeGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 3.6, 10));
+  const valveFlangeGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 12));
+  const valveWheelRimGeo = trackGeo(new THREE.TorusGeometry(0.24, 0.032, 8, 18));
+  const valveSpokeGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.46, 6));
+  const valveCloudGeo = trackGeo(new THREE.SphereGeometry(1.0, 12, 10));
+  for (const [id, cx, cz, rotY] of steamValveSpecs) {
+    const wx = cx * CELL_SIZE;
+    const wz = cz * CELL_SIZE;
+    const vg = new THREE.Group();
+    vg.position.set(wx, 0, wz);
+    vg.rotation.y = rotY;
+
+    const pipe = new THREE.Mesh(valvePipeGeo, mats.pipeWarm);
+    pipe.position.y = 1.8;
+    vg.add(pipe);
+    for (const fy of [0.22, 1.45, 2.75]) {
+      const fl = new THREE.Mesh(valveFlangeGeo, mats.steelDark);
+      fl.position.y = fy;
+      vg.add(fl);
+    }
+
+    const wheel = new THREE.Group();
+    wheel.position.set(0, 1.38, 0.24);
+    const rim = new THREE.Mesh(valveWheelRimGeo, mats.valveRed);
+    wheel.add(rim);
+    const sp1 = new THREE.Mesh(valveSpokeGeo, mats.valveRed);
+    const sp2 = new THREE.Mesh(valveSpokeGeo, mats.valveRed);
+    sp2.rotation.z = Math.PI / 2;
+    wheel.add(sp1, sp2);
+    vg.add(wheel);
+
+    const ledMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x38d87b,
+        emissive: 0x22c55e,
+        emissiveIntensity: 1.5,
+        roughness: 0.3,
+      }),
+    );
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.09, 0.06)), ledMat);
+    led.position.set(0, 1.82, 0.14);
+    vg.add(led);
+
+    const cloudMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xdce8ee,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      }),
+    );
+    const cloud = new THREE.Mesh(valveCloudGeo, cloudMat);
+    cloud.position.set(0, 1.45, 1.35);
+    cloud.visible = false;
+    vg.add(cloud);
+
+    root.add(vg);
+    addCollider(wx, wz, 0.32, 0.32);
+    steamValves.push({ id, x: wx, z: wz, wheel, ledMat, cloud, cloudMat, cooldown: 0, burstTimer: 0 });
+  }
+
+  // Eerie scratched/glowing wall graffiti & warnings
+  const makeGraffitiTex = (text: string, colorHex: string, sub?: string) => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 512, 192);
+    ctx.save();
+    ctx.translate(256, 92);
+    ctx.rotate((Math.random() - 0.5) * 0.09);
+    ctx.font = 'bold 46px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = colorHex;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = colorHex;
+    ctx.fillText(text, 0, sub ? -14 : 0);
+    if (sub) {
+      ctx.font = 'bold 24px monospace';
+      ctx.globalAlpha = 0.85;
+      ctx.fillText(sub, 0, 32);
+    }
+    ctx.restore();
+    // Spray drips
+    ctx.fillStyle = colorHex;
+    ctx.globalAlpha = 0.55;
+    for (let i = 0; i < 8; i++) {
+      const dx = 90 + Math.random() * 332;
+      const dh = 12 + Math.random() * 34;
+      ctx.fillRect(dx, 108, 3, dh);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    signTextures.push(tex);
+    return tex;
+  };
+  const graffitiGeo = trackGeo(new THREE.PlaneGeometry(3.2, 1.2));
+  const addGraffiti = (wx: number, wy: number, wz: number, rotY: number, text: string, color: string, sub?: string) => {
+    const mat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: makeGraffitiTex(text, color, sub),
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      }),
+    );
+    const m = new THREE.Mesh(graffitiGeo, mat);
+    m.position.set(wx, wy, wz);
+    m.rotation.y = rotY;
+    root.add(m);
+  };
+  addGraffiti(10.52 * CELL_SIZE, 2.35, 17.5 * CELL_SIZE, Math.PI / 2, 'ОН НЕ ИЗ СМЕНЫ', '#e05a3a', 'НЕ ОТКРЫВАЙ');
+  addGraffiti(18.48 * CELL_SIZE, 2.25, 29.2 * CELL_SIZE, -Math.PI / 2, '03:17 — НЕ СПИ', '#d9a441');
+  addGraffiti(49.5 * CELL_SIZE, 2.4, 22.52 * CELL_SIZE, 0, 'БЕГИ К ПРЕССУ', '#ef4444', 'ЭП-13');
+  addGraffiti(8.48 * CELL_SIZE, 2.25, 16.5 * CELL_SIZE, -Math.PI / 2, 'НЕ ДЫШИ В ШКАФУ', '#e5e0d0', 'Ш-13');
+  addGraffiti(55.0 * CELL_SIZE, 2.3, 31.48 * CELL_SIZE, Math.PI, 'ШАХТА −2 СТУЧИТ', '#dc2626');
+
+  // Torn vintage Soviet safety posters on factory walls
+  const makePosterTex = (title: string, body: string, accent: string) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 360;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#c8bd9e';
+    ctx.fillRect(0, 0, 256, 360);
+    // Border & grime corners
+    ctx.strokeStyle = '#241f18';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 236, 340);
+    ctx.fillStyle = accent;
+    ctx.fillRect(20, 22, 216, 78);
+    ctx.fillStyle = '#f2ead9';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 128, 70);
+    ctx.fillStyle = '#1f1912';
+    ctx.font = 'bold 22px Georgia, serif';
+    const words = body.split(' ');
+    let line = '';
+    let y = 165;
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > 192) {
+        ctx.fillText(line, 128, y);
+        line = w;
+        y += 32;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, 128, y);
+    ctx.fillStyle = '#5a4d3b';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('ЗАВОД №13 · ОТ И ТБ', 128, 326);
+    // Torn corner shadow
+    ctx.fillStyle = 'rgba(20, 16, 12, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(206, 0);
+    ctx.lineTo(256, 0);
+    ctx.lineTo(256, 54);
+    ctx.closePath();
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    signTextures.push(tex);
+    return tex;
+  };
+  const posterGeo = trackGeo(new THREE.PlaneGeometry(0.95, 1.34));
+  const addPoster = (wx: number, wy: number, wz: number, rotY: number, title: string, body: string, accent: string) => {
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: makePosterTex(title, body, accent),
+        roughness: 0.9,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+    const m = new THREE.Mesh(posterGeo, mat);
+    m.position.set(wx, wy, wz);
+    m.rotation.y = rotY;
+    root.add(m);
+  };
+  addPoster(12.2 * CELL_SIZE, 2.35, 0.52 * CELL_SIZE, 0, 'ОСТОРОЖНО', 'ВЫСОКОЕ НАПРЯЖЕНИЕ — НЕ ПРИКАСАТЬСЯ', '#b91c1c');
+  addPoster(24.5 * CELL_SIZE, 2.35, 10.52 * CELL_SIZE, 0, 'РАБОТАЙ В КАСКЕ', 'НАРУШИТЕЛИ ЛИШАЮТСЯ ПРЕМИИ', '#b45309');
+  addPoster(48.5 * CELL_SIZE, 2.35, 10.48 * CELL_SIZE, Math.PI, 'БЕРЕГИ РУКИ', 'НЕ ЛЕЗЬ ПОД РАБОЧИЙ ПРЕСС ЭП-13', '#991b1b');
+
+  // --- 9L. RATTLING STEEL FLOOR GRATES / DRAIN HATCHES ---
+  const grateZones: BuiltFactory['grateZones'] = [];
+  const grateSpots: Array<[number, number, number, number]> = [
+    [14.5, 18.8, 2.4, 1.4],
+    [14.5, 25.4, 2.2, 1.4],
+    [9.5, 15.6, 1.4, 2.2],
+    [19.5, 15.6, 1.4, 2.2],
+    [5.2, 15.2, 2.4, 1.5],
+    [24.4, 16.8, 2.4, 1.5],
+    [47.8, 6.2, 2.2, 1.4],
+    [50.2, 16.4, 2.4, 1.6],
+    [48.2, 26.8, 2.2, 1.5],
+  ];
+  const grateFrameGeo = trackGeo(new THREE.BoxGeometry(1, 0.04, 1));
+  const grateBarGeo = trackGeo(new THREE.BoxGeometry(1, 0.05, 0.08));
+  for (const [cx, cz, sx, sz] of grateSpots) {
+    const gx = cx * CELL_SIZE;
+    const gz = cz * CELL_SIZE;
+    const gg = new THREE.Group();
+    gg.position.set(gx, 0.022, gz);
+    const recess = new THREE.Mesh(grateFrameGeo, mats.steelDark);
+    recess.scale.set(sx, 1, sz);
+    gg.add(recess);
+    const bars = Math.max(4, Math.floor(sz / 0.24));
+    for (let bi = 0; bi < bars; bi++) {
+      const zOff = -sz * 0.44 + (bi / (bars - 1)) * sz * 0.88;
+      const bar = new THREE.Mesh(grateBarGeo, mats.steelRusted);
+      bar.scale.set(sx * 0.94, 1, 1);
+      bar.position.z = zOff;
+      gg.add(bar);
+    }
+    root.add(gg);
+    grateZones.push({ x: gx, z: gz, rx: sx * 0.52, rz: sz * 0.52 });
+  }
 
   return {
     root,
@@ -4467,6 +5649,13 @@ export function buildFactoryScene(
     pressBeaconMat,
     pressFloorRingMat,
     pressLight,
+    emberParticles,
+    emberData,
+    rotatingBeacons,
+    craneHookSwing,
+    puddleZones,
+    grateZones,
+    steamValves,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

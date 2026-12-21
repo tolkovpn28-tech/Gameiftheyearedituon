@@ -32,18 +32,18 @@ export function createIndustrialEnvironment(renderer: THREE.WebGLRenderer): {
   );
   envScene.add(new THREE.Mesh(shellGeo, shellMat));
 
-  // Cool night skylight haze overhead (subtle cold steel-blue top sheen on pipes/machinery)
+  // Cool night skylight haze overhead (richer cold steel-blue sheen on pipes/machinery)
   const skyGeo = track(new THREE.PlaneGeometry(32, 32));
-  const skyMat = trackM(new THREE.MeshBasicMaterial({ color: 0x102436 }));
+  const skyMat = trackM(new THREE.MeshBasicMaterial({ color: 0x1a3852 }));
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.position.set(0, 8.9, 0);
   sky.rotation.x = Math.PI / 2;
   envScene.add(sky);
 
   // Overhead cool teal-cyan fluorescent strip bays (signature Alien: Isolation specular ribbons)
-  const stripGeo = track(new THREE.BoxGeometry(10, 0.25, 0.95));
-  const coolStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 2.45, 2.75) }));
-  const warmStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 1.75, 0.78) }));
+  const stripGeo = track(new THREE.BoxGeometry(10, 0.28, 1.05));
+  const coolStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.95, 3.15, 3.55) }));
+  const warmStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.9, 2.2, 0.96) }));
 
   for (const [x, z, rotY, isWarm] of [
     [-7.5, -6, 0, false],
@@ -62,23 +62,23 @@ export function createIndustrialEnvironment(renderer: THREE.WebGLRenderer): {
   }
 
   // Fiery molten blast-furnace horizon glow on the North-East flank (rich amber reflections on wet floors!)
-  const furnaceGeo = track(new THREE.PlaneGeometry(14, 6.5));
-  const furnaceMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 1.12, 0.3) }));
+  const furnaceGeo = track(new THREE.PlaneGeometry(16, 7.2));
+  const furnaceMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(4.8, 1.48, 0.36) }));
   const furnaceGlow = new THREE.Mesh(furnaceGeo, furnaceMat);
   furnaceGlow.position.set(17.5, 2.4, -4);
   furnaceGlow.rotation.y = -Math.PI / 2;
   envScene.add(furnaceGlow);
 
   // Subtle crimson emergency beacon glint on the South-West wall
-  const redGeo = track(new THREE.SphereGeometry(1.1, 10, 8));
-  const redMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.22, 0.18) }));
+  const redGeo = track(new THREE.SphereGeometry(1.25, 10, 8));
+  const redMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 0.26, 0.2) }));
   const redBeacon = new THREE.Mesh(redGeo, redMat);
   redBeacon.position.set(-16, 4.5, 9);
   envScene.add(redBeacon);
 
   // Damp slate-olive floor bounce plane so undersides of pipes don't go pure #000 void
   const floorGeo = track(new THREE.PlaneGeometry(34, 34));
-  const floorMat = trackM(new THREE.MeshBasicMaterial({ color: 0x0b1216 }));
+  const floorMat = trackM(new THREE.MeshBasicMaterial({ color: 0x131d22 }));
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.position.set(0, -8.8, 0);
   floor.rotation.x = -Math.PI / 2;

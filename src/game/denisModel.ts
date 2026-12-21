@@ -16,7 +16,14 @@ export interface DenisRig {
   beamMat: THREE.ShaderMaterial;
   setTransform: (amount: number) => void; // 0 = stalker Денчик, 1 = hulking ~2.34m mutated foreman
   setDefeated: (dead: boolean) => void;
-  updateAnimation: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void;
+  updateAnimation: (
+    time: number,
+    speed: number,
+    chasing: boolean,
+    enraged: boolean,
+    lunge: number,
+    scareTime?: number,
+  ) => void;
   dispose: () => void;
 }
 
@@ -1412,6 +1419,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     chasing: boolean,
     enraged: boolean,
     lunge: number,
+    scareTime?: number,
   ) => {
     if (isDefeated) {
       return;
@@ -1431,61 +1439,173 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     }
 
     const isScare = lunge > 0.85;
-    leftArm.rotation.x = isScare
-      ? -1.85 + Math.sin(time * 38) * 0.22
-      : lunge > 0.5
-      ? -1.45 - lunge * 0.3 + Math.sin(time * 28) * 0.14
-      : -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
-    rightArm.rotation.x = isScare
-      ? -2.02 + Math.cos(time * 41) * 0.24
-      : lunge > 0
-      ? -1.75 - lunge * 0.48 + Math.sin(time * 32) * 0.12
-      : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
-    // Pull both arms slightly INWARD during jumpscare as if lunging straight at your throat!
-    rightArm.rotation.z = isScare
-      ? 0.22 + Math.sin(time * 35) * 0.1
-      : -(0.08 + transformAmt * 0.26);
-    leftArm.rotation.z = isScare
-      ? -0.22 + Math.cos(time * 33) * 0.1
-      : 0.08 + transformAmt * 0.26;
+    const baseArmXZ = 1 + transformAmt * 0.14;
+    const baseArmY = 1 + transformAmt * 0.16;
 
-    const breathe = Math.sin(time * (chasing ? 5.6 : 2.3)) * 0.025;
-    const bob =
-      Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
-    body.position.y = bob + (isScare ? Math.sin(time * 44) * 0.045 : 0);
-    body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * (isScare ? 0.3 : 0.22);
-    body.rotation.z = isScare
-      ? Math.sin(time * 39) * 0.09
-      : Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
+    if (isScare && scareTime !== undefined) {
+      // Jumpscare 4-beat animation:
+      // 0.00..0.92: frantic scream lunge straight into viewer's face
+      // 0.92..1.24: chained LEFT arm winds wide back & torso coils
+      // 1.24..1.46: brutal palm/claw SLAP across the camera lens (impact ~1.38s)
+      // 1.46..2.45: follow-through swat & heavy looming over the fallen camera
+      const windupK = Math.min(1, Math.max(0, (scareTime - 0.92) / 0.32));
+      const windupEase = windupK * windupK * (3 - 2 * windupK);
+      const strikeK = Math.min(1, Math.max(0, (scareTime - 1.24) / 0.18));
+      const strikeWhip = Math.pow(strikeK, 0.52);
+      const followK = Math.min(1, Math.max(0, (scareTime - 1.42) / 0.55));
+      const followEase = 1 - Math.pow(1 - followK, 3);
 
-    // Keep Denis's face locked tightly toward camera during jumpscare with tense predatory micro-tremor
-    head.rotation.x = isScare ? Math.sin(time * 42) * 0.055 - 0.02 : 0;
-    head.rotation.z = isScare
-      ? Math.sin(time * 36) * 0.1 + Math.cos(time * 21) * 0.045
-      : transformAmt < 0.5
-      ? Math.sin(time * 2.8) * 0.22
-      : Math.sin(time * 9.5) * 0.14;
-    head.rotation.y = isScare
-      ? Math.sin(time * 33) * 0.08 + Math.cos(time * 19) * 0.035
-      : chasing
-      ? Math.sin(time * 14) * 0.06
-      : Math.sin(time * 1.8) * 0.4;
+      // Left arm (massive bare clawed hand with coiled chain) smashes across the lens!
+      let lRx = -1.92 + Math.sin(time * 42) * 0.18;
+      let lRy = Math.sin(time * 29) * 0.08;
+      let lRz = -0.26 + Math.cos(time * 37) * 0.12;
+      let lScaleBoost = 0;
 
-    // Both human & monster jaws rip unnaturally wide with frenetic scream chatter during jumpscare!
-    humanJawGroup.rotation.x = isScare
-      ? 0.78 + Math.sin(time * 42) * 0.1
-      : chasing
-      ? 0.32 + Math.sin(time * 10) * 0.06
-      : 0.08 + Math.sin(time * 2.5) * 0.03;
-    jawGroup.rotation.x = isScare
-      ? 0.94 + Math.sin(time * 38) * 0.12
-      : 0.48 + (chasing ? 0.42 : 0.12) + Math.sin(time * 12) * 0.08;
+      // Right arm (gas wrench) pulls fiercely back to frame the menacing silhouette
+      let rRx = -1.98 + Math.cos(time * 40) * 0.2;
+      let rRy = 0;
+      let rRz = 0.2 + Math.sin(time * 35) * 0.09;
+
+      let bodyRx = 0.32 + Math.sin(time * 34) * 0.035;
+      let bodyRy = Math.sin(time * 26) * 0.04;
+      let bodyRz = Math.sin(time * 39) * 0.09;
+
+      if (scareTime >= 0.92 && scareTime < 1.24) {
+        // Coil wide out to viewer's left (-X) preparing the haymaker slap
+        lRx = -1.92 + windupEase * 0.58; // -1.92 -> -1.34
+        lRy = -0.58 * windupEase;
+        lRz = -0.26 - windupEase * 0.96; // -0.26 -> -1.22 (wide windup!)
+        rRx = -1.98 + windupEase * 0.45;
+        rRz = 0.2 - windupEase * 0.22;
+        bodyRx = 0.32 - windupEase * 0.2;
+        bodyRy = -0.44 * windupEase;
+        bodyRz = -0.14 * windupEase;
+      } else if (scareTime >= 1.24 && scareTime < 1.42) {
+        // Explosive whip across center straight into & past the camera lens!
+        lRx = -1.34 + strikeWhip * -0.78; // -1.34 -> -2.12 (straight up into lens height!)
+        lRy = -0.58 + strikeWhip * 0.9; // palm opens directly onto glass
+        lRz = -1.22 + strikeWhip * 2.02; // -1.22 -> +0.80 (violent sweep left -> right!)
+        lScaleBoost = Math.sin(strikeK * Math.PI) * 0.28 + strikeK * 0.14;
+        rRx = -1.53 - strikeWhip * 0.28;
+        rRz = -0.02 - strikeWhip * 0.25;
+        bodyRx = 0.12 + strikeWhip * 0.34; // lunge hard forward
+        bodyRy = -0.44 + strikeWhip * 0.86; // massive torso torque!
+        bodyRz = -0.14 + strikeWhip * 0.3;
+      } else if (scareTime >= 1.42) {
+        // Follow-through sweeping past lens, then loom darkly above the fallen camera
+        lRx = -2.12 + followEase * 0.86;
+        lRy = 0.32 * (1 - followEase);
+        lRz = 0.8 - followEase * 0.44;
+        lScaleBoost = 0.14 * (1 - followEase);
+        rRx = -1.81 + followEase * 0.42;
+        rRz = -0.27 + followEase * 0.18;
+        bodyRx = 0.46 - followEase * 0.14;
+        bodyRy = 0.42 - followEase * 0.36;
+        bodyRz = 0.16 - followEase * 0.12;
+      }
+
+      leftArm.rotation.set(lRx, lRy, lRz);
+      rightArm.rotation.set(rRx, rRy, rRz);
+      leftArm.scale.set(
+        baseArmXZ * (1 + lScaleBoost),
+        baseArmY * (1 + lScaleBoost * 1.15),
+        baseArmXZ * (1 + lScaleBoost),
+      );
+      rightArm.scale.set(baseArmXZ, baseArmY, baseArmXZ);
+
+      const breathe = Math.sin(time * 6.5) * 0.03;
+      body.position.y =
+        breathe +
+        (scareTime < 1.42
+          ? Math.sin(time * 48) * 0.055
+          : Math.sin(time * 16) * 0.02 * (1 - followEase));
+      body.rotation.set(bodyRx, bodyRy, bodyRz);
+
+      // Sharp vicious head snaps during scream; locks glaring downward after slap
+      const snapJerk = Math.tanh(Math.sin(time * 24) * 3.2);
+      head.rotation.x =
+        scareTime < 1.42
+          ? Math.sin(time * 44) * 0.07 - 0.04
+          : 0.16 * followEase + Math.sin(time * 14) * 0.03;
+      head.rotation.z =
+        scareTime < 1.42
+          ? snapJerk * 0.14 + Math.cos(time * 31) * 0.06
+          : -0.08 * followEase + Math.sin(time * 12) * 0.04;
+      head.rotation.y =
+        scareTime < 0.92
+          ? Math.sin(time * 34) * 0.11 + Math.cos(time * 17) * 0.05
+          : scareTime < 1.24
+          ? 0.28 * windupEase // keep eyes dead-locked on camera while shoulder coils back!
+          : scareTime < 1.42
+          ? 0.28 - strikeWhip * 0.56
+          : -0.14 * (1 - followEase);
+
+      // Unnaturally wide screaming jaw ripping open with violent chatter
+      const jawOpen = scareTime < 1.48 ? 1.0 : 0.42 + (1 - followEase) * 0.45;
+      humanJawGroup.rotation.x = (0.94 + Math.sin(time * 46) * 0.12) * jawOpen;
+      jawGroup.rotation.x = (1.1 + Math.sin(time * 42) * 0.14) * jawOpen;
+    } else {
+      leftArm.scale.set(baseArmXZ, baseArmY, baseArmXZ);
+      rightArm.scale.set(baseArmXZ, baseArmY, baseArmXZ);
+      leftArm.rotation.x = isScare
+        ? -1.85 + Math.sin(time * 38) * 0.22
+        : lunge > 0.5
+        ? -1.45 - lunge * 0.3 + Math.sin(time * 28) * 0.14
+        : -legSwing * 0.7 - (chasing ? 0.45 : 0.14) - transformAmt * 0.38;
+      leftArm.rotation.y = 0;
+      rightArm.rotation.x = isScare
+        ? -2.02 + Math.cos(time * 41) * 0.24
+        : lunge > 0
+        ? -1.75 - lunge * 0.48 + Math.sin(time * 32) * 0.12
+        : legSwing * 0.52 - (chasing ? 0.78 : 0.25) - transformAmt * 0.3;
+      rightArm.rotation.y = 0;
+      // Pull both arms slightly INWARD during jumpscare as if lunging straight at your throat!
+      rightArm.rotation.z = isScare
+        ? 0.22 + Math.sin(time * 35) * 0.1
+        : -(0.08 + transformAmt * 0.26);
+      leftArm.rotation.z = isScare
+        ? -0.22 + Math.cos(time * 33) * 0.1
+        : 0.08 + transformAmt * 0.26;
+
+      const breathe = Math.sin(time * (chasing ? 5.6 : 2.3)) * 0.025;
+      const bob =
+        Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
+      body.position.y = bob + (isScare ? Math.sin(time * 44) * 0.045 : 0);
+      body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * (isScare ? 0.3 : 0.22);
+      body.rotation.y = 0;
+      body.rotation.z = isScare
+        ? Math.sin(time * 39) * 0.09
+        : Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
+
+      // Keep Denis's face locked tightly toward camera during jumpscare with tense predatory micro-tremor
+      head.rotation.x = isScare ? Math.sin(time * 42) * 0.055 - 0.02 : 0;
+      head.rotation.z = isScare
+        ? Math.sin(time * 36) * 0.1 + Math.cos(time * 21) * 0.045
+        : transformAmt < 0.5
+        ? Math.sin(time * 2.8) * 0.22
+        : Math.sin(time * 9.5) * 0.14;
+      head.rotation.y = isScare
+        ? Math.sin(time * 33) * 0.08 + Math.cos(time * 19) * 0.035
+        : chasing
+        ? Math.sin(time * 14) * 0.06
+        : Math.sin(time * 1.8) * 0.4;
+
+      // Both human & monster jaws rip unnaturally wide with frenetic scream chatter during jumpscare!
+      humanJawGroup.rotation.x = isScare
+        ? 0.78 + Math.sin(time * 42) * 0.1
+        : chasing
+        ? 0.32 + Math.sin(time * 10) * 0.06
+        : 0.08 + Math.sin(time * 2.5) * 0.03;
+      jawGroup.rotation.x = isScare
+        ? 0.94 + Math.sin(time * 38) * 0.12
+        : 0.48 + (chasing ? 0.42 : 0.12) + Math.sin(time * 12) * 0.08;
+    }
 
     // Controlled menacing ember glint (never blasts whitebloom over eyes & sculpted cheeks!)
     const targetHex = isScare
       ? transformAmt > 0.4
-        ? 0xff3b10
-        : 0xff6b24
+        ? 0xff2c0a
+        : 0xff5a18
       : transformAmt > 0.4
       ? 0xff2808
       : chasing
@@ -1493,20 +1613,20 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       : 0xe86c28;
     visorMat.emissive.setHex(targetHex);
     visorMat.emissiveIntensity = isScare
-      ? 3.8 + Math.sin(time * 24) * 0.6
-      : (chasing || transformAmt > 0.5 ? 3.4 : 2.1) + Math.sin(time * 12) * 0.45;
-    eyeBallMat.emissiveIntensity = isScare ? 0.85 : 0.42;
+      ? 4.6 + Math.sin(time * 34) * 0.9
+      : (chasing || transformAmt > 0.5 ? 3.6 : 3.05) + Math.sin(time * 12) * 0.45;
+    eyeBallMat.emissiveIntensity = isScare ? 1.15 : 0.72;
     visorLight.color.setHex(targetHex);
-    visorLight.intensity = isScare ? 2.4 : transformAmt > 0.5 ? 4.2 : chasing ? 2.8 : 1.5;
+    visorLight.intensity = isScare ? 3.2 : transformAmt > 0.5 ? 4.2 : chasing ? 2.8 : 1.5;
     visorGlow.color.setHex(targetHex);
-    visorGlow.intensity = isScare ? 1.6 : transformAmt > 0.5 ? 2.2 : chasing ? 1.5 : 1.0;
+    visorGlow.intensity = isScare ? 2.2 : transformAmt > 0.5 ? 2.2 : chasing ? 1.5 : 1.0;
     beamMat.uniforms.uColor.value.setHex(targetHex);
     beamMat.uniforms.uOpacity.value = 0.0;
     beamCone.visible = false;
 
     // Restrained smoldering sternum glow (not blinding neon orange!)
-    coreMat.emissiveIntensity = 1.45 + Math.sin(time * 8.5) * 0.45;
-    fleshMat.emissiveIntensity = 0.14 + Math.sin(time * 5.2) * 0.06;
+    coreMat.emissiveIntensity = isScare ? 2.1 + Math.sin(time * 18) * 0.6 : 1.45 + Math.sin(time * 8.5) * 0.45;
+    fleshMat.emissiveIntensity = isScare ? 0.24 + Math.sin(time * 14) * 0.08 : 0.14 + Math.sin(time * 5.2) * 0.06;
   };
 
   return {

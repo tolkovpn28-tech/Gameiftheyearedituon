@@ -59,11 +59,12 @@ export function GameHud({
 }: GameHudProps) {
   const isTouch = useIsTouchDevice();
 
-  // Intro, transformation & execution cutscenes
-  if ((hud.phase === 'cutscene' || hud.phase === 'transform' || hud.phase === 'boss_kill') && hud.cutscene) {
+  // Intro, transformation, execution & descent cutscenes
+  if ((hud.phase === 'cutscene' || hud.phase === 'transform' || hud.phase === 'boss_kill' || hud.phase === 'descent_cutscene') && hud.cutscene) {
     const isTransform = hud.phase === 'transform';
     const isBossKill = hud.phase === 'boss_kill';
-    const accentColor = isBossKill ? '#69b88a' : isTransform ? '#d4493b' : '#c49650';
+    const isDescent = hud.phase === 'descent_cutscene';
+    const accentColor = isBossKill ? '#69b88a' : isTransform || isDescent ? '#d4493b' : '#c49650';
     const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
@@ -77,7 +78,7 @@ export function GameHud({
         <div
           className="relative z-10 h-[12vh] min-h-[48px] w-full flex items-start justify-between px-6 sm:px-10 pt-4 sm:pt-6"
           style={{
-            background: isTransform
+            background: isTransform || isDescent
               ? 'linear-gradient(to bottom, rgba(16,4,4,0.92) 0%, rgba(16,4,4,0) 100%)'
               : 'linear-gradient(to bottom, rgba(5,6,8,0.9) 0%, rgba(5,6,8,0) 100%)',
           }}
@@ -88,7 +89,7 @@ export function GameHud({
           >
             {hud.cutscene.timecode}
           </span>
-          {!isTransform && !isBossKill && (
+          {!isTransform && !isBossKill && !isDescent && (
             <button
               type="button"
               onClick={onSkipCutscene}
@@ -144,12 +145,16 @@ export function GameHud({
         />
       )}
 
-      {/* Subtle proximity crimson vignette */}
-      {hud.dangerLevel > 0.25 && (
+
+      {/* Cool steam condensation & soft mist on camera lens after passing through steam valves */}
+      {hud.lensFog > 0.02 && (
         <div
-          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-150"
+          className="pointer-events-none fixed inset-0 z-10"
           style={{
-            boxShadow: `inset 0 0 ${Math.round(48 + hud.dangerLevel * 92)}px rgba(184, 50, 40, ${(hud.dangerLevel * 0.44).toFixed(2)})`,
+            opacity: Math.min(0.85, hud.lensFog * 0.8),
+            backdropFilter: `blur(${(hud.lensFog * 3.0).toFixed(1)}px)`,
+            background:
+              'radial-gradient(ellipse 68% 64% at 50% 48%, rgba(210,224,232,0.06) 0%, rgba(196,214,224,0.22) 66%, rgba(168,188,200,0.42) 100%)',
           }}
         />
       )}
@@ -158,6 +163,11 @@ export function GameHud({
       <div className="relative z-20 flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1 max-w-[65vw] sm:max-w-lg" style={{ textShadow: shadowText }}>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
+            <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
+              REC
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="text-[#e6ddd0] font-medium truncate">{hud.zoneName}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
@@ -331,7 +341,16 @@ export function GameHud({
       {/* Center reticle & clean interaction prompt */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">
         {!hud.activeNote && !hud.hiding && !hud.mapExpanded && (
-          <div className="w-1 h-1 rounded-full bg-[#e6ddd0]/80" />
+          <div className="relative flex items-center justify-center">
+            {hud.interactionPrompt && (
+              <div className="absolute w-6 h-6 rounded-full border border-[#c49650]/85 interact-ring" />
+            )}
+            <div
+              className={`rounded-full transition-all duration-150 ${
+                hud.interactionPrompt ? 'w-1.5 h-1.5 bg-[#e6c484] shadow-[0_0_8px_rgba(196,150,80,0.85)]' : 'w-1 h-1 bg-[#e6ddd0]/78'
+              }`}
+            />
+          </div>
         )}
 
         {hud.interactionPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
@@ -529,26 +548,32 @@ export function GameHud({
 
       {/* Aged archival factory paper note modal */}
       {hud.activeNote && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-4">
-          <div className="w-full max-w-lg bg-[#dfd4bc] text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between text-xs font-mono-num text-[#5b503e] pb-3 border-b border-[#1c1814]/15">
-              <span>{hud.activeNote.author}</span>
-              <span>{hud.activeNote.date}</span>
-            </div>
-            <h3 className="font-display text-xl sm:text-2xl text-[#17130f] mt-4 mb-3">
-              {hud.activeNote.title}
-            </h3>
-            <p className="text-sm leading-relaxed whitespace-pre-line text-[#2a241d]">
-              {hud.activeNote.body}
-            </p>
-            <div className="mt-6 flex justify-end">
-              <button
-                type="button"
-                onClick={onCloseNote}
-                className="px-5 py-2 text-xs font-medium bg-[#181b1e] text-[#e6ddd0] hover:bg-[#2a2f34] transition-colors cursor-pointer"
-              >
-                Закрыть
-              </button>
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/78 backdrop-blur-[2px] p-4">
+          <div className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45">
+            <div className="border border-[#1c1814]/15 p-4 sm:p-5">
+              <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">
+                <span>Завод №13 · Архивный документ</span>
+                <span className="border border-[#7a3428]/45 px-1.5 py-0.5 text-[9px] tracking-[0.16em]">ДСП</span>
+              </div>
+              <div className="flex items-center justify-between text-xs font-mono-num text-[#5b503e] pb-3 border-b border-[#1c1814]/20">
+                <span>{hud.activeNote.author}</span>
+                <span>{hud.activeNote.date}</span>
+              </div>
+              <h3 className="font-display text-xl sm:text-2xl text-[#17130f] mt-4 mb-3 tracking-wide">
+                {hud.activeNote.title}
+              </h3>
+              <p className="text-sm leading-relaxed whitespace-pre-line text-[#2a241d]">
+                {hud.activeNote.body}
+              </p>
+              <div className="mt-6 flex justify-end">
+                <button
+                  type="button"
+                  onClick={onCloseNote}
+                  className="px-5 py-2 text-xs font-medium bg-[#181b1e] text-[#e6ddd0] hover:bg-[#2a2f34] transition-colors cursor-pointer"
+                >
+                  Закрыть
+                </button>
+              </div>
             </div>
           </div>
         </div>

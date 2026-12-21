@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   fov: 72,
   voiceEnabled: true,
   subtitlesEnabled: true,
+  difficulty: 'normal',
 };
 
 export const SETTINGS_STORAGE_KEY = 'factory13_settings_v3';

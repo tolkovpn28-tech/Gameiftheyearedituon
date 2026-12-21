@@ -235,6 +235,8 @@ interface LoopChannel {
 export class HorrorAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private scareBus: GainNode | null = null;
+  private scareGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbGain: GainNode | null = null;
   private voiceReverbNode: ConvolverNode | null = null;
@@ -349,7 +351,7 @@ export class HorrorAudioEngine {
       const ctx = new AC();
       this.ctx = ctx;
 
-      // Master bus + gentle compressor so loud scares hit HARD without clipping
+      // Master bus + gentle compressor so normal audio stays balanced & crisp
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -9;
       comp.knee.value = 16;
@@ -359,6 +361,29 @@ export class HorrorAudioEngine {
       this.masterGain = ctx.createGain();
       this.masterGain.gain.value = this.volume;
       this.masterGain.connect(comp);
+
+      // Dedicated HOT jumpscare bus (soft saturation + tight brickwall limiter)
+      // so scares & camera slaps hit MASSIVELY louder and punchier than ambience!
+      const scareLimiter = ctx.createDynamicsCompressor();
+      scareLimiter.threshold.value = -2.2;
+      scareLimiter.knee.value = 3;
+      scareLimiter.ratio.value = 20;
+      scareLimiter.attack.value = 0.001;
+      scareLimiter.release.value = 0.14;
+      scareLimiter.connect(ctx.destination);
+
+      const scareClip = ctx.createWaveShaper();
+      scareClip.curve = this.createDistortionCurve(14);
+      scareClip.oversample = '2x';
+      scareClip.connect(scareLimiter);
+
+      this.scareGain = ctx.createGain();
+      this.scareGain.gain.value = Math.min(1.85, this.volume * 1.55);
+      this.scareGain.connect(scareClip);
+
+      this.scareBus = ctx.createGain();
+      this.scareBus.gain.value = 1.0;
+      this.scareBus.connect(this.scareGain);
 
       // Huge damp concrete Soviet factory-hall convolution reverb (for SFX)
       this.reverbNode = ctx.createConvolver();
@@ -714,6 +739,13 @@ export class HorrorAudioEngine {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
+    }
+    if (this.scareGain && this.ctx) {
+      this.scareGain.gain.setTargetAtTime(
+        Math.min(1.85, this.volume * 1.55),
+        this.ctx.currentTime,
+        0.04,
+      );
     }
   }
 
@@ -1815,79 +1847,244 @@ export class HorrorAudioEngine {
 
   public playJumpscare(isMonster = false) {
     this.stopTapeVoice();
+    this.stopCharacterVoice();
     if (!this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const out = this.scareBus ?? this.masterGain;
 
-    // Real ElevenLabs slam + scream with tight, crisp impact (no muddy wash)
+    // 1. Massive primary ElevenLabs slam + scream straight through hot scareBus (WAY louder!)
     const playedSlam = this.playSample('jumpscareSlam', {
-      volume: isMonster ? 0.94 : 0.9,
-      rate: isMonster ? 0.9 : 1.02,
-      wet: 0.35,
+      volume: isMonster ? 1.85 : 1.7,
+      rate: isMonster ? 0.88 : 1.0,
+      bus: out,
     });
     const playedScream = this.playSample('jumpscareScream', {
-      volume: isMonster ? 0.92 : 0.88,
-      rate: isMonster ? 0.84 : 1.04,
-      wet: 0.4,
-      delay: 0.015,
+      volume: isMonster ? 1.82 : 1.72,
+      rate: isMonster ? 0.82 : 1.03,
+      delay: 0.008,
+      bus: out,
     });
-    // Second gut-punch growl/roar surge slightly after impact so the scare stays terrifying!
-    this.playSample('monsterGrowl', {
-      volume: isMonster ? 0.84 : 0.72,
-      rate: isMonster ? 0.82 : 1.08,
-      wet: 0.45,
-      delay: 0.16,
+    // Subtle echoing hall tail so it still feels trapped inside the cavernous Soviet plant
+    this.playSample('jumpscareScream', {
+      volume: isMonster ? 0.72 : 0.62,
+      rate: isMonster ? 0.82 : 1.03,
+      wet: 0.65,
+      delay: 0.025,
     });
 
-    // Always layer brutal sub-bass chest punch + screeching discordant metal horror chord!
+    // 2. Unnatural pitch-shifted horror scream chorus layer (makes the shriek truly terrifying!)
+    this.playSample('jumpscareScream', {
+      volume: isMonster ? 1.25 : 1.08,
+      rate: isMonster ? 0.65 : 1.27,
+      delay: 0.042,
+      bus: out,
+    });
+
+    // 3. Relentless roaring/growling surge filling the gap right into the camera slap!
+    this.playSample('transformRoar', {
+      volume: isMonster ? 1.4 : 1.05,
+      rate: isMonster ? 0.84 : 1.08,
+      delay: 0.14,
+      bus: out,
+    });
+    this.playSample('monsterGrowl', {
+      volume: isMonster ? 1.32 : 1.05,
+      rate: isMonster ? 0.78 : 0.96,
+      delay: 0.34,
+      bus: out,
+    });
+
+    // 4. White-noise air-rip shock transient on exact frame 0
+    if (this.noiseBuffer) {
+      const burst = ctx.createBufferSource();
+      burst.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isMonster ? 920 : 1450, now);
+      bp.frequency.exponentialRampToValueAtTime(420, now + 0.19);
+      bp.Q.value = 1.1;
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(1.1, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      burst.connect(bp);
+      bp.connect(bg);
+      bg.connect(out);
+      burst.start(now, 0, 0.25);
+    }
+
+    // 5. Brutal distorted metal/brass horror shriek cluster (slices right through speakers & headphones!)
     const shaper = ctx.createWaveShaper();
-    shaper.curve = this.createDistortionCurve(isMonster ? 54 : 40);
+    shaper.curve = this.createDistortionCurve(isMonster ? 68 : 54);
     shaper.oversample = '2x';
     const stingBus = ctx.createGain();
-    const stingVol = playedSlam || playedScream ? 0.44 : 0.85;
+    const stingVol = playedSlam || playedScream ? 0.78 : 1.25;
     stingBus.gain.setValueAtTime(stingVol, now);
-    stingBus.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    stingBus.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
     stingBus.connect(shaper);
-    this.routeVoice(shaper, 0.82, 0.35, 0.18);
+    shaper.connect(out);
 
-    // Double sub-bass chest slam (impact + rattle hit)
+    // Double sub-bass chest punch (brutal frame-0 slam + rattling secondary drop)
     [0, 0.24].forEach((offset, idx) => {
       const sub = ctx.createOscillator();
       const subGain = ctx.createGain();
       sub.type = 'sine';
       const t0 = now + offset;
-      sub.frequency.setValueAtTime(isMonster ? (idx === 0 ? 118 : 92) : idx === 0 ? 142 : 108, t0);
-      sub.frequency.exponentialRampToValueAtTime(22, t0 + (idx === 0 ? 0.52 : 0.65));
-      subGain.gain.setValueAtTime(idx === 0 ? 0.92 : 0.62, t0);
-      subGain.gain.exponentialRampToValueAtTime(0.001, t0 + (idx === 0 ? 0.62 : 0.78));
+      sub.frequency.setValueAtTime(
+        isMonster ? (idx === 0 ? 156 : 112) : idx === 0 ? 178 : 128,
+        t0,
+      );
+      sub.frequency.exponentialRampToValueAtTime(20, t0 + (idx === 0 ? 0.56 : 0.62));
+      subGain.gain.setValueAtTime(idx === 0 ? 1.4 : 0.98, t0);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t0 + (idx === 0 ? 0.66 : 0.72));
       sub.connect(subGain);
-      subGain.connect(this.masterGain!);
+      subGain.connect(out);
       sub.start(t0);
-      sub.stop(t0 + 0.82);
+      sub.stop(t0 + 0.76);
     });
 
-    // Dissonant screeching brass/metal shriek (slices through phone & laptop speakers!)
+    // Dissonant tearing shriek frequencies (tuned for maximum human startle response!)
     const shriekFreqs = playedSlam || playedScream
       ? isMonster
-        ? [103.8, 277.2, 622.3, 932.3, 1396.9]
-        : [155.6, 349.2, 587.3, 830.6, 1244.5]
+        ? [103.8, 277.2, 622.3, 987.8, 1480.0, 2093.0]
+        : [155.6, 349.2, 659.3, 932.3, 1396.9, 1975.5]
       : isMonster
-      ? [69.3, 103.8, 196.0, 277.2, 415.3, 622.3, 932.3]
-      : [82.4, 155.6, 233.1, 349.2, 587.3, 830.6, 1244.5];
+      ? [69.3, 103.8, 196.0, 277.2, 415.3, 622.3, 987.8, 1568.0]
+      : [82.4, 155.6, 233.1, 349.2, 659.3, 932.3, 1396.9, 1975.5];
     shriekFreqs.forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
       osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 0.52 : 0.74), now + 1.55);
+      osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 0.58 : 0.78), now + 1.45);
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(playedSlam || playedScream ? 0.068 : 0.11, now + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+      g.gain.linearRampToValueAtTime(playedSlam || playedScream ? 0.1 : 0.15, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.48);
       osc.connect(g);
       g.connect(stingBus);
       osc.start(now);
-      osc.stop(now + 1.65);
+      osc.stop(now + 1.54);
     });
+  }
+
+  public playJumpscareSlap(isMonster = false) {
+    if (!this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const out = this.scareBus ?? this.masterGain;
+
+    // 1. Heavy meaty hand-smack across the camera!
+    this.playSample('trenchImpact', {
+      volume: isMonster ? 1.85 : 1.7,
+      rate: isMonster ? 0.88 : 1.08,
+      bus: out,
+    });
+    // Metallic crunch / cracked camera housing snap
+    this.playSample('trenchCollapse', {
+      volume: 1.05,
+      rate: 1.62,
+      highpassHz: 1450,
+      delay: 0.008,
+      bus: out,
+    });
+    this.playSample('boltClang', {
+      volume: 0.72,
+      rate: 1.38,
+      highpassHz: 1200,
+      delay: 0.018,
+      wet: 0.4,
+    });
+
+    // 2. Razor-sharp palm-slap transient crack (white noise smack!)
+    if (this.noiseBuffer) {
+      const slap = ctx.createBufferSource();
+      slap.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1100;
+      const peak = ctx.createBiquadFilter();
+      peak.type = 'peaking';
+      peak.frequency.value = 2650;
+      peak.gain.value = 11;
+      peak.Q.value = 1.4;
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(1.65, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      slap.connect(hp);
+      hp.connect(peak);
+      peak.connect(sg);
+      sg.connect(out);
+      slap.start(now, Math.random() * 0.4, 0.16);
+
+      // 3. Cracked glass lens micro-shards snapping right after impact
+      for (let i = 0; i < 5; i++) {
+        const dt = 0.018 + i * 0.03 + Math.random() * 0.02;
+        const shard = ctx.createBufferSource();
+        shard.buffer = this.noiseBuffer;
+        const sbp = ctx.createBiquadFilter();
+        sbp.type = 'bandpass';
+        sbp.frequency.value = 3400 + Math.random() * 3200;
+        sbp.Q.value = 5.5;
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.45 - i * 0.06, now + dt);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.055);
+        shard.connect(sbp);
+        sbp.connect(cg);
+        cg.connect(out);
+        shard.start(now + dt, Math.random() * 0.6, 0.07);
+      }
+    }
+
+    // 4. Massive skull-rattling sub boom
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isMonster ? 195 : 210, now);
+    sub.frequency.exponentialRampToValueAtTime(19, now + 0.42);
+    subGain.gain.setValueAtTime(1.55, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.52);
+
+    // 5. Subtle stunned ear-ringing tinnitus fade (makes the hit feel visceral & real!)
+    const ring = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(3420, now + 0.04);
+    ringGain.gain.setValueAtTime(0.001, now + 0.04);
+    ringGain.gain.linearRampToValueAtTime(0.058, now + 0.14);
+    ringGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.45);
+    ring.connect(ringGain);
+    ringGain.connect(this.masterGain);
+    ring.start(now + 0.04);
+    ring.stop(now + 1.5);
+  }
+
+  public playJumpscareFloorThud() {
+    if (!this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const out = this.scareBus ?? this.masterGain;
+
+    this.playSample('trenchImpact', {
+      volume: 1.05,
+      rate: 0.72,
+      lowpassHz: 480,
+      wet: 0.35,
+    });
+    const sub = ctx.createOscillator();
+    const g = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(102, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 0.34);
+    g.gain.setValueAtTime(0.95, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sub.connect(g);
+    g.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.42);
   }
 
   public playTapeClick() {
@@ -2107,6 +2304,366 @@ export class HorrorAudioEngine {
     } catch {
       // Ignore synthesis failure on headless browsers
     }
+  }
+
+  public playDistantBang(intensity = 0.7) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.exponentialRampToValueAtTime(0.28 * intensity, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(92, now);
+    osc.frequency.exponentialRampToValueAtTime(31, now + 0.85);
+    osc.connect(g);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(160, now + 0.9);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.26 * intensity, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.reverbNode || this.masterGain);
+    g.connect(this.masterGain);
+    if (this.reverbNode) g.connect(this.reverbNode);
+
+    osc.start(now);
+    osc.stop(now + 1.2);
+    noise.start(now);
+    noise.stop(now + 0.95);
+  }
+
+  public playCraneCreak() {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(175, now);
+    osc.frequency.linearRampToValueAtTime(128, now + 1.4);
+    osc.frequency.linearRampToValueAtTime(152, now + 2.2);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 390;
+    bp.Q.value = 6.5;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.45);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.3);
+
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.reverbNode || this.masterGain);
+    osc.start(now);
+    osc.stop(now + 2.35);
+  }
+
+  public playShaftThump() {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    for (const delay of [0, 0.34]) {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(64, t);
+      osc.frequency.exponentialRampToValueAtTime(24, t + 0.48);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(delay === 0 ? 0.36 : 0.25, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      if (this.reverbNode) g.connect(this.reverbNode);
+      osc.start(t);
+      osc.stop(t + 0.68);
+    }
+  }
+
+  public playPaAnnouncement() {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || !this.noiseBuffer) return;
+    const reverbDest: AudioNode = this.reverbNode || master;
+    const now = ctx.currentTime;
+    // Classic Soviet PA two-tone horn chime + brief static hiss
+    const notes = [523.25, 392.0];
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.26;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1100;
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.11, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(reverbDest);
+      osc.start(t);
+      osc.stop(t + 0.42);
+    });
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 1850;
+    hp.Q.value = 1.4;
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(0.001, now);
+    hg.gain.linearRampToValueAtTime(0.055, now + 0.08);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+    hiss.connect(hp);
+    hp.connect(hg);
+    hg.connect(master);
+    hiss.start(now);
+    hiss.stop(now + 1.45);
+  }
+
+  public playPuddleSplash(heavy: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 1450 : 1080, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + (heavy ? 0.24 : 0.16));
+    bp.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.exponentialRampToValueAtTime(heavy ? 0.22 : 0.11, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.26 : 0.17));
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    if (this.reverbNode) g.connect(this.reverbNode);
+    src.start(now);
+    src.stop(now + 0.3);
+  }
+
+  public playSteamRelease() {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2200, now);
+    hp.frequency.exponentialRampToValueAtTime(1150, now + 2.4);
+    hp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.08);
+    g.gain.setValueAtTime(0.22, now + 1.4);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.75);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.masterGain);
+    if (this.reverbNode) g.connect(this.reverbNode);
+    src.start(now);
+    src.stop(now + 2.8);
+  }
+
+  public playLockerKnock(prox = 0.85) {
+    const ctx = this.ctx;
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime;
+    for (const delay of [0, 0.24, 0.49]) {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(118, t);
+      osc.frequency.exponentialRampToValueAtTime(48, t + 0.09);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 460;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.32 * Math.max(0.25, prox), t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      if (this.reverbNode) g.connect(this.reverbNode);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    }
+  }
+
+  public playBulbPop() {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const rev: AudioNode = this.reverbNode || master;
+    // Sharp electric snap
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1800;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.exponentialRampToValueAtTime(0.32, now + 0.006);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    snap.connect(hp);
+    hp.connect(sg);
+    sg.connect(master);
+    sg.connect(rev);
+    snap.start(now);
+    snap.stop(now + 0.18);
+    // Falling glass tinkle bursts
+    for (let i = 0; i < 4; i++) {
+      const t = now + 0.14 + i * 0.075 + Math.random() * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = 2800 + Math.random() * 2400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.045, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      osc.connect(g);
+      g.connect(rev);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    }
+  }
+
+  public playPowerCut() {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const rev: AudioNode = this.reverbNode || master;
+    // Heavy breaker slam + descending ballast power-down whine
+    const thud = ctx.createOscillator();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(110, now);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.001, now);
+    tg.gain.exponentialRampToValueAtTime(0.34, now + 0.012);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    thud.connect(tg);
+    tg.connect(master);
+    tg.connect(rev);
+    thud.start(now);
+    thud.stop(now + 0.5);
+
+    const drop = ctx.createOscillator();
+    drop.type = 'sawtooth';
+    drop.frequency.setValueAtTime(220, now);
+    drop.frequency.exponentialRampToValueAtTime(42, now + 1.35);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(820, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 1.3);
+    const dg = ctx.createGain();
+    dg.gain.setValueAtTime(0.001, now);
+    dg.gain.linearRampToValueAtTime(0.11, now + 0.05);
+    dg.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+    drop.connect(lp);
+    lp.connect(dg);
+    dg.connect(master);
+    drop.start(now);
+    drop.stop(now + 1.5);
+  }
+
+  public playGrateClank(heavy: boolean) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const rev: AudioNode = this.reverbNode || master;
+    const freqs = heavy ? [240, 382, 610] : [275, 440];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'square' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + (heavy ? 0.24 : 0.14));
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f * 1.4;
+      bp.Q.value = 3.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime((heavy ? 0.12 : 0.065) / (idx + 1), now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.26 : 0.16));
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    });
+  }
+
+  public playHeartbeatPulse(strength = 0.65) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    for (const [offset, pitch, vol] of [
+      [0, 58, 0.24],
+      [0.19, 46, 0.16],
+    ] as const) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.16);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(vol * strength, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+  }
+
+  public playBreathPuff(heavy = false) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 760 : 620, now);
+    bp.frequency.linearRampToValueAtTime(420, now + (heavy ? 0.55 : 0.42));
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(heavy ? 0.095 : 0.042, now + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.62 : 0.46));
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(master);
+    src.start(now);
+    src.stop(now + 0.66);
   }
 
   public dispose() {

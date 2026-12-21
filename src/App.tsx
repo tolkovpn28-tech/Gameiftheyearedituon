@@ -84,6 +84,10 @@ const INITIAL_HUD: GameHudState = {
   shoutCooldown: 0,
   jumpscareProgress: 0,
   jumpscareFlash: 0,
+  jumpscareSlap: 0,
+  shiftBadges: [],
+  difficulty: 'normal',
+  lensFog: 0,
   isSoftwareGl: false,
 };
 

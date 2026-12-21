@@ -1203,15 +1203,89 @@ export function createSoftParticleTexture(): THREE.CanvasTexture {
 }
 
 export function createNotePaperTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(128);
-  ctx.fillStyle = '#dfd4b8';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#332d26';
-  for (let y = 18; y < 110; y += 11) {
-    ctx.fillRect(14, y, 60 + ((y * 7) % 38), 3);
+  const size = 256;
+  const rng = mulberry32(5519);
+  const [c, ctx] = makeCanvas(size);
+
+  // Aged yellowed Soviet technical paper base
+  ctx.fillStyle = '#d4c39b';
+  ctx.fillRect(0, 0, size, size);
+
+  // Paper fiber mottling & damp coffee/oil stains around edges
+  for (let i = 0; i < 65; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = 10 + rng() * 34;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, rng() > 0.5 ? 'rgba(130, 96, 54, 0.14)' : 'rgba(68, 52, 34, 0.10)');
+    g.addColorStop(1, 'rgba(100, 74, 42, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.fillStyle = '#9e2b22';
-  ctx.fillRect(14, 10, 44, 4);
+
+  // Darkened worn border vignette
+  const edge = ctx.createRadialGradient(size * 0.5, size * 0.5, size * 0.25, size * 0.5, size * 0.5, size * 0.72);
+  edge.addColorStop(0, 'rgba(0,0,0,0)');
+  edge.addColorStop(1, 'rgba(54, 38, 22, 0.36)');
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, size, size);
+
+  // Faint fold crease lines
+  ctx.strokeStyle = 'rgba(84, 62, 38, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.5);
+  ctx.lineTo(size, size * 0.5 + 3);
+  ctx.moveTo(size * 0.48, 0);
+  ctx.lineTo(size * 0.51, size);
+  ctx.stroke();
+
+  // Official Soviet form header rule & faded red stamp seal
+  ctx.strokeStyle = 'rgba(42, 34, 28, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(22, 40);
+  ctx.lineTo(234, 40);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(148, 34, 26, 0.72)';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText('ЗАВОД №13 · АКТ', 24, 30);
+
+  // Realistic uneven handwritten/typewritten scrawl lines
+  ctx.strokeStyle = 'rgba(34, 28, 24, 0.72)';
+  ctx.lineWidth = 2.0;
+  for (let y = 58; y < 224; y += 16) {
+    if (y === 122) continue;
+    const len = 110 + rng() * 105;
+    ctx.beginPath();
+    ctx.moveTo(24, y);
+    for (let x = 32; x < 24 + len; x += 12) {
+      ctx.lineTo(x, y + (rng() - 0.5) * 3.8);
+    }
+    ctx.stroke();
+  }
+
+  // Faded circular red ink stamp in lower-right corner
+  ctx.save();
+  ctx.translate(186, 186);
+  ctx.rotate(-0.22);
+  ctx.strokeStyle = 'rgba(156, 32, 26, 0.54)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(156, 32, 26, 0.5)';
+  ctx.font = 'bold 9px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('СЕКРЕТНО', 0, 3);
+  ctx.restore();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -1288,3 +1362,457 @@ export function createWetAsphaltTextures(anisotropy: number): PBRTextureSet {
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
   };
 }
+
+/**
+ * Chipped Soviet enameled painted metal (machine olive-green, crane yellow, valve safety red).
+ * Full matched albedo + Sobel normal (orange-peel paint, chips, scratches) + roughness + metalness!
+ */
+export function createPaintedMetalTextures(
+  anisotropy: number,
+  baseHex: string,
+  seed: number,
+  rustLevel = 0.42,
+): PBRTextureSet {
+  const size = 256;
+  const col = new THREE.Color(baseHex);
+  const [albedoC, aCtx] = makeCanvas(size);
+  const aImg = aCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+  const mField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const macro = tileFbm(u, v, 4, 3, seed, 0.54);
+      const mid = tileFbm(u, v, 10, 3, seed + 37, 0.52);
+      const peel = tileFbm(u, v, 24, 2, seed + 91, 0.48);
+      const streak = tileFbm(u * 3.5, v * 0.5, 5, 2, seed + 149);
+
+      const chipEdge = smoothstep(0.66 - rustLevel * 0.08, 0.74 - rustLevel * 0.08, macro * 0.65 + mid * 0.35);
+      const rustMask = smoothstep(0.70 - rustLevel * 0.14, 0.80 - rustLevel * 0.1, macro * 0.6 + mid * 0.4);
+      const oilGrime = smoothstep(0.56, 0.86, streak) * 0.42;
+
+      // Paint layer stands slightly proud over chipped bare steel/rust!
+      let h = 0.62 + (peel - 0.5) * 0.08 + (mid - 0.5) * 0.06;
+      h -= chipEdge * 0.24 + rustMask * 0.12;
+      hField[i] = Math.max(0, Math.min(1, h));
+
+      let rC = col.r * (0.86 + macro * 0.26 + (peel - 0.5) * 0.05);
+      let gC = col.g * (0.86 + macro * 0.26 + (peel - 0.5) * 0.05);
+      let bC = col.b * (0.86 + macro * 0.26 + (peel - 0.5) * 0.05);
+
+      // Bare scuffed gunmetal steel where enamel chipped off
+      const bare = chipEdge * (1 - rustMask);
+      rC = rC + (0.38 - rC) * bare;
+      gC = gC + (0.40 - gC) * bare;
+      bC = bC + (0.43 - bC) * bare;
+
+      // Matte burnt-orange iron oxide rust patches
+      rC = rC + (0.36 - rC) * rustMask;
+      gC = gC + (0.16 - gC) * rustMask;
+      bC = bC + (0.09 - bC) * rustMask;
+
+      // Dark oil streaks
+      rC *= 1 - oilGrime * 0.58;
+      gC *= 1 - oilGrime * 0.56;
+      bC *= 1 - oilGrime * 0.52;
+
+      const o = i * 4;
+      aData[o] = clampByte(rC * 255);
+      aData[o + 1] = clampByte(gC * 255);
+      aData[o + 2] = clampByte(bC * 255);
+      aData[o + 3] = 255;
+
+      const paintRough = 0.44 + (peel - 0.5) * 0.14 - oilGrime * 0.18;
+      rField[i] = Math.max(0.22, Math.min(0.96, paintRough * (1 - bare) + 0.34 * bare + rustMask * 0.44));
+      mField[i] = Math.max(0.08, Math.min(0.96, 0.32 * (1 - chipEdge) + 0.88 * bare + 0.08 * rustMask));
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.9), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+    metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Weathered Soviet shipping-crate / workbench timber planks with grain fibers, knots, seams & grime.
+ */
+export function createWoodPlankTextures(anisotropy: number, dark = false): PBRTextureSet {
+  const size = 256;
+  const seed = dark ? 6113 : 6047;
+  const [albedoC, aCtx] = makeCanvas(size);
+  const aImg = aCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+
+  const planks = 4;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const plankIdx = Math.floor(v * planks);
+    const pv = (v * planks) % 1;
+    const pEdge = Math.min(pv, 1 - pv);
+    const seam = 1 - smoothstep(0.0, 0.055, pEdge);
+    const plankTint = 0.88 + hashTile(plankIdx, 3, 16, seed) * 0.24;
+
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const warp = tileFbm(u + plankIdx * 0.17, v * 0.8, 4, 2, seed + 23) * 0.18;
+      const rings = Math.sin((pv * 18 + warp * 12) * Math.PI) * 0.5 + 0.5;
+      const fiber = tileFbm(u * 1.2, v * 12, 8, 2, seed + 71);
+      const grime = tileFbm(u, v, 4, 3, seed + 131);
+      const dust = smoothstep(0.58, 0.85, grime) * 0.25;
+
+      const h = 0.58 + (rings - 0.5) * 0.16 + (fiber - 0.5) * 0.12 - seam * 0.55;
+      hField[i] = Math.max(0, Math.min(1, h));
+
+      const baseR = dark ? 0.28 : 0.42;
+      const baseG = dark ? 0.20 : 0.31;
+      const baseB = dark ? 0.14 : 0.20;
+      const grainMod = (0.78 + rings * 0.24 + (fiber - 0.5) * 0.14) * plankTint * (1 - dust);
+      const sDark = 1 - seam * 0.65;
+
+      const o = i * 4;
+      aData[o] = clampByte(baseR * grainMod * sDark * 255);
+      aData[o + 1] = clampByte(baseG * grainMod * sDark * 255);
+      aData[o + 2] = clampByte(baseB * grainMod * sDark * 255);
+      aData[o + 3] = 255;
+
+      rField[i] = Math.max(0.68, Math.min(0.98, 0.84 + (1 - rings) * 0.08 + seam * 0.1));
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 2.2), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Brushed tarnished industrial metal (aged brass, oxidized copper, scratched chrome).
+ */
+export function createBrushedMetalTextures(
+  anisotropy: number,
+  baseHex: string,
+  patinaHex: string,
+  seed: number,
+  baseRough = 0.28,
+): PBRTextureSet {
+  const size = 256;
+  const col = new THREE.Color(baseHex);
+  const pat = new THREE.Color(patinaHex);
+  const [albedoC, aCtx] = makeCanvas(size);
+  const aImg = aCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+  const mField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const brush = tileFbm(u * 0.4, v * 12.0, 12, 2, seed, 0.46);
+      const grime = tileFbm(u, v, 5, 3, seed + 59);
+      const tarnish = smoothstep(0.58, 0.82, grime) * 0.62;
+
+      hField[i] = Math.max(0, Math.min(1, 0.56 + (brush - 0.5) * 0.16 - tarnish * 0.12));
+      const mult = 0.84 + brush * 0.32;
+      const rC = col.r * mult * (1 - tarnish) + pat.r * tarnish;
+      const gC = col.g * mult * (1 - tarnish) + pat.g * tarnish;
+      const bC = col.b * mult * (1 - tarnish) + pat.b * tarnish;
+
+      const o = i * 4;
+      aData[o] = clampByte(rC * 255);
+      aData[o + 1] = clampByte(gC * 255);
+      aData[o + 2] = clampByte(bC * 255);
+      aData[o + 3] = 255;
+
+      rField[i] = Math.max(0.14, Math.min(0.92, baseRough + (brush - 0.5) * 0.1 + tarnish * 0.45));
+      mField[i] = Math.max(0.28, Math.min(0.99, 0.94 - tarnish * 0.52));
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.35), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+    metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Molded ribbed industrial rubber (hoses, tires, gaskets, flashlight grip).
+ */
+export function createRubberTextures(anisotropy: number): PBRTextureSet {
+  const size = 128;
+  const [albedoC, aCtx] = makeCanvas(size);
+  const aImg = aCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const rib = Math.sin(v * Math.PI * 16) * 0.5 + 0.5;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const grain = tileFbm(u, v, 12, 2, 7127);
+      hField[i] = Math.max(0, Math.min(1, 0.35 + rib * 0.36 + (grain - 0.5) * 0.18));
+      const t = 0.08 + grain * 0.05 + rib * 0.025;
+      const o = i * 4;
+      aData[o] = clampByte(t * 255);
+      aData[o + 1] = clampByte(t * 255 * 1.02);
+      aData[o + 2] = clampByte(t * 255 * 1.05);
+      aData[o + 3] = 255;
+      rField[i] = Math.max(0.68, Math.min(0.98, 0.88 - rib * 0.08));
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.8), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Authentic Soviet analog pressure gauge face (aged yellowed enamel, crisp ticks, red danger arc, needle).
+ */
+export function createAnalogGaugeTexture(anisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  ctx.fillStyle = '#181c1e';
+  ctx.fillRect(0, 0, size, size);
+
+  const dialGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, 118);
+  dialGrad.addColorStop(0, '#dfd6be');
+  dialGrad.addColorStop(0.75, '#c4b796');
+  dialGrad.addColorStop(1, '#786c52');
+  ctx.fillStyle = dialGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Red danger zone arc
+  ctx.strokeStyle = '#a82218';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 94, -0.35, 0.65);
+  ctx.stroke();
+
+  // Major & minor dial ticks
+  for (let i = 0; i <= 24; i++) {
+    const a = Math.PI * 0.78 + (i / 24) * Math.PI * 1.44;
+    const isMaj = i % 4 === 0;
+    const r0 = isMaj ? 78 : 88;
+    const r1 = 102;
+    ctx.strokeStyle = i >= 18 ? '#8f1b14' : '#181614';
+    ctx.lineWidth = isMaj ? 4 : 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Labels & subtle needle
+  ctx.fillStyle = '#1c1a18';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('МПа', cx, cy + 56);
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('ГОСТ 2405', cx, cy - 34);
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(0.42);
+  ctx.fillStyle = '#141212';
+  ctx.beginPath();
+  ctx.moveTo(-6, 18);
+  ctx.lineTo(0, -86);
+  ctx.lineTo(6, 18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#332e28';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  return finalizeTexture(c, true, anisotropy);
+}
+
+/**
+ * Dedicated matched normal + roughness + metalness maps for stamped louvered steel locker doors!
+ */
+export function createLouveredLockerPbr(anisotropy: number): {
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  metalnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+  const mField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const grain = tileFbm(u, v, 8, 2, 3319);
+      const rustBot = smoothstep(0.68, 0.96, v) * smoothstep(0.42, 0.72, grain);
+
+      let h = 0.58 + (grain - 0.5) * 0.06;
+      // Outer recessed door bezel
+      if (x < 14 || x > 242 || y < 12 || y > 244) h -= 0.28;
+      // Louvered horizontal slots matching createLockerFrontTexture
+      if (x >= 46 && x <= 210 && ((y >= 26 && y <= 84) || (y >= 198 && y <= 232))) {
+        const sy = (y - 26) % 10;
+        if (sy < 5) h -= 0.42;
+        else h += 0.14;
+      }
+      // Brass nameplate relief
+      if (x >= 92 && x <= 164 && y >= 100 && y <= 122) h += 0.18;
+      // Handle recess
+      if (x >= 202 && x <= 218 && y >= 128 && y <= 164) h -= 0.24;
+
+      hField[i] = Math.max(0, Math.min(1, h));
+      rField[i] = Math.max(0.28, Math.min(0.96, 0.52 + rustBot * 0.4 + (grain - 0.5) * 0.1));
+      mField[i] = Math.max(0.12, Math.min(0.95, 0.72 - rustBot * 0.56));
+    }
+  }
+
+  return {
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 2.2), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+    metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Dedicated matched normal + roughness + metalness maps for corrugated heavy blast gates!
+ */
+export function createCorrugatedGatePbr(anisotropy: number): {
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  metalnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+  const mField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const isHazard = v > 0.8;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const corr = Math.sin((x / 8) * Math.PI * 2) * 0.5 + 0.5;
+      const macro = tileFbm(u, v, 5, 3, 4493);
+      const rust = smoothstep(0.62, 0.84, macro);
+      hField[i] = Math.max(0, Math.min(1, 0.3 + corr * 0.48 - rust * 0.1));
+      rField[i] = Math.max(0.28, Math.min(0.96, (isHazard ? 0.62 : 0.46) + rust * 0.36));
+      mField[i] = Math.max(0.14, Math.min(0.94, (isHazard ? 0.22 : 0.86) - rust * 0.48));
+    }
+  }
+
+  return {
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 2.3), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+    metalnessMap: finalizeTexture(writeGrayFieldToCanvas(mField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Dedicated scuffed paint normal + roughness maps matching diagonal hazard stripes.
+ */
+export function createHazardPbrMaps(anisotropy: number): {
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const scuff = tileFbm(u, v, 8, 3, 991);
+      const grit = tileFbm(u * 2, v * 2, 16, 2, 1013);
+      const chip = smoothstep(0.68, 0.78, scuff);
+      hField[i] = Math.max(0, Math.min(1, 0.58 + (grit - 0.5) * 0.14 - chip * 0.3));
+      rField[i] = Math.max(0.36, Math.min(0.96, 0.58 + chip * 0.32 + (grit - 0.5) * 0.12));
+    }
+  }
+
+  return {
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 1.8), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Shared bolted/scratched enamel steel normal & roughness maps for ALL Soviet wall & hanging signs!
+ */
+export function createEnamelSignPbr(anisotropy: number): {
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const scratch = tileFbm(u * 2.4, v * 0.8, 8, 2, 8117);
+      const rust = smoothstep(0.7, 0.88, tileFbm(u, v, 5, 3, 8123));
+      let h = 0.56 + (scratch - 0.5) * 0.08 - rust * 0.14;
+
+      // Embossed outer flange bezel
+      const ex = Math.min(x, size - 1 - x);
+      const ey = Math.min(y, size - 1 - y);
+      if (Math.min(ex, ey) < 9) h += 0.16;
+
+      // 4 raised corner hex bolt domes
+      for (const [bx, by] of [[18, 18], [size - 18, 18], [18, size - 18], [size - 18, size - 18]]) {
+        const d = Math.hypot(x - bx, y - by);
+        if (d < 8) h += Math.sqrt(Math.max(0, 1 - (d / 8) ** 2)) * 0.42;
+      }
+
+      hField[i] = Math.max(0, Math.min(1, h));
+      rField[i] = Math.max(0.26, Math.min(0.95, 0.44 + rust * 0.46 + (scratch - 0.5) * 0.1));
+    }
+  }
+
+  return {
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 2.0), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+  };
+}
+

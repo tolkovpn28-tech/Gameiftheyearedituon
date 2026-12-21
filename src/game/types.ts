@@ -6,6 +6,7 @@ export type GamePhase =
   | 'playing'
   | 'paused'
   | 'jumpscare'
+  | 'descent_cutscene'
   | 'caught'
   | 'escaped';
 
@@ -39,6 +40,7 @@ export interface GameSettings {
   fov: number;
   voiceEnabled: boolean;
   subtitlesEnabled: boolean;
+  difficulty: 'normal' | 'nightmare';
 }
 
 export interface GridPoint {
@@ -289,5 +291,9 @@ export interface GameHudState {
   shoutCooldown: number;
   jumpscareProgress: number;
   jumpscareFlash: number;
+  jumpscareSlap: number;
+  shiftBadges: Array<{ id: string; title: string; detail: string }>;
+  difficulty: 'normal' | 'nightmare';
+  lensFog: number;
   isSoftwareGl: boolean;
 }

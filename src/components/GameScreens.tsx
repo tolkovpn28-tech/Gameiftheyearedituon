@@ -67,6 +67,28 @@ export function GameScreens({
         </div>
       </div>
 
+      <div className="flex flex-col gap-2">
+        <span className="text-xs text-[#8f969c]">Сложность смены</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(['normal', 'nightmare'] as const).map((diff) => (
+            <button
+              key={diff}
+              type="button"
+              onClick={() => onUpdateSettings({ ...settings, difficulty: diff })}
+              className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                settings.difficulty === diff
+                  ? diff === 'nightmare'
+                    ? 'bg-[#b83228] text-[#f2ead9]'
+                    : 'bg-[#e6ddd0] text-[#0b0e11]'
+                  : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+              }`}
+            >
+              {diff === 'normal' ? 'Стандарт' : 'Ночной кошмар'}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <label className="flex flex-col gap-2">
         <div className="flex justify-between text-xs">
           <span className="text-[#8f969c]">Громкость</span>
@@ -155,6 +177,14 @@ export function GameScreens({
             'linear-gradient(100deg, rgba(6,8,10,0.92) 0%, rgba(7,9,11,0.74) 40%, rgba(7,9,11,0.18) 72%, rgba(5,6,8,0.14) 100%)',
         }}
       >
+        {/* Subtle diegetic camcorder corner brackets framing the live 3D foundry */}
+        <div className="pointer-events-none fixed inset-5 sm:inset-8 z-0 opacity-35">
+          <div className="absolute top-0 left-0 w-5 h-5 border-t border-l border-[#e6ddd0]/60" />
+          <div className="absolute top-0 right-0 w-5 h-5 border-t border-r border-[#e6ddd0]/60" />
+          <div className="absolute bottom-0 left-0 w-5 h-5 border-b border-l border-[#e6ddd0]/60" />
+          <div className="absolute bottom-0 right-0 w-5 h-5 border-b border-r border-[#e6ddd0]/60" />
+        </div>
+
         {showSettings ? (
           <div className="relative z-10 w-full flex items-center justify-center">
             {renderSettingsPanel()}
@@ -162,6 +192,11 @@ export function GameScreens({
         ) : (
           <div className="relative z-10 flex flex-col justify-between h-full max-h-[540px] w-full max-w-xl py-2 sm:py-4">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
+              <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
+                КАМ-01
+              </span>
+              <span aria-hidden="true">·</span>
               <span>24 октября 2007</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">03:17</span>
@@ -183,6 +218,7 @@ export function GameScreens({
                 <p className="font-display text-lg sm:text-2xl text-[#c49650] tracking-wide">
                   Денис: Последняя смена
                 </p>
+                <div className="w-16 h-[1px] bg-[#c49650]/65 mt-2" />
               </div>
 
               <p className="text-sm sm:text-[15px] text-[#aeb4b9] leading-relaxed max-w-md">
@@ -252,13 +288,13 @@ export function GameScreens({
   // Pause menu
   if (hud.phase === 'paused') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/72 p-4">
+      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/72 backdrop-blur-[3px] p-4">
         {showSettings ? (
           renderSettingsPanel()
         ) : (
           <div
-            className="flex flex-col items-stretch gap-3 w-full max-w-sm p-8 border border-[#e6ddd0]/15"
-            style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
+            className="flex flex-col items-stretch gap-3 w-full max-w-sm p-8 border border-[#e6ddd0]/18 shadow-2xl"
+            style={{ backgroundColor: 'rgba(11, 14, 17, 0.94)' }}
           >
             <div className="pb-4 mb-1 border-b border-[#e6ddd0]/12">
               <h2 className="font-display text-3xl text-[#e6ddd0]">Пауза</h2>
@@ -312,36 +348,78 @@ export function GameScreens({
     );
   }
 
-  // Jumpscare framing
+  // Jumpscare framing (strobe impact -> shattered camera lens on hand slap -> knockout blackout)
   if (hud.phase === 'jumpscare') {
     const p = hud.jumpscareProgress;
-    const blackout = p > 0.78 ? (p - 0.78) / 0.22 : 0;
-    const impactHit = p < 0.032 || (p > 0.19 && p < 0.215);
-    const impactAlpha = impactHit ? (p < 0.032 ? 0.26 : 0.12) : 0;
-    const edgePulse = 0.28 + hud.jumpscareFlash * 0.34;
+    const slap = hud.jumpscareSlap;
+    const cracked = slap > 0.01;
+    const blackout = p > 0.74 ? (p - 0.74) / 0.26 : 0;
+    const grabFlash = p < 0.032 ? (1 - p / 0.032) * 0.48 : 0;
+    const slapFlash = slap > 0.55 ? (slap - 0.55) / 0.45 : 0;
+    const edgePulse = 0.34 + hud.jumpscareFlash * 0.42 + slap * 0.35;
     return (
       <div className="pointer-events-none fixed inset-0 z-30 overflow-hidden">
         <div
           className="absolute inset-0"
           style={{
-            background: `radial-gradient(ellipse 68% 72% at center, rgba(0,0,0,0) 44%, rgba(140,16,10,${(edgePulse * 0.52).toFixed(2)}) 78%, rgba(6,0,0,0.9) 100%)`,
+            background: `radial-gradient(ellipse 68% 72% at center, rgba(0,0,0,0) 38%, rgba(168,14,10,${Math.min(0.86, edgePulse * 0.62).toFixed(2)}) 76%, rgba(6,0,0,0.94) 100%)`,
           }}
         />
-        {impactAlpha > 0.01 && (
+        {cracked && (
+          <svg
+            viewBox="0 0 1000 562"
+            preserveAspectRatio="none"
+            className="absolute inset-0 h-full w-full"
+            style={{
+              opacity: Math.min(0.92, 0.32 + slap * 0.62) * (1 - blackout * 0.65),
+              filter: 'drop-shadow(0 0 4px rgba(255,140,120,0.55))',
+            }}
+          >
+            <g
+              stroke="rgba(255,244,236,0.88)"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M365 256 L220 120 L110 72 L18 14" strokeWidth="2.4" />
+              <path d="M365 256 L176 232 L68 248 L-10 282" strokeWidth="2.2" />
+              <path d="M365 256 L248 378 L164 470 L108 564" strokeWidth="2.1" />
+              <path d="M365 256 L496 318 L636 422 L788 566" strokeWidth="2.6" />
+              <path d="M365 256 L544 196 L728 112 L942 -8" strokeWidth="2.4" />
+              <path d="M365 256 L418 124 L436 0" strokeWidth="2.0" />
+              <path d="M365 256 L618 272 L812 246 L1008 268" strokeWidth="2.2" />
+              <path d="M365 256 L312 426 L296 568" strokeWidth="1.9" />
+              <path d="M292 188 L398 176 L466 226 L448 308 L342 332 L268 286 Z" strokeWidth="1.5" strokeOpacity="0.8" />
+              <path d="M220 120 L318 92 L418 124 L544 196 L520 330 L342 396 L248 378 L176 232 Z" strokeWidth="1.15" strokeOpacity="0.62" />
+              <path d="M544 196 L640 202 L728 112" strokeWidth="1.2" strokeOpacity="0.58" />
+              <path d="M496 318 L512 440 L446 562" strokeWidth="1.25" strokeOpacity="0.6" />
+              <path d="M618 272 L696 346 L636 422" strokeWidth="1.1" strokeOpacity="0.54" />
+            </g>
+            <circle
+              cx="365"
+              cy="256"
+              r="34"
+              fill="rgba(255,220,208,0.16)"
+              stroke="rgba(255,255,255,0.7)"
+              strokeWidth="1.8"
+            />
+          </svg>
+        )}
+        {(grabFlash > 0.01 || slapFlash > 0.01) && (
           <div
             className="absolute inset-0"
             style={{
               background:
-                p < 0.032
-                  ? `rgba(255,228,200,${impactAlpha.toFixed(2)})`
-                  : `rgba(184,34,24,${impactAlpha.toFixed(2)})`,
+                slapFlash > 0.01
+                  ? `radial-gradient(circle at 36% 46%, rgba(255,244,232,${(slapFlash * 0.82).toFixed(2)}) 0%, rgba(208,28,18,${(slapFlash * 0.62).toFixed(2)}) 58%, rgba(120,0,0,${(slapFlash * 0.45).toFixed(2)}) 100%)`
+                  : `rgba(255,224,196,${grabFlash.toFixed(2)})`,
             }}
           />
         )}
         {blackout > 0 && (
           <div
             className="absolute inset-0 bg-[#040000]"
-            style={{ opacity: Math.min(1, blackout * blackout * 1.35) }}
+            style={{ opacity: Math.min(1, blackout * blackout * 1.45) }}
           />
         )}
       </div>
@@ -508,6 +586,20 @@ export function GameScreens({
               </>
             )}
           </div>
+          {hud.shiftBadges.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-2xl">
+              {hud.shiftBadges.map((b) => (
+                <div
+                  key={b.id}
+                  title={b.detail}
+                  className="px-3 py-1 text-[11px] border border-[#c49650]/45 bg-[#120e0b]/85 text-[#e6ddd0] tracking-wide"
+                >
+                  <span className="text-[#c49650] mr-1.5">★</span>
+                  {b.title}
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <button
               type="button"

@@ -9,19 +9,28 @@ import texWetAsphalt from '../assets/images/tex_wet_asphalt_1797869493047.jpg';
 import texWetConcrete from '../assets/images/tex_wet_concrete_1797869491171.jpg';
 import {
   applyImageToPbrSet,
+  createAnalogGaugeTexture,
+  createBrushedMetalTextures,
   createCeilingTextures,
   createContactShadowTexture,
+  createCorrugatedGatePbr,
+  createEnamelSignPbr,
   createGateTexture,
+  createHazardPbrMaps,
   createHazardStripeTexture,
   createLockerFrontTexture,
+  createLouveredLockerPbr,
   createNotePaperTexture,
+  createPaintedMetalTextures,
   createPipeTextures,
   createPuddleDecalTexture,
+  createRubberTextures,
   createRustedSteelTextures,
   createSoftParticleTexture,
   createSovietWallTextures,
   createWetAsphaltTextures,
   createWetConcreteTextures,
+  createWoodPlankTextures,
 } from './textures';
 
 export interface FactoryMaterialLibrary {
@@ -41,11 +50,26 @@ export interface FactoryMaterialLibrary {
   lockerBody: THREE.MeshStandardMaterial;
   lockerDoor: THREE.MeshStandardMaterial;
   gateMat: THREE.MeshStandardMaterial;
+  machineGreen: THREE.MeshStandardMaterial;
+  craneYellow: THREE.MeshStandardMaterial;
+  valveRed: THREE.MeshStandardMaterial;
+  extinguisherRed: THREE.MeshStandardMaterial;
+  railYellow: THREE.MeshStandardMaterial;
+  woodPlank: THREE.MeshStandardMaterial;
+  woodDark: THREE.MeshStandardMaterial;
+  brass: THREE.MeshStandardMaterial;
+  copper: THREE.MeshStandardMaterial;
+  chrome: THREE.MeshStandardMaterial;
+  rubber: THREE.MeshStandardMaterial;
+  ceramic: THREE.MeshStandardMaterial;
+  gaugeFace: THREE.MeshStandardMaterial;
   furnaceGlow: THREE.MeshStandardMaterial;
   fuseGlow: THREE.MeshStandardMaterial;
   batteryGlow: THREE.MeshStandardMaterial;
   notePaper: THREE.MeshStandardMaterial;
   glassDirty: THREE.MeshStandardMaterial;
+  enamelSignNormal: THREE.CanvasTexture;
+  enamelSignRough: THREE.CanvasTexture;
   contactShadowTex: THREE.CanvasTexture;
   softParticleTex: THREE.CanvasTexture;
   puddleDecalTex: THREE.CanvasTexture;
@@ -183,11 +207,11 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         // Break up identical neighboring wall blocks
         diffuseColor.rgb *= mix(0.72, 1.12, wMacro);
         diffuseColor.rgb *= mix(0.84, 1.04, wStreak);
-        // Physical rising-damp darkening & floor-contact AO along y = 0..1.15m!
-        float floorAo = smoothstep(0.0, 1.15, vIndWorldPos.y);
-        diffuseColor.rgb *= mix(0.32, 1.0, floorAo);
+        // Physical rising-damp darkening & deeper floor-contact AO along y = 0..1.35m!
+        float floorAo = smoothstep(0.0, 1.35, vIndWorldPos.y);
+        diffuseColor.rgb *= mix(0.24, 1.0, floorAo);
         // Overhead grime/soot creeping down below steel ceiling ribs
-        float ceilSoot = 1.0 - smoothstep(3.4, 8.8, vIndWorldPos.y) * 0.34;
+        float ceilSoot = 1.0 - smoothstep(3.2, 8.6, vIndWorldPos.y) * 0.42;
         diffuseColor.rgb *= ceilSoot;
         `,
       )
@@ -241,8 +265,24 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const pipeWarmTex = createPipeTextures(anisotropy, '#854b2a');
   const pipeCoolTex = createPipeTextures(anisotropy, '#385b66');
   const hazardTex = createHazardStripeTexture(anisotropy);
+  const hazardPbr = createHazardPbrMaps(anisotropy);
   const lockerDoorTex = createLockerFrontTexture(anisotropy);
+  const lockerPbr = createLouveredLockerPbr(anisotropy);
   const gateTex = createGateTexture(anisotropy);
+  const gatePbr = createCorrugatedGatePbr(anisotropy);
+  const enamelSignPbr = createEnamelSignPbr(anisotropy);
+  const machineGreenTex = createPaintedMetalTextures(anisotropy, '#325144', 5011, 0.44);
+  const craneYellowTex = createPaintedMetalTextures(anisotropy, '#b88622', 5077, 0.52);
+  const valveRedTex = createPaintedMetalTextures(anisotropy, '#9a251c', 5113, 0.42);
+  const extRedTex = createPaintedMetalTextures(anisotropy, '#8d1d17', 5171, 0.34);
+  const railYellowTex = createPaintedMetalTextures(anisotropy, '#ba8c24', 5209, 0.46);
+  const woodPlankTex = createWoodPlankTextures(anisotropy, false);
+  const woodDarkTex = createWoodPlankTextures(anisotropy, true);
+  const brassTex = createBrushedMetalTextures(anisotropy, '#b99342', '#4c462e', 6311, 0.28);
+  const copperTex = createBrushedMetalTextures(anisotropy, '#aa6238', '#335246', 6353, 0.3);
+  const chromeTex = createBrushedMetalTextures(anisotropy, '#a6b0b8', '#42474c', 6421, 0.18);
+  const rubberTex = createRubberTextures(anisotropy);
+  const gaugeFaceTex = createAnalogGaugeTexture(anisotropy);
   const contactShadowTex = createContactShadowTexture();
   const softParticleTex = createSoftParticleTexture();
   const puddleDecalTex = createPuddleDecalTexture();
@@ -460,11 +500,12 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
 
   const hazard = new THREE.MeshStandardMaterial({
     map: hazardTex,
-    normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
-    roughness: 0.66,
-    metalness: 0.28,
-    envMapIntensity: 1.08,
+    normalMap: hazardPbr.normalMap,
+    normalScale: new THREE.Vector2(1.45, 1.45),
+    roughnessMap: hazardPbr.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.24,
+    envMapIntensity: 1.15,
   });
 
   const lockerBody = new THREE.MeshStandardMaterial({
@@ -481,21 +522,160 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
 
   const lockerDoor = new THREE.MeshStandardMaterial({
     map: lockerDoorTex,
-    normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(1.3, 1.3),
-    roughness: 0.56,
-    metalness: 0.62,
-    envMapIntensity: 1.35,
+    normalMap: lockerPbr.normalMap,
+    normalScale: new THREE.Vector2(1.75, 1.75),
+    roughnessMap: lockerPbr.roughnessMap,
+    metalnessMap: lockerPbr.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.42,
   });
 
   const gateMat = new THREE.MeshStandardMaterial({
     map: gateTex,
-    normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(1.65, 1.65),
-    metalnessMap: rustTex.metalnessMap,
-    roughness: 0.72,
-    metalness: 0.88,
+    normalMap: gatePbr.normalMap,
+    normalScale: new THREE.Vector2(1.85, 1.85),
+    roughnessMap: gatePbr.roughnessMap,
+    metalnessMap: gatePbr.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.45,
+  });
+
+  const machineGreen = new THREE.MeshStandardMaterial({
+    map: machineGreenTex.map,
+    normalMap: machineGreenTex.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: machineGreenTex.roughnessMap,
+    metalnessMap: machineGreenTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.32,
+  });
+
+  const craneYellow = new THREE.MeshStandardMaterial({
+    map: craneYellowTex.map,
+    normalMap: craneYellowTex.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: craneYellowTex.roughnessMap,
+    metalnessMap: craneYellowTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.28,
+  });
+
+  const valveRed = new THREE.MeshStandardMaterial({
+    map: valveRedTex.map,
+    normalMap: valveRedTex.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: valveRedTex.roughnessMap,
+    metalnessMap: valveRedTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.35,
+  });
+
+  const extinguisherRed = new THREE.MeshStandardMaterial({
+    map: extRedTex.map,
+    normalMap: extRedTex.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: extRedTex.roughnessMap,
+    metalnessMap: extRedTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
     envMapIntensity: 1.4,
+  });
+
+  const railYellow = new THREE.MeshStandardMaterial({
+    map: railYellowTex.map,
+    normalMap: railYellowTex.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: railYellowTex.roughnessMap,
+    metalnessMap: railYellowTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.25,
+  });
+
+  const woodPlank = new THREE.MeshStandardMaterial({
+    map: woodPlankTex.map,
+    normalMap: woodPlankTex.normalMap,
+    normalScale: new THREE.Vector2(1.55, 1.55),
+    roughnessMap: woodPlankTex.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.03,
+    envMapIntensity: 0.72,
+  });
+
+  const woodDark = new THREE.MeshStandardMaterial({
+    map: woodDarkTex.map,
+    normalMap: woodDarkTex.normalMap,
+    normalScale: new THREE.Vector2(1.6, 1.6),
+    roughnessMap: woodDarkTex.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.03,
+    envMapIntensity: 0.65,
+  });
+
+  const brass = new THREE.MeshStandardMaterial({
+    map: brassTex.map,
+    normalMap: brassTex.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: brassTex.roughnessMap,
+    metalnessMap: brassTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.65,
+  });
+
+  const copper = new THREE.MeshStandardMaterial({
+    map: copperTex.map,
+    normalMap: copperTex.normalMap,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: copperTex.roughnessMap,
+    metalnessMap: copperTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.62,
+  });
+
+  const chrome = new THREE.MeshStandardMaterial({
+    map: chromeTex.map,
+    normalMap: chromeTex.normalMap,
+    normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: chromeTex.roughnessMap,
+    metalnessMap: chromeTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+    envMapIntensity: 1.75,
+  });
+
+  const rubber = new THREE.MeshStandardMaterial({
+    map: rubberTex.map,
+    normalMap: rubberTex.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: rubberTex.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.06,
+    envMapIntensity: 0.6,
+  });
+
+  const ceramic = new THREE.MeshStandardMaterial({
+    color: 0x8f8a7d,
+    normalMap: enamelSignPbr.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.24,
+    metalness: 0.08,
+    envMapIntensity: 1.55,
+  });
+
+  const gaugeFace = new THREE.MeshStandardMaterial({
+    map: gaugeFaceTex,
+    roughness: 0.28,
+    metalness: 0.08,
+    emissive: new THREE.Color(0x282112),
+    emissiveIntensity: 0.22,
+    envMapIntensity: 1.35,
   });
 
   const furnaceGlow = new THREE.MeshStandardMaterial({
@@ -548,6 +728,8 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const materials = [
     floor, wetAsphalt, puddleDecal, wallTeal, wallConcrete, wallBrick, ceiling, steelDark, steelRusted,
     diamondPlate, pipeWarm, pipeCool, hazard, lockerBody, lockerDoor, gateMat,
+    machineGreen, craneYellow, valveRed, extinguisherRed, railYellow,
+    woodPlank, woodDark, brass, copper, chrome, rubber, ceramic, gaugeFace,
     furnaceGlow, fuseGlow, batteryGlow, notePaper, glassDirty,
   ];
   const textures = [
@@ -561,7 +743,22 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     diamondTex.map, diamondTex.normalMap, diamondTex.roughnessMap, diamondTex.metalnessMap!,
     pipeWarmTex.map, pipeWarmTex.normalMap, pipeWarmTex.roughnessMap, pipeWarmTex.metalnessMap!,
     pipeCoolTex.map, pipeCoolTex.normalMap, pipeCoolTex.roughnessMap, pipeCoolTex.metalnessMap!,
-    hazardTex, lockerDoorTex, gateTex, contactShadowTex, softParticleTex, puddleDecalTex, noteTex,
+    hazardTex, hazardPbr.normalMap, hazardPbr.roughnessMap,
+    lockerDoorTex, lockerPbr.normalMap, lockerPbr.roughnessMap, lockerPbr.metalnessMap,
+    gateTex, gatePbr.normalMap, gatePbr.roughnessMap, gatePbr.metalnessMap,
+    enamelSignPbr.normalMap, enamelSignPbr.roughnessMap,
+    machineGreenTex.map, machineGreenTex.normalMap, machineGreenTex.roughnessMap, machineGreenTex.metalnessMap!,
+    craneYellowTex.map, craneYellowTex.normalMap, craneYellowTex.roughnessMap, craneYellowTex.metalnessMap!,
+    valveRedTex.map, valveRedTex.normalMap, valveRedTex.roughnessMap, valveRedTex.metalnessMap!,
+    extRedTex.map, extRedTex.normalMap, extRedTex.roughnessMap, extRedTex.metalnessMap!,
+    railYellowTex.map, railYellowTex.normalMap, railYellowTex.roughnessMap, railYellowTex.metalnessMap!,
+    woodPlankTex.map, woodPlankTex.normalMap, woodPlankTex.roughnessMap,
+    woodDarkTex.map, woodDarkTex.normalMap, woodDarkTex.roughnessMap,
+    brassTex.map, brassTex.normalMap, brassTex.roughnessMap, brassTex.metalnessMap!,
+    copperTex.map, copperTex.normalMap, copperTex.roughnessMap, copperTex.metalnessMap!,
+    chromeTex.map, chromeTex.normalMap, chromeTex.roughnessMap, chromeTex.metalnessMap!,
+    rubberTex.map, rubberTex.normalMap, rubberTex.roughnessMap,
+    gaugeFaceTex, contactShadowTex, softParticleTex, puddleDecalTex, noteTex,
   ];
 
   return {
@@ -581,11 +778,26 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     lockerBody,
     lockerDoor,
     gateMat,
+    machineGreen,
+    craneYellow,
+    valveRed,
+    extinguisherRed,
+    railYellow,
+    woodPlank,
+    woodDark,
+    brass,
+    copper,
+    chrome,
+    rubber,
+    ceramic,
+    gaugeFace,
     furnaceGlow,
     fuseGlow,
     batteryGlow,
     notePaper,
     glassDirty,
+    enamelSignNormal: enamelSignPbr.normalMap,
+    enamelSignRough: enamelSignPbr.roughnessMap,
     contactShadowTex,
     softParticleTex,
     puddleDecalTex,

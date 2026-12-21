@@ -27,6 +27,7 @@ export function evaluateIntroCutscene(
   denisUpdate: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void,
   denisSetTransform: (amt: number) => void,
   setTrenchBreak?: (amt: number) => void,
+  introVoiceStage: 0 | 1 | 2 = 0,
 ): CutsceneFrame {
   const progress = Math.min(1, Math.max(0, t / CUTSCENE_DURATION));
   denisSetTransform(0);
@@ -328,13 +329,13 @@ export function evaluateIntroCutscene(
     if (k < 0.08) fade = 1 - smooth(k / 0.08);
     else if (k > 0.92) fade = smooth((k - 0.92) / 0.08);
 
+    const showSecondIntro = introVoiceStage === 2 || (introVoiceStage === 0 && k >= 0.52);
     return {
       shotIndex: 5,
       timecode: '03:17:30 · ГЛАВНЫЙ ЦЕХ',
-      caption:
-        k < 0.5
-          ? 'Денчик: «Очнулся, Саня? Значит, не зря я эту канаву готовил.»'
-          : 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»',
+      caption: showSecondIntro
+        ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
+        : 'Денчик: «Очнулся, Саня? Значит, не зря я эту канаву готовил.»',
       progress,
       fade,
     };
@@ -358,7 +359,12 @@ export function evaluateIntroCutscene(
   return {
     shotIndex: 6,
     timecode: '03:17:35 · СМЕНА НАЧАЛАСЬ',
-    caption: 'Свет вырублен, выход заблокирован. Найди три предохранителя и запусти подстанцию на севере.',
+    caption:
+      introVoiceStage === 2
+        ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
+        : introVoiceStage === 1
+        ? 'Денчик: «Очнулся, Саня? Значит, не зря я эту канаву готовил.»'
+        : 'Свет вырублен, выход заблокирован. Найди три предохранителя и запусти подстанцию на севере.',
     progress,
     fade: k < 0.14 ? 1 - smooth(k / 0.14) : 0,
   };

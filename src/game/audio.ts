@@ -260,6 +260,7 @@ export class HorrorAudioEngine {
 
   private activeVoiceSource: AudioBufferSourceNode | null = null;
   private activeVoiceGain: GainNode | null = null;
+  private activeVoiceKey: AudioKey | null = null;
   private voiceToken = 0;
 
   private volume = 0.72;
@@ -363,52 +364,56 @@ export class HorrorAudioEngine {
       this.reverbNode.connect(this.reverbGain);
       this.reverbGain.connect(this.masterGain);
 
-      // Dedicated massive cavernous hall reverb + stereo slapback echo specifically for VOICES
+      // Subtle industrial steel-hall acoustics for VOICES (natural space, zero muddy wash!)
       this.voiceReverbNode = ctx.createConvolver();
-      this.voiceReverbNode.buffer = this.createImpulseResponse(ctx, 3.9, 1.9, true);
+      this.voiceReverbNode.buffer = this.createImpulseResponse(ctx, 1.85, 2.9, true);
       const voiceRevLp = ctx.createBiquadFilter();
       voiceRevLp.type = 'lowpass';
-      voiceRevLp.frequency.value = 3400;
+      voiceRevLp.frequency.value = 3800;
+      const voiceRevHp = ctx.createBiquadFilter();
+      voiceRevHp.type = 'highpass';
+      voiceRevHp.frequency.value = 260;
       this.voiceReverbGain = ctx.createGain();
-      this.voiceReverbGain.gain.value = 1.05;
-      this.voiceReverbNode.connect(voiceRevLp);
+      this.voiceReverbGain.gain.value = 0.36;
+      this.voiceReverbNode.connect(voiceRevHp);
+      voiceRevHp.connect(voiceRevLp);
       voiceRevLp.connect(this.voiceReverbGain);
       this.voiceReverbGain.connect(this.masterGain);
 
-      // Multi-tap industrial steel-hall slapback echo (bounces between left & right walls!)
+      // Gentle single-bounce slapback echo so words stay crystal clear inside the hall
       this.voiceEchoIn = ctx.createGain();
       this.voiceEchoIn.gain.value = 1.0;
       this.voiceEchoOut = ctx.createGain();
-      this.voiceEchoOut.gain.value = 0.85;
+      this.voiceEchoOut.gain.value = 0.2;
       this.voiceEchoOut.connect(this.masterGain);
 
       const delayL = ctx.createDelay(1.0);
-      delayL.delayTime.value = 0.255;
+      delayL.delayTime.value = 0.165;
       const delayR = ctx.createDelay(1.0);
-      delayR.delayTime.value = 0.395;
+      delayR.delayTime.value = 0.255;
 
       const echoLpL = ctx.createBiquadFilter();
       echoLpL.type = 'lowpass';
-      echoLpL.frequency.value = 2350;
+      echoLpL.frequency.value = 2400;
       const echoLpR = ctx.createBiquadFilter();
       echoLpR.type = 'lowpass';
-      echoLpR.frequency.value = 1950;
+      echoLpR.frequency.value = 2100;
 
       const echoHp = ctx.createBiquadFilter();
       echoHp.type = 'highpass';
-      echoHp.frequency.value = 210;
+      echoHp.frequency.value = 280;
 
       const fbL = ctx.createGain();
-      fbL.gain.value = 0.42;
+      fbL.gain.value = 0.16;
       const fbR = ctx.createGain();
-      fbR.gain.value = 0.38;
+      fbR.gain.value = 0.14;
 
       const hasStereoPanner = typeof ctx.createStereoPanner === 'function';
       if (hasStereoPanner) {
         const panL = ctx.createStereoPanner();
-        panL.pan.value = -0.58;
+        panL.pan.value = -0.42;
         const panR = ctx.createStereoPanner();
-        panR.pan.value = 0.58;
+        panR.pan.value = 0.42;
         this.voiceEchoIn.connect(echoHp);
         echoHp.connect(delayL);
         delayL.connect(echoLpL);
@@ -434,9 +439,9 @@ export class HorrorAudioEngine {
         fbR.connect(delayL);
       }
 
-      // Feed a touch of the slapback echoes into the massive hall reverb too!
+      // Very light tail from slapback into hall reverb
       const echoToRev = ctx.createGain();
-      echoToRev.gain.value = 0.42;
+      echoToRev.gain.value = 0.12;
       this.voiceEchoOut.connect(echoToRev);
       echoToRev.connect(this.voiceReverbNode);
 
@@ -734,9 +739,18 @@ export class HorrorAudioEngine {
       this.activeVoiceGain.disconnect();
       this.activeVoiceGain = null;
     }
+    this.activeVoiceKey = null;
   }
 
-  private routeVoice(node: AudioNode, dry = 0.88, reverbSend = 0.85, echoSend = 0.5) {
+  public isVoicePlaying(): boolean {
+    return this.activeVoiceSource !== null;
+  }
+
+  public getActiveVoiceKey(): AudioKey | null {
+    return this.activeVoiceKey;
+  }
+
+  private routeVoice(node: AudioNode, dry = 1.0, reverbSend = 0.24, echoSend = 0.12) {
     if (!this.ctx || !this.masterGain) return;
     if (dry > 0) {
       const dg = this.ctx.createGain();
@@ -799,7 +813,7 @@ export class HorrorAudioEngine {
       gain.gain.value = opts?.volume ?? 0.96;
       tail.connect(gain);
 
-      this.routeVoice(gain, opts?.dry ?? 0.88, opts?.wet ?? 0.85, opts?.echo ?? 0.48);
+      this.routeVoice(gain, opts?.dry ?? 1.0, opts?.wet ?? 0.24, opts?.echo ?? 0.12);
 
       // Duck active cassette gently so both remain intelligible if overlapping
       if (this.activeTapeSource) {
@@ -810,6 +824,7 @@ export class HorrorAudioEngine {
         if (this.activeVoiceSource === src) {
           this.activeVoiceSource = null;
           this.activeVoiceGain = null;
+          this.activeVoiceKey = null;
           if (this.activeTapeSource) {
             this.setTapeDucked(false);
           }
@@ -819,8 +834,9 @@ export class HorrorAudioEngine {
 
       this.activeVoiceSource = src;
       this.activeVoiceGain = gain;
+      this.activeVoiceKey = key;
       src.start(0);
-      opts?.onDuration?.(buf.duration + 0.55);
+      opts?.onDuration?.(buf.duration + 0.9);
     };
 
     const cached = this.buffers.get(key);
@@ -1008,7 +1024,7 @@ export class HorrorAudioEngine {
       this.activeTapeGain = radioBus;
       this.activeTapeKey = key;
       src.start(0);
-      if (onDuration) onDuration(buf.duration + 0.6);
+      if (onDuration) onDuration(buf.duration + 0.9);
     };
 
     const cached = this.buffers.get(key);
@@ -1038,42 +1054,38 @@ export class HorrorAudioEngine {
     const hasIndSample = this.loops.has('ambIndustrial');
     const hasSirenSample = this.loops.has('siren');
 
-    // Real ElevenLabs looping beds
+    // Real ElevenLabs looping beds — balanced lower and gently ducked during speech!
+    const speechDuck = this.activeVoiceSource || this.activeTapeSource ? 0.52 : 1.0;
+
     const menuLoop = this.loops.get('ambMenu');
     if (menuLoop) {
-      menuLoop.gain.gain.setTargetAtTime(inMenu ? 0.48 : 0.0, now, 0.65);
+      menuLoop.gain.gain.setTargetAtTime(inMenu ? 0.38 : 0.0, now, 0.65);
     }
 
     const darkLoop = this.loops.get('ambDark');
     if (darkLoop) {
       const darkTarget = playing
-        ? powerRestored
-          ? 0.24 + danger * 0.2
-          : 0.46 + danger * 0.24
+        ? (powerRestored ? 0.18 + danger * 0.15 : 0.34 + danger * 0.18) * speechDuck
         : inMenu
-        ? 0.14
-        : 0.28;
-      darkLoop.gain.gain.setTargetAtTime(darkTarget, now, 0.45);
+        ? 0.1
+        : 0.2 * speechDuck;
+      darkLoop.gain.gain.setTargetAtTime(darkTarget, now, 0.35);
     }
 
     const indLoop = this.loops.get('ambIndustrial');
     if (indLoop) {
       const indTarget = playing
-        ? powerRestored
-          ? 0.42 + danger * 0.16
-          : 0.09 + danger * 0.18
+        ? (powerRestored ? 0.32 + danger * 0.14 : 0.07 + danger * 0.12) * speechDuck
         : inMenu
         ? 0.0
-        : powerRestored
-        ? 0.18
-        : 0.06;
-      indLoop.gain.gain.setTargetAtTime(indTarget, now, 0.55);
+        : (powerRestored ? 0.14 : 0.05) * speechDuck;
+      indLoop.gain.gain.setTargetAtTime(indTarget, now, 0.4);
     }
 
     const sirenLoop = this.loops.get('siren');
     if (sirenLoop) {
-      const sirenTarget = powerRestored && playing ? 0.28 : powerRestored ? 0.1 : 0.0;
-      sirenLoop.gain.gain.setTargetAtTime(sirenTarget, now, 0.35);
+      const sirenTarget = (powerRestored && playing ? 0.2 : powerRestored ? 0.08 : 0.0) * speechDuck;
+      sirenLoop.gain.gain.setTargetAtTime(sirenTarget, now, 0.3);
     }
 
     // Smoothly fade procedural fallbacks down once real samples are streaming
@@ -1599,36 +1611,36 @@ export class HorrorAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Real ElevenLabs slam + scream routed straight into the massive hall reverb too!
+    // Real ElevenLabs slam + scream with tight, crisp impact (no muddy wash)
     const playedSlam = this.playSample('jumpscareSlam', {
-      volume: isMonster ? 1.0 : 0.96,
+      volume: isMonster ? 0.94 : 0.9,
       rate: isMonster ? 0.9 : 1.02,
-      wet: 0.72,
+      wet: 0.35,
     });
     const playedScream = this.playSample('jumpscareScream', {
-      volume: isMonster ? 1.0 : 0.95,
+      volume: isMonster ? 0.92 : 0.88,
       rate: isMonster ? 0.84 : 1.04,
-      wet: 0.8,
+      wet: 0.4,
       delay: 0.015,
     });
     // Second gut-punch growl/roar surge slightly after impact so the scare stays terrifying!
     this.playSample('monsterGrowl', {
-      volume: isMonster ? 0.92 : 0.78,
+      volume: isMonster ? 0.84 : 0.72,
       rate: isMonster ? 0.82 : 1.08,
-      wet: 0.9,
+      wet: 0.45,
       delay: 0.16,
     });
 
     // Always layer brutal sub-bass chest punch + screeching discordant metal horror chord!
     const shaper = ctx.createWaveShaper();
-    shaper.curve = this.createDistortionCurve(isMonster ? 64 : 46);
+    shaper.curve = this.createDistortionCurve(isMonster ? 54 : 40);
     shaper.oversample = '2x';
     const stingBus = ctx.createGain();
-    const stingVol = playedSlam || playedScream ? 0.56 : 0.95;
+    const stingVol = playedSlam || playedScream ? 0.44 : 0.85;
     stingBus.gain.setValueAtTime(stingVol, now);
-    stingBus.gain.exponentialRampToValueAtTime(0.001, now + 2.25);
+    stingBus.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
     stingBus.connect(shaper);
-    this.routeVoice(shaper, 0.82, 0.92, 0.45);
+    this.routeVoice(shaper, 0.82, 0.35, 0.18);
 
     // Double sub-bass chest slam (impact + rattle hit)
     [0, 0.24].forEach((offset, idx) => {
@@ -1823,31 +1835,31 @@ export class HorrorAudioEngine {
         const d = Math.max(0, Math.min(1, distanceFactor));
         if (speaker === 'Монстр Денис') {
           this.playCharacterVoiceKey(key, {
-            volume: 1.0 - d * 0.14,
-            dry: 0.9 - d * 0.28,
-            wet: 0.98 + d * 0.22,
-            echo: 0.68 + d * 0.22,
-            lowpassHz: 15000 - d * 10500,
+            volume: 0.96 - d * 0.12,
+            dry: 1.0 - d * 0.18,
+            wet: 0.34 + d * 0.18,
+            echo: 0.2 + d * 0.12,
+            lowpassHz: 16000 - d * 8500,
             onDuration,
             onEnded,
           });
         } else if (speaker === 'Денчик') {
           this.playCharacterVoiceKey(key, {
-            volume: 0.98 - d * 0.16,
-            dry: 0.86 - d * 0.3,
-            wet: 0.86 + d * 0.26,
-            echo: 0.52 + d * 0.26,
-            lowpassHz: 15000 - d * 11000,
+            volume: 0.95 - d * 0.14,
+            dry: 1.0 - d * 0.2,
+            wet: 0.24 + d * 0.18,
+            echo: 0.12 + d * 0.12,
+            lowpassHz: 16000 - d * 9000,
             onDuration,
             onEnded,
           });
         } else {
-          // Саня (shout inside huge factory hall)
+          // Саня (shout inside factory hall, crisp & clear)
           this.playCharacterVoiceKey(key, {
-            volume: 0.94,
-            dry: 0.94,
-            wet: 0.62,
-            echo: 0.34,
+            volume: 0.92,
+            dry: 1.0,
+            wet: 0.16,
+            echo: 0.08,
             onDuration,
             onEnded,
           });

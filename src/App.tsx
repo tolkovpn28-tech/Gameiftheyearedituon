@@ -82,6 +82,10 @@ export default function App() {
   const [engineReady, setEngineReady] = useState(false);
   const [hideLoader, setHideLoader] = useState(false);
   const [loadPhase, setLoadPhase] = useState('Подготовка цехов и освещения...');
+  const [transitionActive, setTransitionActive] = useState(false);
+  const [transitionOpaque, setTransitionOpaque] = useState(false);
+  const [transitionLabel, setTransitionLabel] = useState('ЗАВОД №13 · 03:17');
+  const transitionTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -126,11 +130,39 @@ export default function App() {
       cancelAnimationFrame(raf);
       if (startTimer !== null) window.clearTimeout(startTimer);
       if (hideTimer !== null) window.clearTimeout(hideTimer);
+      transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      transitionTimersRef.current = [];
       engine?.dispose();
       engineRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleStartWithTransition = (withCutscene: boolean) => {
+    if (transitionActive) return;
+    transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+    transitionTimersRef.current = [];
+
+    setTransitionLabel(withCutscene ? '24.10.2007 · 03:17 · ВЪЕЗД НА ЗАВОД' : '24.10.2007 · 03:17 · НАЧАЛО СМЕНЫ');
+    setTransitionActive(true);
+    // Yield a frame so the curtain mounts at opacity 0 and then smoothly fades to black
+    requestAnimationFrame(() => {
+      setTransitionOpaque(true);
+      const t1 = window.setTimeout(() => {
+        engineRef.current?.startNewGame(withCutscene);
+        // Hold briefly behind black so the first cutscene/gameplay frames render seamlessly
+        const t2 = window.setTimeout(() => {
+          setTransitionOpaque(false);
+          const t3 = window.setTimeout(() => {
+            setTransitionActive(false);
+          }, 560);
+          transitionTimersRef.current.push(t3);
+        }, 260);
+        transitionTimersRef.current.push(t2);
+      }, 420);
+      transitionTimersRef.current.push(t1);
+    });
+  };
 
   const handleUpdateSettings = (next: GameSettings) => {
     setSettings(next);
@@ -197,11 +229,28 @@ export default function App() {
       <GameScreens
         hud={hud}
         settings={settings}
-        onStartGame={(withCutscene) => engineRef.current?.startNewGame(withCutscene)}
+        onStartGame={handleStartWithTransition}
         onResume={() => engineRef.current?.resumeGame()}
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onUpdateSettings={handleUpdateSettings}
       />
+
+      {/* Smooth Cinematic Shift Transition Curtain (prevents hitch when entering game/cutscene) */}
+      {transitionActive && (
+        <div
+          className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#040608] text-[#ece7dc] transition-opacity ease-out ${
+            transitionOpaque ? 'opacity-100 duration-400 pointer-events-auto' : 'opacity-0 duration-550 pointer-events-none'
+          }`}
+        >
+          <div className="w-28 h-[2px] mb-4" style={{ background: 'repeating-linear-gradient(-45deg, #c99d57 0px, #c99d57 6px, #1a1a1a 6px, #1a1a1a 12px)' }} />
+          <div className="text-[11px] sm:text-xs font-mono-num tracking-[0.28em] text-[#c99d57] uppercase mb-2 text-center px-4">
+            {transitionLabel}
+          </div>
+          <div className="font-display text-lg sm:text-2xl tracking-[0.14em] text-[#ece7dc]/95">
+            ЗАВОД №13
+          </div>
+        </div>
+      )}
 
       {/* Smooth Soviet Terminal Loading Curtain (cross-fades cleanly after GPU warm-up frames) */}
       {!hideLoader && (

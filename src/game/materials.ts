@@ -243,29 +243,29 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const floor = new THREE.MeshPhysicalMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(0.58, 0.58),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: floorTex.roughnessMap,
-    roughness: 0.92,
-    metalness: 0.05,
-    clearcoat: 0.58,
-    clearcoatRoughness: 0.15,
-    envMapIntensity: 1.35,
+    roughness: 0.9,
+    metalness: 0.04,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 1.25,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v3', 0.55);
+  applyWetFloorShader(floor, 'ind_wet_floor_v4', 0.58);
 
   // Rain-slick exterior asphalt road
   const wetAsphalt = new THREE.MeshPhysicalMaterial({
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(0.45, 0.45),
     roughnessMap: asphaltTex.roughnessMap,
     roughness: 0.9,
-    metalness: 0.06,
-    clearcoat: 0.56,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 1.45,
+    metalness: 0.05,
+    clearcoat: 0.48,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.2,
   });
-  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v2', 0.48);
+  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v3', 0.5);
 
   // Smooth standing oil/water puddle decal with calm sheen (no harsh mirror aliasing)
   const puddleDecal = new THREE.MeshPhysicalMaterial({
@@ -290,7 +290,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallTeal = new THREE.MeshStandardMaterial({
     map: wallTealTex.map,
     normalMap: wallTealTex.normalMap,
-    normalScale: new THREE.Vector2(0.68, 0.68),
+    normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: wallTealTex.roughnessMap,
     roughness: 0.88,
     metalness: 0.08,
@@ -301,7 +301,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallConcrete = new THREE.MeshStandardMaterial({
     map: wallConcTex.map,
     normalMap: wallConcTex.normalMap,
-    normalScale: new THREE.Vector2(0.68, 0.68),
+    normalScale: new THREE.Vector2(0.78, 0.78),
     roughnessMap: wallConcTex.roughnessMap,
     roughness: 0.9,
     metalness: 0.06,
@@ -312,11 +312,11 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallBrick = new THREE.MeshStandardMaterial({
     map: wallBrickTex.map,
     normalMap: wallBrickTex.normalMap,
-    normalScale: new THREE.Vector2(0.88, 0.88),
+    normalScale: new THREE.Vector2(0.92, 0.92),
     roughnessMap: wallBrickTex.roughnessMap,
     roughness: 0.94,
     metalness: 0.04,
-    envMapIntensity: 0.75,
+    envMapIntensity: 0.8,
   });
   applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v3');
 
@@ -324,11 +324,11 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const ceiling = new THREE.MeshStandardMaterial({
     map: ceilTex.map,
     normalMap: ceilTex.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
+    normalScale: new THREE.Vector2(0.82, 0.82),
     roughnessMap: ceilTex.roughnessMap,
     roughness: 0.9,
-    metalness: 0.16,
-    envMapIntensity: 0.8,
+    metalness: 0.14,
+    envMapIntensity: 0.82,
   });
   applyCeilingWeatheringShader(ceiling);
 
@@ -336,22 +336,22 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const steelDark = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.64, 0.64),
+    normalScale: new THREE.Vector2(0.72, 0.72),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    color: 0x7b8c98,
-    roughness: 0.88,
+    color: 0x9aaab6,
+    roughness: 0.86,
     metalness: 0.92,
-    envMapIntensity: 1.48,
+    envMapIntensity: 1.45,
   });
 
   const steelRusted = new THREE.MeshStandardMaterial({
     map: rustTex.map,
     normalMap: rustTex.normalMap,
-    normalScale: new THREE.Vector2(0.72, 0.72),
+    normalScale: new THREE.Vector2(0.78, 0.78),
     roughnessMap: rustTex.roughnessMap,
     metalnessMap: rustTex.metalnessMap,
-    roughness: 0.92,
+    roughness: 0.9,
     metalness: 0.88,
     envMapIntensity: 1.38,
   });
@@ -359,12 +359,12 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const diamondPlate = new THREE.MeshStandardMaterial({
     map: diamondTex.map,
     normalMap: diamondTex.normalMap,
-    normalScale: new THREE.Vector2(0.84, 0.84),
+    normalScale: new THREE.Vector2(0.85, 0.85),
     roughnessMap: diamondTex.roughnessMap,
     metalnessMap: diamondTex.metalnessMap,
-    roughness: 0.86,
+    roughness: 0.82,
     metalness: 0.94,
-    envMapIntensity: 1.55,
+    envMapIntensity: 1.5,
   });
 
   const pipeWarm = new THREE.MeshStandardMaterial({

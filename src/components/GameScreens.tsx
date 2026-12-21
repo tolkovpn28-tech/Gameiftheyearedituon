@@ -127,61 +127,90 @@ export function GameScreens({
     </div>
   );
 
-  // --- MAIN MENU (responsive for both desktop & short phone-landscape screens!) ---
+  // --- MAIN MENU (atmospheric Soviet industrial horror over live 3D factory scene) ---
   if (hud.phase === 'menu') {
     return (
       <div
-        className="pointer-events-auto fixed inset-0 z-30 flex items-center px-5 py-3 sm:px-10 sm:py-5 lg:px-16 overflow-hidden"
+        className="pointer-events-auto fixed inset-0 z-30 flex items-center px-5 py-3 sm:px-10 sm:py-6 lg:px-16 overflow-hidden"
         style={{
           background:
-            'linear-gradient(92deg, rgba(4,7,10,0.92) 0%, rgba(4,7,10,0.72) 42%, rgba(4,7,10,0.14) 100%)',
+            'linear-gradient(96deg, rgba(4,7,10,0.94) 0%, rgba(5,8,12,0.82) 38%, rgba(5,8,12,0.28) 68%, rgba(4,6,8,0.18) 100%)',
         }}
       >
+        {/* Ultra-subtle industrial CRT scanline veil */}
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.16]"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.5) 0px, rgba(0,0,0,0.5) 1px, transparent 1px, transparent 4px)',
+          }}
+        />
+        {/* Left amber vertical accent rule */}
+        <div
+          className="pointer-events-none hidden sm:block absolute left-0 top-0 bottom-0 w-1.5 opacity-85"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(191,44,36,0) 0%, rgba(201,157,87,0.8) 22%, rgba(191,44,36,0.9) 74%, rgba(191,44,36,0) 100%)',
+          }}
+        />
+
         {showSettings ? (
-          <div className="w-full flex items-center justify-center">
+          <div className="relative z-10 w-full flex items-center justify-center">
             {renderSettingsPanel()}
           </div>
         ) : (
-          <div className="flex flex-col justify-between h-full max-h-[540px] w-full max-w-xl py-1 sm:py-3">
-            {/* Top metadata line */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-xs font-mono-num text-[#c99d57] tracking-widest uppercase">
-              <span>ГЛАВА 1</span>
-              <span aria-hidden="true" className="text-white/30">·</span>
-              <span>24.10.2007</span>
-              <span aria-hidden="true" className="text-white/30">·</span>
-              <span>03:17</span>
-              <span aria-hidden="true" className="text-white/30">·</span>
-              <span>ЗАВОД №13</span>
+          <div className="relative z-10 flex flex-col justify-between h-full max-h-[560px] w-full max-w-xl py-1 sm:py-4">
+            {/* Top dossier line */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-xs font-mono-num text-[#c99d57] tracking-[0.2em] uppercase">
+                <span className="inline-block w-1.5 h-1.5 bg-[#bf2c24]" />
+                <span>ГЛАВА I</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span>24.10.2007</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span>03:17</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span className="text-[#d4dce1]">ЗАВОД №13</span>
+              </div>
+              <div
+                className="w-36 sm:w-48 h-[3px] opacity-85"
+                style={{
+                  background:
+                    'repeating-linear-gradient(-45deg, #c99d57 0px, #c99d57 6px, rgba(12,16,20,0.9) 6px, rgba(12,16,20,0.9) 12px)',
+                }}
+              />
             </div>
 
             {/* Center title & atmospheric synopsis */}
-            <div className="flex flex-col gap-2 sm:gap-4 my-auto py-1">
+            <div className="flex flex-col gap-2.5 sm:gap-4 my-auto py-1">
               <h1
-                className="font-display leading-[0.98] tracking-wide text-[#ece7dc]"
+                className="font-display leading-[0.94] tracking-[0.04em] text-[#f0ebe0] uppercase"
                 style={{
-                  fontSize: 'clamp(1.75rem, min(6.2vw, 11.2vh), 4.25rem)',
-                  textShadow: '0 6px 28px rgba(0, 0, 0, 0.75)',
+                  fontSize: 'clamp(1.85rem, min(6.5vw, 11.4vh), 4.4rem)',
+                  textShadow: '0 8px 34px rgba(0, 0, 0, 0.85), 0 0 28px rgba(191, 44, 36, 0.16)',
                 }}
               >
                 ДЕНИС:
                 <br />
-                <span className="text-[#c99d57]">ПОСЛЕДНЯЯ</span> СМЕНА
+                <span className="text-[#c99d57]">ПОСЛЕДНЯЯ</span>
+                <br className="hidden sm:block" />{' '}
+                <span className="text-[#ece7dc]">СМЕНА</span>
               </h1>
 
               <p
-                className="text-[#c4ccd1] leading-snug sm:leading-relaxed max-w-md"
-                style={{ fontSize: 'clamp(0.76rem, min(1.8vw, 3.2vh), 0.98rem)' }}
+                className="text-[#bfc8cf] leading-snug sm:leading-relaxed max-w-md border-l-2 border-[#bf2c24]/65 pl-3"
+                style={{ fontSize: 'clamp(0.76rem, min(1.8vw, 3.1vh), 0.96rem)' }}
               >
                 Связь с ночной бригадой оборвалась в 03:17. Ворота проходной заперты изнутри,
                 домны ещё тлеют — и в темноте цеха кто-то ходит.
               </p>
 
-              {/* Clean bordered action bar (never wraps awkwardly or floats unstyled) */}
-              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1 sm:pt-2">
+              {/* Primary industrial action bar */}
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1.5 sm:pt-2">
                 <button
                   type="button"
                   onClick={() => onStartGame(true)}
-                  className="px-5 py-2 sm:px-7 sm:py-3 font-display text-xs sm:text-sm tracking-wider bg-[#bf2c24] text-[#ece7dc] border border-[#ff6b5c]/35 hover:bg-[#d6362c] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-6 py-2.5 sm:px-8 sm:py-3.5 font-display text-xs sm:text-sm tracking-[0.12em] uppercase bg-[#bf2c24] text-[#f3eee4] border border-[#ff7b6b]/45 hover:bg-[#d8382e] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 shadow-[0_8px_28px_rgba(191,44,36,0.34)]"
                   style={{ borderRadius: '2px' }}
                 >
                   Начать смену
@@ -189,7 +218,7 @@ export function GameScreens({
                 <button
                   type="button"
                   onClick={() => onStartGame(false)}
-                  className="px-4 py-2 sm:px-5 sm:py-3 text-xs sm:text-sm font-medium border border-[#c99d57]/50 text-[#ece7dc] bg-[#0b1116]/90 hover:bg-[#162029] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-4 py-2.5 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-medium border border-[#c99d57]/55 text-[#ece7dc] bg-[#0b1116]/90 hover:bg-[#17212b] hover:border-[#c99d57] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
                   style={{ borderRadius: '2px' }}
                 >
                   Без вступления
@@ -197,7 +226,7 @@ export function GameScreens({
                 <button
                   type="button"
                   onClick={() => setShowSettings(true)}
-                  className="px-4 py-2 sm:px-5 sm:py-3 text-xs sm:text-sm font-medium border border-white/22 text-[#dce2e6] bg-[#0b1116]/85 hover:border-[#c99d57]/60 hover:text-[#ece7dc] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-4 py-2.5 sm:px-5 sm:py-3.5 text-xs sm:text-sm font-medium border border-white/22 text-[#d7dfe4] bg-[#0b1116]/85 hover:border-[#c99d57]/60 hover:text-[#ece7dc] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
                   style={{ borderRadius: '2px' }}
                 >
                   Настройки
@@ -207,16 +236,18 @@ export function GameScreens({
             </div>
 
             {/* Bottom compact record strip */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-2 text-[10px] sm:text-xs font-mono-num text-[#98a2ab] border-t border-white/12">
-              <span>Записки: {hud.notesRead}/{hud.notesTotal}</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-2.5 text-[10px] sm:text-xs font-mono-num text-[#98a2ab] border-t border-white/12">
+              <span>Записки: <strong className="text-[#ece7dc] font-normal">{hud.notesRead}/{hud.notesTotal}</strong></span>
               {hud.bestTimeSeconds !== null && (
                 <>
-                  <span aria-hidden="true">·</span>
+                  <span aria-hidden="true" className="text-white/25">·</span>
                   <span className="text-[#6fe39c]">Рекорд: {formatTime(hud.bestTimeSeconds)}</span>
                 </>
               )}
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline text-[#7a868e]">ПК / Android</span>
+              <span aria-hidden="true" className="hidden sm:inline text-white/25">·</span>
+              <span className="hidden sm:inline text-[#7a868e]">WASD · Мышь · F · E · C · Q</span>
+              <span aria-hidden="true" className="sm:hidden text-white/25">·</span>
+              <span className="sm:hidden text-[#7a868e]">Сенсорное управление</span>
             </div>
           </div>
         )}

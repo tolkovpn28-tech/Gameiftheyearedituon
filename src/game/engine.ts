@@ -196,6 +196,7 @@ export class FactoryGameEngine {
   private ladderClimbPlayed = false;
   private ladderClimbSecondPlayed = false;
   private introDenisVoicePlayed = false;
+  private introVoiceStage: 0 | 1 | 2 = 0;
   private exhaustedGroanCooldown = 0;
   private lastCutsceneFrame: CutsceneFrame | null = null;
   private hudEmitAccum = 0;
@@ -351,7 +352,7 @@ export class FactoryGameEngine {
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.30;
+      this.scene.environmentIntensity = 0.3;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -369,8 +370,8 @@ export class FactoryGameEngine {
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
-    // Fast dynamic light pool (6 lights on touch/mobile GPUs for smooth FPS, 8 on desktop!)
-    const lightPoolCount = this.isTouchHardware ? 6 : 8;
+    // Fast dynamic light pool (5 lights on touch/mobile GPUs for smooth FPS, 8 on desktop!)
+    const lightPoolCount = this.isTouchHardware ? 5 : 8;
     for (let i = 0; i < lightPoolCount; i++) {
       const pl = new THREE.PointLight(0xffffff, 0, 32, 1.8);
       this.scene.add(pl);
@@ -463,32 +464,41 @@ export class FactoryGameEngine {
   private getTargetPixelRatio(): number {
     const dpr = window.devicePixelRatio || 1;
     if (this.isTouchHardware) {
-      if (this.settings.quality === 'low') return Math.min(0.85, dpr);
-      if (this.settings.quality === 'medium') return Math.min(1.0, dpr);
-      return Math.min(1.2, dpr);
+      if (this.settings.quality === 'low') return Math.min(0.8, dpr);
+      if (this.settings.quality === 'medium') return Math.min(0.95, dpr);
+      return Math.min(1.15, dpr);
     }
     if (this.settings.quality === 'low') return Math.min(1, dpr);
-    if (this.settings.quality === 'medium') return Math.min(1.25, dpr);
-    return Math.min(1.65, dpr);
+    if (this.settings.quality === 'medium') return Math.min(1.2, dpr);
+    return Math.min(1.5, dpr);
+  }
+
+  private shouldEnableBloom(): boolean {
+    if (this.isSoftwareGl || this.settings.quality === 'low') return false;
+    if (this.isTouchHardware && this.settings.quality !== 'high') return false;
+    return true;
   }
 
   private setupPostProcessing() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    const pr = this.renderer.getPixelRatio();
     this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Half-resolution bloom restricted to true bright light fixtures/signs/furnaces
+    // Half-resolution bloom (disabled on low quality & mobile med/low for crisp 60fps!)
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      this.settings.quality === 'low' ? 0.12 : 0.26,
-      0.46,
-      0.82,
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.45)), Math.max(1, Math.floor(h * 0.45))),
+      this.settings.quality === 'medium' ? 0.2 : 0.24,
+      0.42,
+      0.84,
     );
+    this.bloomPass.enabled = this.shouldEnableBloom();
     this.composer.addPass(this.bloomPass);
 
     this.postPass = new ShaderPass(HorrorPostShader);
-    const pr = this.renderer.getPixelRatio();
     this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
     this.postPass.uniforms.uSharp.value = 0.0;
     this.postPass.uniforms.uGrain.value = 0.0;
@@ -524,6 +534,7 @@ export class FactoryGameEngine {
     this.ladderClimbPlayed = false;
     this.ladderClimbSecondPlayed = false;
     this.introDenisVoicePlayed = false;
+    this.introVoiceStage = 0;
     this.exhaustedGroanCooldown = 0;
     this.audio.stopTapeVoice();
     this.audio.stopCharacterVoice();
@@ -769,15 +780,21 @@ export class FactoryGameEngine {
     this.audio.setVolume(next.volume);
     this.audio.setVoiceEnabled(next.voiceEnabled);
     if (!this.isSoftwareGl) {
-      this.renderer.setPixelRatio(this.getTargetPixelRatio());
+      const pr = this.getTargetPixelRatio();
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      this.renderer.setPixelRatio(pr);
       this.renderer.shadowMap.enabled = next.quality !== 'low';
+      this.flashlight.castShadow = next.quality !== 'low';
+      if (this.composer) {
+        this.composer.setPixelRatio(pr);
+        this.composer.setSize(w, h);
+      }
       if (this.bloomPass) {
-        this.bloomPass.strength = next.quality === 'low' ? 0.12 : next.quality === 'medium' ? 0.22 : 0.26;
+        this.bloomPass.enabled = this.shouldEnableBloom();
+        this.bloomPass.strength = next.quality === 'medium' ? 0.2 : 0.24;
       }
       if (this.postPass) {
-        const w = this.container.clientWidth || window.innerWidth;
-        const h = this.container.clientHeight || window.innerHeight;
-        const pr = this.renderer.getPixelRatio();
         this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
         this.postPass.uniforms.uSharp.value = 0.0;
         this.postPass.uniforms.uGrain.value = 0.0;
@@ -832,8 +849,9 @@ export class FactoryGameEngine {
   ) {
     if (!this.settings.subtitlesEnabled && speaker !== 'Завод' && speaker !== 'Кассета') return;
     this.subtitle = { speaker, text, urgent };
-    const maxDur = speaker === 'Кассета' ? 14.0 : 6.2;
-    this.subtitleTimer = Math.max(3.6, Math.min(maxDur, text.length * 0.08));
+    // Comfortable Russian reading duration (kept alive even longer when MP3 reports exact duration!)
+    const maxDur = speaker === 'Кассета' ? 24.0 : 12.0;
+    this.subtitleTimer = Math.max(4.6, Math.min(maxDur, text.length * 0.12));
     if (speaker === 'Денчик' || speaker === 'Монстр Денис' || speaker === 'Саня') {
       const dist =
         speaker === 'Саня'
@@ -845,7 +863,7 @@ export class FactoryGameEngine {
         text,
         speaker,
         (dur) => {
-          this.subtitleTimer = Math.max(this.subtitleTimer, dur);
+          this.subtitleTimer = Math.max(4.2, dur);
         },
         undefined,
         dist,
@@ -857,17 +875,18 @@ export class FactoryGameEngine {
   private onResize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const pr = this.renderer.getPixelRatio();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     if (this.composer) {
+      this.composer.setPixelRatio(pr);
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.45)), Math.max(1, Math.floor(h * 0.45)));
     }
     if (this.postPass) {
-      const pr = this.renderer.getPixelRatio();
       this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
     }
   };
@@ -1195,7 +1214,7 @@ export class FactoryGameEngine {
           this.audio.playCharacterVoiceKey('sanya_diary', {
             volume: 0.96,
             dry: 1.0,
-            wet: 0.22,
+            wet: 0.06,
             echo: 0.0,
           });
         }
@@ -1259,8 +1278,8 @@ export class FactoryGameEngine {
     if (strong || this.denisState !== 'hunt') {
       this.denisState = 'investigate';
       this.denisAlertTimer = 9.5;
-      if (this.denisLineCooldown <= 0) {
-        this.denisLineCooldown = 7.5;
+      if (this.denisLineCooldown <= 0 && (strong || (!this.audio.isVoicePlaying() && this.audio.getActiveTapeKey() === null))) {
+        this.denisLineCooldown = 8.5;
         const pool = this.denisForm === 'monster' ? MONSTER_HUNT_LINES : DENIS_INVESTIGATE_LINES;
         this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)], true);
       }
@@ -1333,8 +1352,8 @@ export class FactoryGameEngine {
         this.denisPathTimer = 1.6;
         if (this.denisPath.length === 0) this.pickNextPatrolTarget();
       }
-      if (this.denisLineCooldown <= 0 && distToPlayer < 34) {
-        this.denisLineCooldown = 14 + Math.random() * 6;
+      if (this.denisLineCooldown <= 0 && distToPlayer < 34 && !this.audio.isVoicePlaying() && this.audio.getActiveTapeKey() === null) {
+        this.denisLineCooldown = 15 + Math.random() * 6;
         const pool = isMonster ? MONSTER_PATROL_LINES : DENIS_PATROL_LINES;
         this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)]);
       }
@@ -1349,8 +1368,8 @@ export class FactoryGameEngine {
         if (this.denisState === 'investigate') {
           this.denisState = 'search';
           this.denisAlertTimer = 5.0;
-          if (this.denisLineCooldown <= 0) {
-            this.denisLineCooldown = 9.0;
+          if (this.denisLineCooldown <= 0 && !this.audio.isVoicePlaying() && this.audio.getActiveTapeKey() === null) {
+            this.denisLineCooldown = 10.0;
             const pool = isMonster ? MONSTER_PATROL_LINES : DENIS_SEARCH_LINES;
             this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)]);
           }
@@ -1797,9 +1816,9 @@ export class FactoryGameEngine {
       }
     }
 
-    // Re-sort nearest active light fixtures ~6.5x/sec instead of allocating/sorting every single frame!
+    // Re-sort nearest active light fixtures ~4.5x/sec instead of allocating/sorting every single frame!
     this.lightSortAccum += dt;
-    if (this.lightSortAccum >= 0.15 || this.sortedLightEntries.length === 0) {
+    if (this.lightSortAccum >= 0.22 || this.sortedLightEntries.length === 0) {
       this.lightSortAccum = 0;
       this.sortedLightEntries = [...this.factory.animatedLights].sort((a, b) => {
         const da = (a.x - cx) * (a.x - cx) + (a.z - cz) * (a.z - cz);
@@ -2320,18 +2339,25 @@ export class FactoryGameEngine {
       }
       if (this.cutsceneTime >= 21.4 && !this.introDenisVoicePlayed) {
         this.introDenisVoicePlayed = true;
+        this.introVoiceStage = 1;
         this.audio.playCharacterVoiceKey('denis_intro_1', {
-          volume: 1.0,
-          dry: 0.85,
-          wet: 0.92,
-          echo: 0.54,
+          volume: 0.98,
+          dry: 1.0,
+          wet: 0.24,
+          echo: 0.12,
           onEnded: () => {
             if (this.phase === 'cutscene') {
+              this.introVoiceStage = 2;
               this.audio.playCharacterVoiceKey('denis_intro_2', {
-                volume: 1.0,
-                dry: 0.85,
-                wet: 0.92,
-                echo: 0.54,
+                volume: 0.98,
+                dry: 1.0,
+                wet: 0.24,
+                echo: 0.12,
+                onEnded: () => {
+                  if (this.phase === 'cutscene') {
+                    this.introVoiceStage = 0;
+                  }
+                },
               });
             }
           },
@@ -2352,6 +2378,7 @@ export class FactoryGameEngine {
         this.denis.updateAnimation,
         this.denis.setTransform,
         this.factory.setTrenchBreak,
+        this.introVoiceStage,
       );
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;

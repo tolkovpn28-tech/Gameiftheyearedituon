@@ -214,6 +214,13 @@ export function buildFactoryScene(
     map.propColliders.push({ minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz });
   };
 
+  // Rotation-aware AABB collider matching rotated local (hw along X, hd along Z)
+  const addRotCollider = (x: number, z: number, hw: number, hd: number, rotY: number) => {
+    const c = Math.abs(Math.cos(rotY));
+    const s = Math.abs(Math.sin(rotY));
+    addCollider(x, z, c * hw + s * hd, s * hw + c * hd);
+  };
+
   // Grounding contact shadow disc helper
   const shadowMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -247,7 +254,7 @@ export function buildFactoryScene(
     root.add(flange);
   };
 
-  // Helper: soft-fade volumetric light cone ShaderMaterial (fades vertically & at grazing edges — no hard triangle outlines!)
+  // Helper: whisper-soft volumetric air haze ShaderMaterial (zero rigid paper-cone edges!)
   const makeVolumetricConeMat = (colorHex: number, peakOpacity: number): THREE.ShaderMaterial =>
     trackMat(
       new THREE.ShaderMaterial({
@@ -276,9 +283,9 @@ export function buildFactoryScene(
           void main() {
             vec3 n = normalize(vNormalView);
             vec3 v = normalize(vViewPos);
-            float edgeFade = pow(abs(dot(n, v)), 2.25);
-            float bottomFade = smoothstep(0.0, 0.42, vUv.y);
-            float topFade = smoothstep(1.0, 0.78, vUv.y);
+            float edgeFade = pow(abs(dot(n, v)), 4.6);
+            float bottomFade = smoothstep(0.0, 0.72, vUv.y);
+            float topFade = smoothstep(1.0, 0.62, vUv.y);
             float alpha = uOpacity * edgeFade * bottomFade * topFade;
             gl_FragColor = vec4(uColor, alpha);
           }
@@ -296,9 +303,10 @@ export function buildFactoryScene(
   const centerX = (map.width - 1) * CELL_SIZE * 0.5;
   const centerZ = (map.height - 1) * CELL_SIZE * 0.5;
 
-  mats.floor.map!.repeat.set(map.width * 0.65, map.height * 0.65);
-  mats.floor.normalMap!.repeat.set(map.width * 0.65, map.height * 0.65);
-  mats.floor.roughnessMap!.repeat.set(map.width * 0.65, map.height * 0.65);
+  // Larger poured Soviet concrete slab scale (stops noisy waffle/cobblestone repetition!)
+  mats.floor.map!.repeat.set(map.width * 0.36, map.height * 0.36);
+  mats.floor.normalMap!.repeat.set(map.width * 0.36, map.height * 0.36);
+  mats.floor.roughnessMap!.repeat.set(map.width * 0.36, map.height * 0.36);
 
   // Cut a real 3D opening through the concrete floor slab for the South Lobby maintenance trench
   const trenchPos = map.cellToWorld(14.5, 30.8);
@@ -667,16 +675,71 @@ export function buildFactoryScene(
         m.computeBoundingSphere();
         root.add(m);
       });
+
+      // 6. Single-draw-call baked floor-wall Ambient Occlusion shadow crease along every wall base!
+      const aoCanvas = document.createElement('canvas');
+      aoCanvas.width = 16;
+      aoCanvas.height = 64;
+      const aoCtx = aoCanvas.getContext('2d');
+      if (aoCtx) {
+        const g = aoCtx.createLinearGradient(0, 0, 0, 64);
+        g.addColorStop(0.0, 'rgba(2, 4, 6, 0.72)');
+        g.addColorStop(0.32, 'rgba(2, 4, 6, 0.34)');
+        g.addColorStop(1.0, 'rgba(2, 4, 6, 0.0)');
+        aoCtx.fillStyle = g;
+        aoCtx.fillRect(0, 0, 16, 64);
+      }
+      const aoTex = new THREE.CanvasTexture(aoCanvas);
+      signTextures.push(aoTex);
+      aoTex.colorSpace = THREE.SRGBColorSpace;
+      const aoGeo = trackGeo(new THREE.PlaneGeometry(CELL_SIZE + 0.16, 1.48));
+      aoGeo.rotateX(-Math.PI / 2);
+      aoGeo.translate(0, 0, 0.74); // extends outward from wall edge (+Z)
+      const aoMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: aoTex,
+          transparent: true,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+      );
+      const aoInst = new THREE.InstancedMesh(aoGeo, aoMat, pilCount);
+      for (let i = 0; i < faces.length; i++) {
+        const f = faces[i];
+        dummy.position.set(f.wx + f.nx * 0.02, 0.014, f.wz + f.nz * 0.02);
+        dummy.rotation.set(0, f.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        aoInst.setMatrixAt(i, dummy.matrix);
+      }
+      aoInst.instanceMatrix.needsUpdate = true;
+      aoInst.computeBoundingSphere();
+      root.add(aoInst);
     }
   }
 
-  // Lower ceiling slabs over side wings (makes Главный цех tower overhead!)
+  // Lower ceiling slabs over side wings — world-meter UVs prevent stretched waffle moiré!
+  const ceilRepX = map.width * 0.5;
+  const ceilRepZ = map.height * 0.5;
   const addRoofSlab = (x0: number, z0: number, x1: number, z1: number, y: number) => {
     const p0 = map.cellToWorld(x0, z0);
     const p1 = map.cellToWorld(x1, z1);
     const w = p1.x - p0.x + CELL_SIZE;
     const d = p1.z - p0.z + CELL_SIZE;
-    const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.35, d)), mats.ceiling);
+    const geo = trackGeo(new THREE.BoxGeometry(w, 0.35, d));
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    const scaleU = (w / (totalW + 8)) * (1 / Math.max(0.01, 1));
+    const scaleV = (d / (totalH + 8)) * (1 / Math.max(0.01, 1));
+    for (let i = 0; i < uv.count; i++) {
+      // Scale BoxGeometry face UVs proportionally to Main Hall slab so tile size matches everywhere!
+      uv.setXY(i, uv.getX(i) * scaleU, uv.getY(i) * scaleV);
+    }
+    uv.needsUpdate = true;
+    void ceilRepX;
+    void ceilRepZ;
+    const slab = new THREE.Mesh(geo, mats.ceiling);
     slab.position.set((p0.x + p1.x) * 0.5, y + 0.175, (p0.z + p1.z) * 0.5);
     root.add(slab);
   };
@@ -863,12 +926,21 @@ export function buildFactoryScene(
   craneTrolley.add(craneHookSwing);
   root.add(craneTrolley);
 
-  // High clerestory windows with steel mullions & soft Fresnel moonlight shafts
-  const shaftMat = makeVolumetricConeMat(0x5c82a8, 0.075);
+  // Concrete clerestory backing wall bridging lower corridor roof (y=7.4) to Main Hall ceiling (y=11.2)
+  // so high industrial windows are physically anchored instead of floating in dark void!
+  const clerestoryWall = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.45, MAIN_HALL_HEIGHT - WALL_HEIGHT + 0.1, 13.5 * CELL_SIZE)),
+    mats.wallConcrete,
+  );
+  clerestoryWall.position.set(10.3 * CELL_SIZE, (MAIN_HALL_HEIGHT + WALL_HEIGHT) * 0.5, 16.5 * CELL_SIZE);
+  root.add(clerestoryWall);
+
+  // High clerestory windows with steel mullions & whisper-soft moonlight shafts
+  const shaftMat = makeVolumetricConeMat(0x5c82a8, 0.028);
   for (let i = 0; i < 3; i++) {
     const zPos = (12.5 + i * 3.8) * CELL_SIZE;
     const wg = new THREE.Group();
-    wg.position.set(10.52 * CELL_SIZE, 9.0, zPos);
+    wg.position.set(10.52 * CELL_SIZE, 9.25, zPos);
     wg.rotation.y = Math.PI / 2;
     const pane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.5, 2.2)), mats.glassDirty);
     wg.add(pane);
@@ -985,6 +1057,13 @@ export function buildFactoryScene(
       catGroup.add(hoop);
     }
     root.add(catGroup);
+    // Solid colliders for catwalk floor columns & west access ladder so player cannot walk through steel posts
+    for (const sx of [-span * 0.48, span * 0.48]) {
+      for (const sz of [-0.9, 0.9]) {
+        addCollider(catX + sx, catZ + sz, 0.24, 0.24);
+      }
+    }
+    addCollider(catX + ladX + 0.14, catZ, 0.28, 0.36);
   }
 
   // Overhead steel cable trays loaded with armored power cables running down Main Hall walls
@@ -1229,7 +1308,10 @@ export function buildFactoryScene(
 
     root.add(g);
     addGroundShadow(p.x, p.z, 5.8, 5.8);
-    addCollider(p.x, p.z, 2.0, 2.0);
+    addCollider(p.x, p.z, 2.05, 2.05);
+    // Solid colliders for downcomer pipe & projecting slag trough
+    addCollider(p.x + sideDir * 2.55, p.z + 0.55, 0.34, 0.34);
+    addCollider(p.x, p.z + 2.3, 0.46, 0.78);
   };
   buildFurnace(13.0, 14.5, -1);
   buildFurnace(16.0, 14.5, 1);
@@ -1461,7 +1543,7 @@ export function buildFactoryScene(
 
     root.add(g);
     addGroundShadow(p.x, p.z, 7.2, 4.2);
-    addCollider(p.x, p.z, 2.9, 1.5);
+    addRotCollider(p.x, p.z, 3.18, 1.55, rotY);
   };
   buildBoiler(3.0, 14.0, 0);
   buildBoiler(6.0, 18.0, Math.PI);
@@ -1546,7 +1628,7 @@ export function buildFactoryScene(
 
     root.add(g);
     addGroundShadow(p.x, p.z, 4.4, 2.4);
-    addCollider(p.x, p.z, 1.65, 0.78);
+    addRotCollider(p.x, p.z, 1.72, 0.78, rotY);
   };
   buildLathe(23.5, 14.5, 0);
   buildLathe(26.2, 18.5, Math.PI);
@@ -1598,7 +1680,7 @@ export function buildFactoryScene(
 
     root.add(g);
     addGroundShadow(p.x, p.z, 4.8, 3.0);
-    addCollider(p.x, p.z, 1.85, 1.0);
+    addRotCollider(p.x, p.z, 1.9, 1.08, rotY);
   };
   buildTurbine(4.2, 4.2, 0);
   buildTurbine(5.8, 6.4, Math.PI * 0.5);
@@ -1860,7 +1942,7 @@ export function buildFactoryScene(
 
     root.add(rg);
     addGroundShadow(p.x, p.z, 4.4, 2.0);
-    addCollider(p.x, p.z, rotY === 0 ? 1.95 : 0.78, rotY === 0 ? 0.78 : 1.95);
+    addRotCollider(p.x, p.z, 1.95, 0.74, rotY);
   };
   addStorageRack(24.2, 2.9, 0);
   addStorageRack(24.2, 7.2, 0);
@@ -1916,7 +1998,9 @@ export function buildFactoryScene(
 
     root.add(fk);
     addGroundShadow(p.x, p.z, 2.6, 3.6);
-    addCollider(p.x, p.z, 1.05, 1.4);
+    addRotCollider(p.x, p.z, 0.78, 1.28, -0.65);
+    // Protruding hydraulic mast & steel forks collider
+    addCollider(p.x + Math.sin(-0.65) * 1.45, p.z + Math.cos(-0.65) * 1.45, 0.54, 0.54);
   }
 
   // --- 5C. WORKBENCHES WITH VISES, BOLLARDS, TOOL CABINETS & FIRE EXTINGUISHERS ---
@@ -1946,7 +2030,7 @@ export function buildFactoryScene(
     wg.add(toolbox);
     root.add(wg);
     addGroundShadow(wx, wz, 2.6, 1.3);
-    addCollider(wx, wz, rotY === 0 ? 1.15 : 0.52, rotY === 0 ? 0.52 : 1.15);
+    addRotCollider(wx, wz, 1.12, 0.48, rotY);
   };
   addWorkbench(22.2 * CELL_SIZE, 16.4 * CELL_SIZE, Math.PI / 2);
   addWorkbench(2.4 * CELL_SIZE, 19.6 * CELL_SIZE, Math.PI / 2);
@@ -1995,7 +2079,7 @@ export function buildFactoryScene(
     }
     root.add(pg);
     addGroundShadow(p.x, p.z, 3.6, 1.6);
-    addCollider(p.x, p.z, rotY === 0 ? 1.6 : 0.65, rotY === 0 ? 0.65 : 1.6);
+    addRotCollider(p.x, p.z, 1.62, 0.65, rotY);
   };
   addPipeStack(23.2, 4.8, 0);
   addPipeStack(12.2, 20.8, Math.PI / 2);
@@ -2126,6 +2210,7 @@ export function buildFactoryScene(
       cap.position.set(fx, 3.15, map.gate.z + 1.0);
       root.add(panel, post, cap);
     }
+    addCollider(map.gate.x + side * 20.9, map.gate.z + 1.0, 12.6, 0.24);
   }
 
   // Soviet arched steel entrance portal «ЗАВОД №13» over the road
@@ -2212,6 +2297,7 @@ export function buildFactoryScene(
   const barStand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 1.12, 0.38)), mats.hazard);
   barStand.position.set(map.gate.x - 7.3, 0.56, map.gate.z + 6.9);
   root.add(barStand);
+  addCollider(map.gate.x - 7.3, map.gate.z + 6.9, 0.24, 0.24);
   const barPivot = new THREE.Group();
   barPivot.position.set(map.gate.x - 7.3, 0.98, map.gate.z + 6.9);
   barPivot.rotation.z = 0.52; // tilted halfway up like abandoned/broken
@@ -2244,6 +2330,7 @@ export function buildFactoryScene(
     const cone = new THREE.Mesh(streetConeGeo, streetConeMat);
     cone.position.set(lx + dir * 2.35, 7.65, lz);
     root.add(pole, arm, hood, bulb, cone);
+    addCollider(lx, lz, 0.28, 0.28);
   }
 
   // One compact warm amber light illuminating the exterior entrance street & guardhouse
@@ -2734,6 +2821,7 @@ export function buildFactoryScene(
     root.add(op);
     addFloorStain(p.x, p.z - 0.15, 1.05, 0.78, 0.4);
     addFallenHardHat(p.x + 0.72, p.z + 0.38, 1.15);
+    addCollider(p.x, p.z, 0.45, 0.45);
   }
 
   // 2. SLUMPED SECURITY GUARD CORPSE inside South Lobby near the collapsed trench
@@ -2761,6 +2849,7 @@ export function buildFactoryScene(
     }
     root.add(grd);
     addFloorStain(p.x + 0.15, p.z + 0.2, 0.92, 0.7, 0.2);
+    addCollider(p.x, p.z, 0.42, 0.42);
   }
 
   // 3. BOILER WORKER SKELETON slumped against West boiler pipe wall
@@ -2768,6 +2857,10 @@ export function buildFactoryScene(
 
   // 4. PUMP STATION SKELETAL REMAINS beside NW corner
   buildSlumpedSkeleton(6.2, 3.0, -Math.PI * 0.65, false);
+  {
+    const skP = map.cellToWorld(6.2, 3.0);
+    addCollider(skP.x, skP.z, 0.36, 0.36);
+  }
 
   // 5. HANGING CHAIN SKELETON tucked darkly in Storage NE alcove (anchored straight up to ceiling!)
   {
@@ -2917,7 +3010,7 @@ export function buildFactoryScene(
     rg.add(fL, fR, cableCore, hub);
     root.add(rg);
     addGroundShadow(p.x, p.z, 1.8 * scale, 1.6 * scale);
-    addCollider(p.x, p.z, 0.55 * scale, 0.58 * scale);
+    addRotCollider(p.x, p.z, 0.42 * scale, 0.68 * scale, rotY);
   };
 
   addCableReel(11.7, 17.8, 0.32, 1.05);   // Main Hall west flank
@@ -2997,8 +3090,7 @@ export function buildFactoryScene(
     }
     root.add(cg);
     addGroundShadow(p.x, p.z, 1.85, 1.15);
-    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
-    addCollider(p.x, p.z, isRot ? 0.36 : 0.68, isRot ? 0.68 : 0.36);
+    addRotCollider(p.x, p.z, 0.68, 0.34, rotY);
   };
 
   addGasCylinderRack(11.6, 14.5, Math.PI / 2);  // Main Hall west near furnace
@@ -3035,8 +3127,7 @@ export function buildFactoryScene(
     }
     root.add(pg);
     addGroundShadow(p.x, p.z, 1.85, 3.1);
-    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
-    addCollider(p.x, p.z, isRot ? 1.25 : 0.62, isRot ? 0.62 : 1.25);
+    addRotCollider(p.x, p.z, 0.62, 1.38, rotY);
   };
 
   addExtraPipeStack(22.4, 7.6, Math.PI / 2);     // Metal Storage south
@@ -3078,8 +3169,7 @@ export function buildFactoryScene(
     wg.add(shelf, top, viseBase, viseScrew, toolbox, tbHandle, oilCan);
     root.add(wg);
     addGroundShadow(p.x, p.z, 2.55, 1.45);
-    const isRot = Math.abs(Math.sin(rotY)) > 0.5;
-    addCollider(p.x, p.z, isRot ? 0.52 : 1.08, isRot ? 1.08 : 0.52);
+    addRotCollider(p.x, p.z, 1.08, 0.50, rotY);
   };
 
   addToolWorkbench(27.5, 14.5, -Math.PI / 2); // RMC east wall
@@ -3116,7 +3206,7 @@ export function buildFactoryScene(
     slick.rotation.x = -Math.PI / 2;
     slick.position.set(p.x + Math.sin(ry) * 0.52, 0.015, p.z + Math.cos(ry) * 0.52);
     root.add(slick);
-    addCollider(p.x, p.z, 0.55, 0.55);
+    addRotCollider(p.x, p.z, 0.53, 0.40, ry);
   }
 
   // Scattered wooden pallets & fallen concrete rubble chunks (zero collision snagging!)
@@ -3227,6 +3317,8 @@ export function buildFactoryScene(
 
     root.add(lg);
     addGroundShadow(l.x, l.z, 2.1, 1.8);
+    // Solid collider matching locker cabinet footprint (exitX/Z sits >0.85m clear in front)
+    addRotCollider(l.x, l.z, 0.63, 0.50, l.rotY);
     lockerRigs.set(l.id, { id: l.id, doorPivot, openAmount: 0, targetOpen: 0 });
   }
 
@@ -3320,21 +3412,56 @@ export function buildFactoryScene(
       housing.position.set(lf.x, lf.y + 0.35, lf.z);
       const reflector = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.12, 0.04, 0.36)), mats.steelRusted);
       reflector.position.set(lf.x, lf.y + 0.29, lf.z);
-      const tube = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1.92, 10)), bulbMat);
+      const tube = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 1.92, 10)), bulbMat);
       tube.rotation.z = Math.PI / 2;
       tube.position.set(lf.x, lf.y + 0.22, lf.z);
       root.add(housing, reflector, tube);
+
+      // Soft subtle bulb bloom halo
+      const haloMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: mats.softParticleTex,
+          color: lf.color,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.set(lf.x, lf.y + 0.18, lf.z);
+      halo.scale.set(3.2, 1.05, 1);
+      root.add(halo);
 
       // Twin steel suspension rods running cleanly from lamp housing up to ceiling slab!
       addSuspensionRod(lf.x - 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
       addSuspensionRod(lf.x + 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
 
-      // Soft Fresnel volumetric dust cone (zero hard triangle edges!)
-      const coneH = Math.max(3.6, lf.y - 0.5);
-      const coneMat = makeVolumetricConeMat(lf.color, 0.095);
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.65, coneH, 18, 1, true)), coneMat);
+      // Whisper-soft atmospheric haze under fixture (no solid paper cone!)
+      const coneH = Math.max(3.6, lf.y - 0.6);
+      const coneMat = makeVolumetricConeMat(lf.color, 0.036);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.9, coneH, 18, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
       root.add(cone);
+
+      // Subtle baked fake-GI light pool resting flush on wet concrete floor below fixture
+      const poolMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: mats.softParticleTex,
+          color: lf.color,
+          transparent: true,
+          opacity: 0.11,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+      );
+      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.8, 8.8)), poolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(lf.x, 0.022, lf.z);
+      root.add(pool);
     } else if (lf.kind === 'emergency' || lf.kind === 'gate') {
       const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10)), mats.steelDark);
       cap.position.set(lf.x, lf.y + 0.4, lf.z);
@@ -3344,11 +3471,44 @@ export function buildFactoryScene(
       // Rigid steel drop-pipe anchored directly to ceiling!
       addSuspensionRod(lf.x, lf.z, lf.y + 0.44, ceilY, 0.032);
 
-      const coneH = 4.4;
-      const eConeMat = makeVolumetricConeMat(lf.color, 0.125);
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.85, coneH, 18, 1, true)), eConeMat);
+      const eHaloMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: mats.softParticleTex,
+          color: lf.color,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      const eHalo = new THREE.Sprite(eHaloMat);
+      eHalo.position.set(lf.x, lf.y + 0.2, lf.z);
+      eHalo.scale.set(2.2, 2.2, 1);
+      root.add(eHalo);
+
+      const coneH = 3.8;
+      const eConeMat = makeVolumetricConeMat(lf.color, 0.044);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, coneH, 18, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
       root.add(cone);
+
+      const ePoolMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: mats.softParticleTex,
+          color: lf.color,
+          transparent: true,
+          opacity: 0.12,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+      );
+      const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.2, 7.2)), ePoolMat);
+      ePool.rotation.x = -Math.PI / 2;
+      ePool.position.set(lf.x, 0.022, lf.z);
+      root.add(ePool);
     }
 
     animatedLights.push({
@@ -3410,11 +3570,11 @@ export function buildFactoryScene(
   steamParticles.frustumCulled = false;
   root.add(steamParticles);
 
-  const dustCount = 340;
+  const dustCount = 680;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     dustPos[i * 3] = 8 + Math.random() * (totalW - 16);
-    dustPos[i * 3 + 1] = 0.6 + Math.random() * 8.2;
+    dustPos[i * 3 + 1] = 0.5 + Math.random() * 8.4;
     dustPos[i * 3 + 2] = 8 + Math.random() * (totalH - 16);
   }
   const dustGeo = trackGeo(new THREE.BufferGeometry());
@@ -3422,10 +3582,10 @@ export function buildFactoryScene(
   const dustMat = trackMat(
     new THREE.PointsMaterial({
       map: mats.softParticleTex,
-      color: 0xbcb39f,
-      size: 0.18,
+      color: 0xc8bfa8,
+      size: 0.24,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.42,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
@@ -3532,8 +3692,7 @@ export function buildFactoryScene(
 
     root.add(tg);
     addGroundShadow(tp.x, tp.z, 1.9, 1.5);
-    const tpRot = Math.abs(Math.sin(tp.rotY)) > 0.5;
-    addCollider(tp.x, tp.z, tpRot ? 0.40 : 0.62, tpRot ? 0.62 : 0.40);
+    addRotCollider(tp.x, tp.z, 0.60, 0.38, tp.rotY);
     tapeRigs.set(tp.id, { id: tp.id, ledMat, reelL, reelR, playing: false });
   }
 
@@ -3561,6 +3720,12 @@ export function buildFactoryScene(
       const cap = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.11, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5)), craneYellowMat);
       cap.position.set(bx, 1.08, 0);
       ag.add(base, bollard, band, cap);
+      // Solid colliders for archway jamb & flanged safety bollard
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const jx = s * (width * 0.5 - 0.18);
+      addRotCollider(p.x + cosR * jx, p.z - sinR * jx, 0.22, 0.30, rotY);
+      addCollider(p.x + cosR * bx, p.z - sinR * bx, 0.18, 0.18);
     }
     root.add(ag);
   };
@@ -4748,7 +4913,7 @@ export function buildFactoryScene(
       cg.add(body, base, cap, doorSeam, handle, gauge, led, louver, conduit);
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.1 : 1.75, isRot ? 1.75 : 1.1);
-      addCollider(p.x, p.z, hx, hz);
+      addRotCollider(p.x, p.z, 0.72, 0.36, rotY);
     };
 
     // 2. Pressurized steel coolant / receiver tanks with brass gauges & red valve wheels
@@ -4819,7 +4984,7 @@ export function buildFactoryScene(
       cg.add(deck, handleL, handleR, cross, crate, coil);
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.5 : 2.3, isRot ? 2.3 : 1.5);
-      addCollider(p.x, p.z, hx, hz);
+      addRotCollider(p.x, p.z, 0.92, 0.52, rotY);
     };
 
     // 4. Stacked steel I-beam / billet bundles on timber skids
@@ -4851,7 +5016,7 @@ export function buildFactoryScene(
       }
       root.add(ig);
       addGroundShadow(p.x, p.z, isRot ? 1.6 : 3.5, isRot ? 3.5 : 1.6);
-      addCollider(p.x, p.z, hx, hz);
+      addRotCollider(p.x, p.z, 1.52, 0.58, rotY);
     };
 
     // 5. Bolted steel spare-parts racks (loaded with brass gears, crates, oil drums, toolboxes)
@@ -4890,7 +5055,7 @@ export function buildFactoryScene(
       rg.add(box1, box2, gear, can, can2);
       root.add(rg);
       addGroundShadow(p.x, p.z, isRot ? 1.2 : 2.9, isRot ? 2.9 : 1.2);
-      addCollider(p.x, p.z, hx, hz);
+      addRotCollider(p.x, p.z, 1.26, 0.42, rotY);
     };
 
     // 6. Yellow/black hazard safety saw-horse barricades
@@ -4919,7 +5084,7 @@ export function buildFactoryScene(
       bg.add(railTop, railBot);
       root.add(bg);
       addGroundShadow(p.x, p.z, isRot ? 0.9 : 2.1, isRot ? 2.1 : 0.9);
-      addCollider(p.x, p.z, hx, hz);
+      addRotCollider(p.x, p.z, 0.88, 0.28, rotY);
     };
 
     // 7. Stacked heavy rubber industrial tires
@@ -5442,64 +5607,7 @@ export function buildFactoryScene(
     steamValves.push({ id, x: wx, z: wz, wheel, ledMat, cloud, cloudMat, cooldown: 0, burstTimer: 0 });
   }
 
-  // Eerie scratched/glowing wall graffiti & warnings
-  const makeGraffitiTex = (text: string, colorHex: string, sub?: string) => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 192;
-    const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, 512, 192);
-    ctx.save();
-    ctx.translate(256, 92);
-    ctx.rotate((Math.random() - 0.5) * 0.09);
-    ctx.font = 'bold 46px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = colorHex;
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = colorHex;
-    ctx.fillText(text, 0, sub ? -14 : 0);
-    if (sub) {
-      ctx.font = 'bold 24px monospace';
-      ctx.globalAlpha = 0.85;
-      ctx.fillText(sub, 0, 32);
-    }
-    ctx.restore();
-    // Spray drips
-    ctx.fillStyle = colorHex;
-    ctx.globalAlpha = 0.55;
-    for (let i = 0; i < 8; i++) {
-      const dx = 90 + Math.random() * 332;
-      const dh = 12 + Math.random() * 34;
-      ctx.fillRect(dx, 108, 3, dh);
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    signTextures.push(tex);
-    return tex;
-  };
-  const graffitiGeo = trackGeo(new THREE.PlaneGeometry(3.2, 1.2));
-  const addGraffiti = (wx: number, wy: number, wz: number, rotY: number, text: string, color: string, sub?: string) => {
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: makeGraffitiTex(text, color, sub),
-        transparent: true,
-        opacity: 0.84,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-      }),
-    );
-    const m = new THREE.Mesh(graffitiGeo, mat);
-    m.position.set(wx, wy, wz);
-    m.rotation.y = rotY;
-    root.add(m);
-  };
-  addGraffiti(10.52 * CELL_SIZE, 2.35, 17.5 * CELL_SIZE, Math.PI / 2, 'ОН НЕ ИЗ СМЕНЫ', '#e05a3a', 'НЕ ОТКРЫВАЙ');
-  addGraffiti(18.48 * CELL_SIZE, 2.25, 29.2 * CELL_SIZE, -Math.PI / 2, '03:17 — НЕ СПИ', '#d9a441');
-  addGraffiti(49.5 * CELL_SIZE, 2.4, 22.52 * CELL_SIZE, 0, 'БЕГИ К ПРЕССУ', '#ef4444', 'ЭП-13');
-  addGraffiti(8.48 * CELL_SIZE, 2.25, 16.5 * CELL_SIZE, -Math.PI / 2, 'НЕ ДЫШИ В ШКАФУ', '#e5e0d0', 'Ш-13');
-  addGraffiti(55.0 * CELL_SIZE, 2.3, 31.48 * CELL_SIZE, Math.PI, 'ШАХТА −2 СТУЧИТ', '#dc2626');
+  // (Floating glowing neon graffiti removed — keeps serious Soviet industrial horror atmosphere)
 
   // Torn vintage Soviet safety posters on factory walls
   const makePosterTex = (title: string, body: string, accent: string) => {

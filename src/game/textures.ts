@@ -273,13 +273,28 @@ export function applyImageToPbrSet(
       rField[i] = Math.max(0.14, Math.min(0.99, rough));
     }
 
-    // 3. Bake crisp multi-scale Sobel tangent-space normal map in place
+    // 3. Gently smooth single-pixel JPEG noise before Sobel normal baking (crisp relief, zero shimmer!)
+    const smoothH = new Float32Array(total);
+    const mask = dataSize - 1;
+    for (let y = 0; y < dataSize; y++) {
+      const ym = ((y - 1) & mask) * dataSize;
+      const yc = y * dataSize;
+      const yp = ((y + 1) & mask) * dataSize;
+      for (let x = 0; x < dataSize; x++) {
+        const xm = (x - 1) & mask;
+        const xp = (x + 1) & mask;
+        smoothH[yc + x] =
+          (hField[ym + xm] + hField[ym + x] * 2 + hField[ym + xp] +
+           hField[yc + xm] * 2 + hField[yc + x] * 4 + hField[yc + xp] * 2 +
+           hField[yp + xm] + hField[yp + x] * 2 + hField[yp + xp]) / 16;
+      }
+    }
     const normalCanvas = set.normalMap.image as HTMLCanvasElement;
     normalCanvas.width = dataSize;
     normalCanvas.height = dataSize;
     const nCtx = normalCanvas.getContext('2d');
     if (nCtx) {
-      const bakedNormal = heightFieldToNormalCanvas(hField, dataSize, opts.normalStrength);
+      const bakedNormal = heightFieldToNormalCanvas(smoothH, dataSize, opts.normalStrength);
       nCtx.drawImage(bakedNormal, 0, 0);
       set.normalMap.needsUpdate = true;
     }

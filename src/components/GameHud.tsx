@@ -146,15 +146,14 @@ export function GameHud({
       )}
 
 
-      {/* Cool steam condensation & soft mist on camera lens after passing through steam valves */}
+      {/* Cool steam condensation mist on camera lens (no heavy backdrop blur over WebGL) */}
       {hud.lensFog > 0.02 && (
         <div
           className="pointer-events-none fixed inset-0 z-10"
           style={{
-            opacity: Math.min(0.85, hud.lensFog * 0.8),
-            backdropFilter: `blur(${(hud.lensFog * 3.0).toFixed(1)}px)`,
+            opacity: Math.min(0.75, hud.lensFog * 0.72),
             background:
-              'radial-gradient(ellipse 68% 64% at 50% 48%, rgba(210,224,232,0.06) 0%, rgba(196,214,224,0.22) 66%, rgba(168,188,200,0.42) 100%)',
+              'radial-gradient(ellipse 68% 64% at 50% 48%, rgba(210,224,232,0.08) 0%, rgba(196,214,224,0.28) 66%, rgba(168,188,200,0.48) 100%)',
           }}
         />
       )}

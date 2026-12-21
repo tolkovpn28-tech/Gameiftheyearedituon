@@ -2273,37 +2273,8 @@ export class HorrorAudioEngine {
       }
     }
 
-    // Fallback robotic TTS only if a line has no MP3 mapping
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    if (this.activeTapeSource || this.activeVoiceSource) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'ru-RU';
-      const voices = window.speechSynthesis.getVoices();
-      const ruVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ru'));
-      if (ruVoice) utter.voice = ruVoice;
-      if (speaker === 'Монстр Денис') {
-        utter.pitch = 0.24;
-        utter.rate = 0.72;
-        utter.volume = Math.min(1, this.volume);
-      } else if (speaker === 'Денчик') {
-        utter.pitch = 0.78;
-        utter.rate = 1.04;
-        utter.volume = Math.min(1, this.volume * 0.96);
-      } else if (speaker === 'Кассета') {
-        utter.pitch = 0.94;
-        utter.rate = 0.96;
-        utter.volume = Math.min(1, this.volume * 0.9);
-      } else {
-        utter.pitch = 1.05;
-        utter.rate = 1.1;
-        utter.volume = Math.min(1, this.volume * 0.85);
-      }
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Ignore synthesis failure on headless browsers
-    }
+    // Do not fall back to robotic browser TTS for unvoiced lines
+    return;
   }
 
   public playDistantBang(intensity = 0.7) {

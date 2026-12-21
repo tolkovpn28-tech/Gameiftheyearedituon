@@ -108,7 +108,7 @@ export const MONSTER_HUNT_LINES: string[] = [
 ];
 
 export const DENIS_POWER_ON_LINES: string[] = [
-  'ТЫ ВСЁ-ТАКИ ВРУБИЛ ПОДСТАНЦИЮ?! ГЕРМОДВЕРИ ВОСТОЧНОГО КРЫЛА СОРВАЛО — НУ ВСЁ, САША, ТЕПЕРЬ ТЕБЕ НЕКУДА ДЕВАТЬСЯ!',
+  'ТЫ ВСЁ-ТАКИ ВРУБИЛ ПОДСТАНЦИЮ?! НУ ВСЁ, САША, ТЕБЕ ХАНА — НЕ УЙДЁШЬ!',
 ];
 
 export const BLAST_DOORS_OPEN_LINE =

@@ -189,9 +189,12 @@ export interface MapSnapshot {
   playerYaw: number;
   denisX: number;
   denisZ: number;
+  denisYaw: number;
   denisForm: DenisForm;
+  denisState: DenisState;
   denisVisible: boolean;
   denisKilled: boolean;
+  denisTrail: Array<{ x: number; z: number }>;
   powerRestored: boolean;
   blastDoorsOpen: boolean;
   puzzleEntered: boolean;
@@ -205,9 +208,17 @@ export interface MapSnapshot {
   relays: Array<{ x: number; z: number; code: string; zoneName: string; active: boolean }>;
   batteries: Array<{ x: number; z: number; collected: boolean }>;
   tapes: Array<{ x: number; z: number; played: boolean }>;
+  notes: Array<{ x: number; z: number; read: boolean }>;
+  steamValves: Array<{ x: number; z: number; cooldown: number }>;
+  puzzleValves: Array<{ x: number; z: number; value: number; target: number }>;
+  puzzleClues: Array<{ x: number; z: number; valveRoman: 'I' | 'II' | 'III'; found: boolean }>;
+  puzzleGear: { x: number; z: number; collected: boolean };
+  puzzleMech: { x: number; z: number };
   lockers: Array<{ x: number; z: number }>;
-  blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean }>;
+  blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
   routeCells: GridPoint[];
+  craneX: number;
+  craneZ: number;
   breakerX: number;
   breakerZ: number;
   pressX: number;
@@ -218,6 +229,7 @@ export interface MapSnapshot {
   gateZ: number;
   descentX: number;
   descentZ: number;
+  simTime: number;
 }
 
 export interface ActiveSubtitle {

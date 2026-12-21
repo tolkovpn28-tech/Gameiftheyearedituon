@@ -155,17 +155,17 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         float indDirt = mix(0.68, 1.12, fnFbm2(vIndWorldPos.xz * 0.16 + 4.1));
         diffuseColor.rgb *= indDirt;
         // Wet water darkens concrete albedo physically (lower diffuse scatter when wet!)
-        diffuseColor.rgb *= mix(1.0, 0.48, indPuddleMask);
-        // Faint dark petrol oil sheen hue inside deep puddles
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.88, 1.02, 1.08), indPuddleMask * 0.55);
+        diffuseColor.rgb *= mix(1.0, 0.38, indPuddleMask);
+        // Subtle cold petrol oil sheen hue inside deep puddles
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 1.04, 1.12), indPuddleMask * 0.62);
         `,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Preserve dry aggregate/crack roughness detail from photo roughnessMap while puddles stay wet (~0.20)
-        roughnessFactor = mix(max(roughnessFactor, 0.72), 0.20, indPuddleMask);
+        // Dry aggregate stays richly matte while organic puddles become silky dark mirrors
+        roughnessFactor = mix(max(roughnessFactor, 0.78), 0.11, indPuddleMask);
         `,
       )
       .replace(
@@ -173,8 +173,8 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         /* glsl */ `
         #include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
-          material.clearcoat = saturate(mix(0.0, 0.52, indPuddleMask));
-          material.clearcoatRoughness = clamp(mix(0.88, 0.14, indPuddleMask) + geometryRoughness * 0.5, 0.12, 1.0);
+          material.clearcoat = saturate(mix(0.0, 0.92, indPuddleMask));
+          material.clearcoatRoughness = clamp(mix(0.86, 0.065, indPuddleMask) + geometryRoughness * 0.4, 0.06, 1.0);
         #endif
         `,
       );
@@ -207,11 +207,11 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         // Break up identical neighboring wall blocks
         diffuseColor.rgb *= mix(0.72, 1.12, wMacro);
         diffuseColor.rgb *= mix(0.84, 1.04, wStreak);
-        // Physical rising-damp darkening & deeper floor-contact AO along y = 0..1.35m!
-        float floorAo = smoothstep(0.0, 1.35, vIndWorldPos.y);
-        diffuseColor.rgb *= mix(0.24, 1.0, floorAo);
-        // Overhead grime/soot creeping down below steel ceiling ribs
-        float ceilSoot = 1.0 - smoothstep(3.2, 8.6, vIndWorldPos.y) * 0.42;
+        // Physical rising-damp darkening & deep baked floor-contact AO along y = 0..1.85m
+        float floorAo = pow(smoothstep(0.0, 1.85, vIndWorldPos.y), 1.32);
+        diffuseColor.rgb *= mix(0.16, 1.0, floorAo);
+        // Overhead grime/soot & ceiling-corner contact occlusion
+        float ceilSoot = 1.0 - smoothstep(4.0, 7.6, vIndWorldPos.y) * 0.40;
         diffuseColor.rgb *= ceilSoot;
         `,
       )
@@ -290,46 +290,46 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
 
   // Immediately upgrade all primary surfaces from procedural fallback to real photorealistic Soviet JPG PBR sets!
   applyImageToPbrSet(floorTex, texWetConcrete, {
-    normalStrength: 3.4,
-    roughMin: 0.48,
-    roughMax: 0.97,
+    normalStrength: 1.35,
+    roughMin: 0.52,
+    roughMax: 0.96,
     invertRoughness: true,
     albedoGain: 0.92,
   });
   applyImageToPbrSet(asphaltTex, texWetAsphalt, {
-    normalStrength: 3.6,
-    roughMin: 0.36,
-    roughMax: 0.96,
+    normalStrength: 1.45,
+    roughMin: 0.42,
+    roughMax: 0.95,
     invertRoughness: true,
     albedoGain: 0.88,
   });
   applyImageToPbrSet(wallTealTex, texWallTeal, {
-    normalStrength: 3.8,
-    roughMin: 0.58,
-    roughMax: 0.98,
+    normalStrength: 1.65,
+    roughMin: 0.60,
+    roughMax: 0.97,
     invertRoughness: true,
     albedoGain: 0.92,
   });
   applyImageToPbrSet(wallConcTex, texWallConcrete, {
-    normalStrength: 3.4,
-    roughMin: 0.66,
-    roughMax: 0.98,
+    normalStrength: 1.55,
+    roughMin: 0.68,
+    roughMax: 0.97,
     invertRoughness: true,
     albedoGain: 0.9,
   });
   applyImageToPbrSet(wallBrickTex, texWallBrick, {
-    normalStrength: 4.2,
+    normalStrength: 2.05,
     roughMin: 0.72,
-    roughMax: 0.99,
+    roughMax: 0.98,
     invertRoughness: true,
     albedoGain: 0.92,
   });
   applyImageToPbrSet(ceilTex, texCeilingSlab, {
-    normalStrength: 3.6,
-    roughMin: 0.72,
-    roughMax: 0.98,
+    normalStrength: 1.4,
+    roughMin: 0.74,
+    roughMax: 0.97,
     invertRoughness: true,
-    albedoGain: 0.86,
+    albedoGain: 0.82,
   });
   applyImageToPbrSet(rustTex, texRustedSteel, {
     normalStrength: 3.6,
@@ -348,48 +348,48 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     albedoGain: 0.98,
   });
 
-  // Concrete floor: real cracked/pitted concrete slabs + localized damp puddle clearcoat sheen
+  // Concrete floor: smooth poured Soviet concrete slabs + calm glossy puddle clearcoat sheen
   const floor = new THREE.MeshPhysicalMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(1.45, 1.45),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: floorTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.04,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 1.15,
+    metalness: 0.05,
+    clearcoat: 0.48,
+    clearcoatRoughness: 0.24,
+    envMapIntensity: 1.18,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v5', 0.6);
+  applyWetFloorShader(floor, 'ind_wet_floor_v7', 0.52);
 
   // Rain-slick cracked exterior asphalt road
   const wetAsphalt = new THREE.MeshPhysicalMaterial({
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
-    normalScale: new THREE.Vector2(1.55, 1.55),
+    normalScale: new THREE.Vector2(0.48, 0.48),
     roughnessMap: asphaltTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.05,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.22,
-    envMapIntensity: 1.1,
+    metalness: 0.06,
+    clearcoat: 0.46,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 1.15,
   });
-  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v4', 0.54);
+  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v6', 0.54);
 
   // Smooth standing oil/water puddle decal with calm sheen (no harsh mirror aliasing)
   const puddleDecal = new THREE.MeshPhysicalMaterial({
     color: 0x0b151b,
     alphaMap: puddleDecalTex,
     transparent: true,
-    opacity: 0.72,
-    roughness: 0.14,
-    metalness: 0.28,
-    clearcoat: 0.68,
-    clearcoatRoughness: 0.14,
-    iridescence: 0.38,
+    opacity: 0.78,
+    roughness: 0.09,
+    metalness: 0.34,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.07,
+    iridescence: 0.42,
     iridescenceIOR: 1.36,
     iridescenceThicknessRange: [200, 480],
-    envMapIntensity: 1.75,
+    envMapIntensity: 2.0,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -399,45 +399,45 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const wallTeal = new THREE.MeshStandardMaterial({
     map: wallTealTex.map,
     normalMap: wallTealTex.normalMap,
-    normalScale: new THREE.Vector2(1.7, 1.7),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughnessMap: wallTealTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.04,
-    envMapIntensity: 0.85,
+    envMapIntensity: 0.92,
   });
-  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v4');
+  applyIndustrialWallShader(wallTeal, 'ind_wall_teal_v6');
 
   const wallConcrete = new THREE.MeshStandardMaterial({
     map: wallConcTex.map,
     normalMap: wallConcTex.normalMap,
-    normalScale: new THREE.Vector2(1.65, 1.65),
+    normalScale: new THREE.Vector2(0.58, 0.58),
     roughnessMap: wallConcTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.04,
-    envMapIntensity: 0.82,
+    envMapIntensity: 0.88,
   });
-  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v4');
+  applyIndustrialWallShader(wallConcrete, 'ind_wall_conc_v6');
 
   const wallBrick = new THREE.MeshStandardMaterial({
     map: wallBrickTex.map,
     normalMap: wallBrickTex.normalMap,
-    normalScale: new THREE.Vector2(2.05, 2.05),
+    normalScale: new THREE.Vector2(0.78, 0.78),
     roughnessMap: wallBrickTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.02,
-    envMapIntensity: 0.74,
+    metalness: 0.03,
+    envMapIntensity: 0.82,
   });
-  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v4');
+  applyIndustrialWallShader(wallBrick, 'ind_wall_brick_v6');
 
-  // Coffered stained concrete ceiling slab with macro soot variation
+  // Coffered stained concrete ceiling slab with calm macro soot variation
   const ceiling = new THREE.MeshStandardMaterial({
     map: ceilTex.map,
     normalMap: ceilTex.normalMap,
-    normalScale: new THREE.Vector2(1.85, 1.85),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughnessMap: ceilTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.08,
-    envMapIntensity: 0.78,
+    metalness: 0.06,
+    envMapIntensity: 0.72,
   });
   applyCeilingWeatheringShader(ceiling);
 

@@ -53,6 +53,7 @@ import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
 import { createFactoryMap, type FactoryMapData } from './factoryMap';
 import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
+import { loadFactoryModels, type ModelAssetPack } from './modelLibrary';
 import type {
   ActiveSubtitle,
   CheckpointStage,
@@ -200,6 +201,7 @@ export class FactoryGameEngine {
   private map: FactoryMapData;
   private mats: FactoryMaterialLibrary;
   private factory: BuiltFactory;
+  private loadedModels: ModelAssetPack | null = null;
   private denis: DenisRig;
   private playerBody: PlayerBodyRig;
   private audio = new HorrorAudioEngine();
@@ -488,6 +490,16 @@ export class FactoryGameEngine {
     this.factory = buildFactoryScene(this.map, this.mats, this.isSoftwareGl);
     this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
+
+    // Stream real GLTF hero models & PBR utility box textures asynchronously (zero boot stall!)
+    void loadFactoryModels(this.renderer, this.isSoftwareGl).then((pack) => {
+      if (this.disposed) {
+        pack.dispose();
+        return;
+      }
+      this.loadedModels = pack;
+      this.factory.applyLoadedModels(pack);
+    });
 
     this.denis = createDenisModel(this.mats.contactShadowTex);
     this.scene.add(this.denis.root);
@@ -4561,6 +4573,7 @@ export class FactoryGameEngine {
     this.denis.dispose();
     this.playerBody.dispose();
     this.factory.dispose();
+    this.loadedModels?.dispose();
     this.mats.dispose();
     this.industrialEnv?.dispose();
     this.flashlightCookieTex?.dispose();

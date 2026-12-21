@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CELL_SIZE, MAIN_HALL_HEIGHT, WALL_HEIGHT } from './constants';
 import type { FactoryMapData } from './factoryMap';
 import type { FactoryMaterialLibrary } from './materials';
+import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
 import { createWallSignTexture } from './signTextures';
 
 export interface AnimatedLightEntry {
@@ -138,6 +139,7 @@ export interface BuiltFactory {
     cooldown: number;
     burstTimer: number;
   }>;
+  applyLoadedModels: (pack: ModelAssetPack) => void;
   dispose: () => void;
 }
 
@@ -159,6 +161,11 @@ export function buildFactoryScene(
     localMaterials.push(m);
     return m;
   };
+
+  // Progressive GLTF upgrade registries (colliders & gameplay remain instant and synchronous!)
+  const modelUpgradeHooks: Array<(pack: ModelAssetPack) => void> = [];
+  const cabinetFaceMats: THREE.MeshStandardMaterial[] = [];
+  let modelsApplied = false;
 
   // Shared high-craft PBR industrial materials (owned & disposed by FactoryMaterialLibrary)
   const machineGreenMat = mats.machineGreen;
@@ -2028,6 +2035,23 @@ export function buildFactoryScene(
     const toolbox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.22, 0.24)), valveRedMat);
     toolbox.position.set(-0.58, 1.08, -0.1);
     wg.add(toolbox);
+    modelUpgradeHooks.push((pack) => {
+      const tbAsset = pack.models.metal_toolbox;
+      if (tbAsset) {
+        toolbox.visible = false;
+        const tbClone = cloneNormalizedModel(tbAsset, 1.25);
+        tbClone.position.set(-0.58, 0.97, -0.1);
+        tbClone.rotation.y = 0.14;
+        wg.add(tbClone);
+      }
+      const pwAsset = pack.models.pipe_wrench;
+      if (pwAsset) {
+        const pwClone = cloneNormalizedModel(pwAsset, 1.15);
+        pwClone.position.set(0.18, 0.995, 0.12);
+        pwClone.rotation.set(Math.PI / 2, 0, 0.85);
+        wg.add(pwClone);
+      }
+    });
     root.add(wg);
     addGroundShadow(wx, wz, 2.6, 1.3);
     addRotCollider(wx, wz, 1.12, 0.48, rotY);
@@ -2942,6 +2966,20 @@ export function buildFactoryScene(
     root.add(m);
   });
   if (drumInst.instanceColor) drumInst.instanceColor.needsUpdate = true;
+  modelUpgradeHooks.push((pack) => {
+    const barrelAsset = pack.models.barrel;
+    if (!barrelAsset) return;
+    drumInst.visible = false;
+    drumRibInst.visible = false;
+    drumSpots.forEach(([cx, cz], i) => {
+      const p = map.cellToWorld(cx, cz);
+      const s = 1.05 + (i % 4) * 0.045;
+      const b = cloneNormalizedModel(barrelAsset, s);
+      b.position.set(p.x, 0, p.z);
+      b.rotation.y = i * 1.1;
+      root.add(b);
+    });
+  });
 
   // Braced wooden shipping crates
   const crateSpots: Array<[number, number, number]> = [
@@ -2972,6 +3010,28 @@ export function buildFactoryScene(
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
     root.add(m);
+  });
+  modelUpgradeHooks.push((pack) => {
+    const crateAsset = pack.models.wooden_crate;
+    if (!crateAsset) return;
+    crateInst.visible = false;
+    crateTrimInst.visible = false;
+    const h = crateAsset.size.y;
+    crateSpots.forEach(([cx, cz, ry], i) => {
+      const p = map.cellToWorld(cx, cz);
+      const s = 1.36;
+      const bot = cloneNormalizedModel(crateAsset, s);
+      bot.position.set(p.x, 0, p.z);
+      bot.rotation.y = ry;
+      root.add(bot);
+      // Stack a second slightly offset crate for authentic warehouse silhouette
+      if (i % 2 === 0) {
+        const top = cloneNormalizedModel(crateAsset, s * 0.92);
+        top.position.set(p.x + 0.04, h * s, p.z - 0.03);
+        top.rotation.y = ry + 0.22;
+        root.add(top);
+      }
+    });
   });
 
   // --- 6B. AUTHENTIC SOVIET INDUSTRIAL PROPS (cable reels, gas racks, workbenches, pipe stacks, tipped drums, pallets, rubble) ---
@@ -3167,6 +3227,24 @@ export function buildFactoryScene(
     const oilCan = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.075, 0.14, 10)), brassMat);
     oilCan.position.set(-0.08, 1.02, 0.08);
     wg.add(shelf, top, viseBase, viseScrew, toolbox, tbHandle, oilCan);
+    modelUpgradeHooks.push((pack) => {
+      const tbAsset = pack.models.metal_toolbox;
+      if (tbAsset) {
+        toolbox.visible = false;
+        tbHandle.visible = false;
+        const tbClone = cloneNormalizedModel(tbAsset, 1.32);
+        tbClone.position.set(0.52, 0.955, -0.14);
+        tbClone.rotation.y = -0.18;
+        wg.add(tbClone);
+      }
+      const pwAsset = pack.models.pipe_wrench;
+      if (pwAsset) {
+        const pwClone = cloneNormalizedModel(pwAsset, 1.2);
+        pwClone.position.set(-0.22, 0.985, 0.22);
+        pwClone.rotation.set(Math.PI / 2, 0, -0.62);
+        wg.add(pwClone);
+      }
+    });
     root.add(wg);
     addGroundShadow(p.x, p.z, 2.55, 1.45);
     addRotCollider(p.x, p.z, 1.08, 0.50, rotY);
@@ -3201,6 +3279,23 @@ export function buildFactoryScene(
       dg.add(rib);
     }
     root.add(dg);
+    modelUpgradeHooks.push((pack) => {
+      const barrelAsset = pack.models.barrel;
+      if (!barrelAsset) return;
+      dg.visible = false;
+      const s = 1.08;
+      const tipped = new THREE.Group();
+      tipped.position.set(p.x, 0, p.z);
+      tipped.rotation.y = ry;
+      const inner = cloneNormalizedModel(barrelAsset, s);
+      // Barrel height is ~0.93m, radius ~0.317m — lay flush on y=0
+      const halfLen = (barrelAsset.size.y * s) * 0.5;
+      const rad = (barrelAsset.size.x * s) * 0.5;
+      inner.rotation.z = Math.PI / 2;
+      inner.position.set(halfLen, rad, 0);
+      tipped.add(inner);
+      root.add(tipped);
+    });
     addGroundShadow(p.x, p.z, 1.65, 1.35);
     const slick = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.95, 18)), mats.puddleDecal);
     slick.rotation.x = -Math.PI / 2;
@@ -3602,6 +3697,22 @@ export function buildFactoryScene(
     box.position.set(sb.x, 2.25, sb.z);
     box.rotation.y = sb.rotY;
     root.add(box);
+    modelUpgradeHooks.push((pack) => {
+      const pbAsset = pack.models.power_box;
+      if (!pbAsset) return;
+      box.visible = false;
+      const pbScale = 1.85;
+      const pb = cloneNormalizedModel(pbAsset, pbScale);
+      const halfY = (pbAsset.size.y * pbScale) * 0.5;
+      const offsetFwd = (pbAsset.size.z * pbScale) * 0.5;
+      pb.position.set(
+        sb.x + Math.sin(sb.rotY) * offsetFwd,
+        2.25 - halfY,
+        sb.z + Math.cos(sb.rotY) * offsetFwd,
+      );
+      pb.rotation.y = sb.rotY;
+      root.add(pb);
+    });
     // Steel conduit running up to ceiling AND down to floor
     const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.042, ceilY, 8)), mats.steelRusted);
     conduit.position.set(sb.x, ceilY * 0.5, sb.z);
@@ -4910,7 +5021,19 @@ export function buildFactoryScene(
       louver.position.set(-0.34, 0.64, 0.315);
       const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 8)), mats.steelRusted);
       conduit.position.set(0.4, 2.95, -0.14);
-      cg.add(body, base, cap, doorSeam, handle, gauge, led, louver, conduit);
+      // Front electrical panel overlay upgraded with utility_box_01 photorealistic Soviet paint texture
+      const panelFaceMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b584d,
+          roughness: 0.72,
+          metalness: 0.45,
+          envMapIntensity: 1.15,
+        }),
+      );
+      cabinetFaceMats.push(panelFaceMat);
+      const panelFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.26, 1.98)), panelFaceMat);
+      panelFace.position.set(0, 1.16, 0.312);
+      cg.add(body, base, cap, doorSeam, handle, gauge, led, louver, conduit, panelFace);
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.1 : 1.75, isRot ? 1.75 : 1.1);
       addRotCollider(p.x, p.z, 0.72, 0.36, rotY);
@@ -5120,6 +5243,15 @@ export function buildFactoryScene(
         dg.add(rib);
       }
       root.add(dg);
+      modelUpgradeHooks.push((pack) => {
+        const barrelAsset = pack.models.barrel;
+        if (!barrelAsset) return;
+        dg.visible = false;
+        const b = cloneNormalizedModel(barrelAsset, 1.08);
+        b.position.set(p.x, 0, p.z);
+        b.rotation.y = (cx * 1.7 + cz * 0.9) % (Math.PI * 2);
+        root.add(b);
+      });
       addGroundShadow(p.x, p.z, 1.3, 1.3);
       addCollider(p.x, p.z, 0.40, 0.40);
     };
@@ -5714,6 +5846,297 @@ export function buildFactoryScene(
     grateZones.push({ x: gx, z: gz, rx: sx * 0.52, rz: sz * 0.52 });
   }
 
+  // =========================================================================
+  // --- 9M. GLOBAL MAP UPGRADE: REAL GLTF HERO PROPS ACROSS EVERY ZONE ---
+  // =========================================================================
+  {
+    const safeClear = (x: number, z: number, hx: number, hz: number): boolean => {
+      if (map.isSolidWorld(x, z, Math.max(hx, hz) + 0.15)) return false;
+      for (const c of map.propColliders) {
+        if (x + hx + 0.1 > c.minX && x - hx - 0.1 < c.maxX && z + hz + 0.1 > c.minZ && z - hz - 0.1 < c.maxZ) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const generatorSpots: Array<[number, number, number, number]> = [
+      // [cellX, cellZ, rotY, scale]
+      [13.0, 29.0, 0.25, 1.38],    // Южная проходная (near spawn entrance)
+      [12.0, 3.2, 0.15, 1.42],     // Подстанция west
+      [17.6, 5.4, -Math.PI / 2, 1.35], // Подстанция east
+      [6.4, 5.2, -0.45, 1.38],     // Насосная станция
+      [2.6, 11.9, 0.3, 1.4],       // Котельная north-west
+      [16.8, 13.6, -Math.PI / 2, 1.42], // Главный цех east bay (clear of pillar 17,17)
+      [26.2, 13.0, -0.4, 1.36],    // РМЦ north-east
+      [33.2, 18.6, 0.25, 1.35],    // Узел КИПиА
+      [46.0, 8.8, 0.0, 1.4],       // Слесарный цех
+      [54.2, 15.8, -Math.PI / 2, 1.42], // Токарный цех
+      [54.6, 25.0, -0.35, 1.45],   // Прессово-термический зал
+    ];
+    for (const [cx, cz, ry, scale] of generatorSpots) {
+      const p = map.cellToWorld(cx, cz);
+      const hx = 0.44 * scale;
+      const hz = 0.31 * scale;
+      if (!safeClear(p.x, p.z, hx, hz)) continue;
+      addGroundShadow(p.x, p.z, 1.85 * scale * 0.72, 1.4 * scale * 0.72);
+      addRotCollider(p.x, p.z, hx, hz, ry);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.portable_generator;
+        if (!asset) return;
+        const g = cloneNormalizedModel(asset, scale);
+        g.position.set(p.x, 0, p.z);
+        g.rotation.y = ry;
+        root.add(g);
+      });
+    }
+    // Exterior courtyard portable generator near the night entrance guard booth
+    {
+      const gx = map.gate.x - 5.8;
+      const gz = map.gate.z + 6.8;
+      addGroundShadow(gx, gz, 1.65, 1.25);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.portable_generator;
+        if (!asset) return;
+        const g = cloneNormalizedModel(asset, 1.42);
+        g.position.set(gx, 0, gz);
+        g.rotation.y = 0.6;
+        root.add(g);
+      });
+    }
+
+    // Soviet burn-barrel stoves with warm glowing inner ember bed
+    const stoveEmberMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2b1008,
+        emissive: new THREE.Color(0xff5b18),
+        emissiveIntensity: 3.6,
+        roughness: 0.7,
+        metalness: 0.1,
+      }),
+    );
+    const stoveSpots: Array<[number, number, number, boolean]> = [
+      // [cellX, cellZ, rotY, lit]
+      [15.6, 27.6, 0.4, true],     // Южная проходная
+      [3.6, 17.6, 1.1, true],      // Котельная
+      [12.6, 13.4, -0.5, true],    // Главный цех NW
+      [25.6, 17.8, 0.8, true],     // РМЦ
+      [24.4, 6.2, -0.3, false],    // Склад металла (cold)
+      [37.8, 18.2, 0.5, true],     // Узел КИПиА
+      [51.4, 8.2, 0.2, true],      // Слесарный цех
+      [46.2, 14.2, -0.8, false],   // Токарный цех (cold)
+      [45.8, 28.4, 0.9, true],     // Прессово-термический зал
+    ];
+    for (const [cx, cz, ry, lit] of stoveSpots) {
+      const p = map.cellToWorld(cx, cz);
+      if (!safeClear(p.x, p.z, 0.36, 0.36)) continue;
+      addGroundShadow(p.x, p.z, 1.28, 1.28);
+      addCollider(p.x, p.z, 0.36, 0.36);
+      if (lit) {
+        animatedLights.push({
+          x: p.x,
+          y: 1.35,
+          z: p.z,
+          color: 0xff6e24,
+          distance: 11.5,
+          currentIntensity: 18,
+          currentColor: 0xff6e24,
+          kind: 'furnace',
+          baseIntensity: 18,
+          flickerSpeed: 3.4,
+          flickerSeed: cx * 0.7 + cz * 1.1,
+        });
+      }
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.barrel_stove;
+        if (!asset) return;
+        const st = cloneNormalizedModel(asset, 1.16);
+        st.position.set(p.x, 0, p.z);
+        st.rotation.y = ry;
+        if (lit) {
+          const emberBed = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 12)),
+            stoveEmberMat,
+          );
+          emberBed.position.y = 0.62;
+          st.add(emberBed);
+        }
+        root.add(st);
+      });
+    }
+    // Exterior courtyard glowing burn barrels flanking the approach road
+    for (const [ox, oz, ry] of [
+      [map.gate.x + 5.8, map.gate.z + 8.6, 0.4],
+      [map.gate.x - 6.0, map.gate.z + 11.8, -0.7],
+    ] as const) {
+      addGroundShadow(ox, oz, 1.3, 1.3);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.barrel_stove;
+        if (!asset) return;
+        const st = cloneNormalizedModel(asset, 1.18);
+        st.position.set(ox, 0, oz);
+        st.rotation.y = ry;
+        const emberBed = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 12)),
+          stoveEmberMat,
+        );
+        emberBed.position.y = 0.62;
+        st.add(emberBed);
+        root.add(st);
+      });
+    }
+
+    // Galvanized & rusted Soviet metal trash cans scattered across every wing
+    const trashSpots: Array<[number, number, number, boolean]> = [
+      // [cellX, cellZ, rotY, rusted]
+      [11.3, 30.8, 0.2, false],
+      [18.1, 29.9, -0.4, true],
+      [12.4, 24.4, 1.2, true],
+      [17.6, 24.4, -0.9, false],
+      [11.4, 6.2, 0.5, false],
+      [6.9, 7.2, -0.3, true],
+      [7.4, 21.8, 0.8, true],
+      [11.4, 10.6, 0.15, false],
+      [17.6, 10.6, -1.1, true],
+      [21.6, 19.2, 0.4, false],
+      [27.4, 16.0, 2.0, true],
+      [22.6, 3.0, -0.2, false],
+      [31.8, 15.0, 0.3, false],
+      [39.4, 18.0, -0.7, true],
+      [43.7, 8.2, 0.9, true],
+      [44.2, 13.8, -0.5, false],
+      [55.2, 27.6, 1.4, true],
+    ];
+    for (const [cx, cz, ry, rusted] of trashSpots) {
+      const p = map.cellToWorld(cx, cz);
+      if (!safeClear(p.x, p.z, 0.31, 0.31)) continue;
+      addGroundShadow(p.x, p.z, 1.0, 1.0);
+      addCollider(p.x, p.z, 0.31, 0.31);
+      modelUpgradeHooks.push((pack) => {
+        const asset = rusted ? pack.models.trash_can_rust : pack.models.trash_can;
+        if (!asset) return;
+        const tc = cloneNormalizedModel(asset, 0.96);
+        tc.position.set(p.x, 0, p.z);
+        tc.rotation.y = ry;
+        root.add(tc);
+      });
+    }
+
+    // Extra detailed wooden crate stacks in Storage, Fitters, Lathe, Press Hall & Exterior Yard
+    const extraCrateSpots: Array<[number, number, number, number, boolean]> = [
+      // [cellX, cellZ, rotY, scale, stacked]
+      [22.6, 5.8, 0.12, 1.42, true],
+      [26.2, 3.0, -0.35, 1.38, true],
+      [27.4, 7.6, 0.45, 1.35, false],
+      [16.8, 22.0, -0.2, 1.38, true],
+      [12.2, 21.8, 0.28, 1.34, false],
+      [46.8, 3.0, 0.18, 1.42, true],
+      [52.6, 3.2, -0.24, 1.38, true],
+      [48.2, 13.0, 0.32, 1.36, false],
+      [53.0, 29.8, -0.15, 1.44, true],
+      [34.4, 20.6, 0.1, 1.35, false],
+    ];
+    for (const [cx, cz, ry, scale, stacked] of extraCrateSpots) {
+      const p = map.cellToWorld(cx, cz);
+      const hx = 0.42 * scale;
+      const hz = 0.22 * scale;
+      if (!safeClear(p.x, p.z, hx, hz)) continue;
+      addGroundShadow(p.x, p.z, 1.6, 1.15);
+      addRotCollider(p.x, p.z, hx, hz, ry);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.wooden_crate;
+        if (!asset) return;
+        const bot = cloneNormalizedModel(asset, scale);
+        bot.position.set(p.x, 0, p.z);
+        bot.rotation.y = ry;
+        root.add(bot);
+        if (stacked) {
+          const top = cloneNormalizedModel(asset, scale * 0.92);
+          top.position.set(p.x + 0.03, asset.size.y * scale, p.z - 0.02);
+          top.rotation.y = ry + 0.18;
+          root.add(top);
+        }
+      });
+    }
+
+    // Extra wall-mounted Soviet power boxes flanking key doors, breaker, relays & corridors
+    const extraPowerBoxes: Array<{ x: number; z: number; y: number; rotY: number }> = [
+      { x: 10.5 * CELL_SIZE + 0.04, z: 29.8 * CELL_SIZE, y: 1.55, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.04, z: 30.8 * CELL_SIZE, y: 1.55, rotY: -Math.PI / 2 },
+      { x: 13.0 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.04, y: 1.62, rotY: 0 },
+      { x: 16.0 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.04, y: 1.62, rotY: 0 },
+      { x: 0.5 * CELL_SIZE + 0.04, z: 12.8 * CELL_SIZE, y: 1.55, rotY: Math.PI / 2 },
+      { x: 28.5 * CELL_SIZE - 0.04, z: 18.2 * CELL_SIZE, y: 1.55, rotY: -Math.PI / 2 },
+      { x: 30.5 * CELL_SIZE + 0.04, z: 12.6 * CELL_SIZE, y: 1.6, rotY: Math.PI / 2 },
+      { x: 40.5 * CELL_SIZE - 0.04, z: 14.0 * CELL_SIZE, y: 1.6, rotY: -Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.04, z: 17.5 * CELL_SIZE, y: 1.58, rotY: Math.PI / 2 },
+      { x: 56.5 * CELL_SIZE - 0.04, z: 25.0 * CELL_SIZE, y: 1.62, rotY: -Math.PI / 2 },
+      { x: 56.5 * CELL_SIZE - 0.04, z: 28.0 * CELL_SIZE, y: 1.62, rotY: -Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.04, z: 26.2 * CELL_SIZE, y: 1.58, rotY: Math.PI / 2 },
+    ];
+    for (const pbDef of extraPowerBoxes) {
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.power_box;
+        if (!asset) return;
+        const scale = 1.75;
+        const pb = cloneNormalizedModel(asset, scale);
+        const fwd = (asset.size.z * scale) * 0.5;
+        pb.position.set(
+          pbDef.x + Math.sin(pbDef.rotY) * fwd,
+          pbDef.y,
+          pbDef.z + Math.cos(pbDef.rotY) * fwd,
+        );
+        pb.rotation.y = pbDef.rotY;
+        root.add(pb);
+      });
+    }
+
+    // Extra grounded metal toolboxes & heavy pipe wrenches near objective valves, breaker & press
+    const floorToolSpots: Array<[number, number, number]> = [
+      [14.2, 2.8, 0.35],   // Substation in front of breaker
+      [33.5, 13.0, -0.2],  // Puzzle Wing valve I
+      [35.5, 13.0, 0.4],   // Puzzle Wing valve II
+      [4.4, 5.8, -0.6],    // Pump Station manifold
+      [4.2, 19.2, 0.5],    // Boiler Room
+      [49.8, 25.2, -0.35], // Press Hall console
+      [14.0, 29.8, 0.15],  // South Lobby trench edge
+    ];
+    for (const [cx, cz, ry] of floorToolSpots) {
+      const p = map.cellToWorld(cx, cz);
+      modelUpgradeHooks.push((pack) => {
+        const tbAsset = pack.models.metal_toolbox;
+        if (tbAsset) {
+          const tb = cloneNormalizedModel(tbAsset, 1.38);
+          tb.position.set(p.x, 0, p.z);
+          tb.rotation.y = ry;
+          root.add(tb);
+        }
+        const pwAsset = pack.models.pipe_wrench;
+        if (pwAsset) {
+          const pw = cloneNormalizedModel(pwAsset, 1.25);
+          pw.position.set(p.x + 0.42, 0.025, p.z + 0.18);
+          pw.rotation.set(Math.PI / 2, 0, ry + 1.05);
+          root.add(pw);
+        }
+      });
+    }
+  }
+
+  const applyLoadedModels = (pack: ModelAssetPack) => {
+    if (modelsApplied) return;
+    modelsApplied = true;
+    for (const hook of modelUpgradeHooks) {
+      hook(pack);
+    }
+    if (pack.utilityBoxDiffTex) {
+      for (const fm of cabinetFaceMats) {
+        fm.map = pack.utilityBoxDiffTex;
+        fm.color.setHex(0xffffff);
+        fm.needsUpdate = true;
+      }
+    }
+  };
+
   return {
     root,
     animatedLights,
@@ -5764,6 +6187,7 @@ export function buildFactoryScene(
     puddleZones,
     grateZones,
     steamValves,
+    applyLoadedModels,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

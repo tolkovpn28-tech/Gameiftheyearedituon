@@ -81,6 +81,7 @@ export default defineConfig(() => {
         'react-dom/client',
         'lucide-react',
         'three',
+        'three/addons/loaders/GLTFLoader.js',
         'three/addons/environments/RoomEnvironment.js',
         'three/addons/postprocessing/EffectComposer.js',
         'three/addons/postprocessing/RenderPass.js',

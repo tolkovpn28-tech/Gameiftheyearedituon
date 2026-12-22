@@ -16,8 +16,10 @@ import type {
   ZoneId,
 } from './types';
 
-export const MAP_W = 62;
-export const MAP_H = 34;
+export const MAP_MIN_X = -14;
+export const MAP_MIN_Z = -10;
+export const MAP_W = 89; // x: -14 .. 74 (356 m wide)
+export const MAP_H = 44; // z: -10 .. 33 (176 m deep; south wall stays at cz=33!)
 
 export interface PuzzleValveDef {
   id: string;
@@ -27,13 +29,16 @@ export interface PuzzleValveDef {
   rotY: number;
   value: number;
   target: number;
+  /** Valve indices incremented (+1 mod 5, range 1..5) when this valve is turned. */
+  couplesTo: number[];
 }
 
 export interface PuzzleClueDef {
   id: string;
   label: string;
-  valveRoman: 'I' | 'II' | 'III';
+  valveRoman: 'I' | 'II' | 'III' | 'IV';
   value: number;
+  formula: string;
   x: number;
   z: number;
   rotY: number;
@@ -43,6 +48,8 @@ export interface PuzzleClueDef {
 export interface FactoryMapData {
   width: number;
   height: number;
+  minCx: number;
+  minCz: number;
   cellSize: number;
   walls: Uint8Array; // 1 = solid wall, 0 = walkable floor
   zones: ZoneId[];
@@ -61,8 +68,12 @@ export interface FactoryMapData {
   blastDoors: BlastDoorDef[];
   puzzleValves: PuzzleValveDef[];
   puzzleClues: PuzzleClueDef[];
+  puzzleReset: { x: number; z: number; rotY: number };
+  puzzleConfirm: { x: number; z: number; rotY: number };
   puzzleGear: { x: number; z: number; collected: boolean };
   puzzleMechanism: { x: number; z: number };
+  secretSwitch: { x: number; z: number; rotY: number; activated: boolean };
+  secretDisk: { x: number; z: number; collected: boolean };
   press: { x: number; z: number; killRadius: number };
   pressConsole: { x: number; z: number; rotY: number };
   batteries: BatteryDef[];
@@ -82,6 +93,7 @@ export interface FactoryMapData {
   setExitGateOpen: (open: boolean) => void;
   isWallCell: (cx: number, cz: number) => boolean;
   isSolidWorld: (x: number, z: number, radius?: number) => boolean;
+  resolveSolidOverlap: (x: number, z: number, radius?: number) => { x: number; z: number };
   getZoneAt: (x: number, z: number) => ZoneId;
   getZoneLabel: (zone: ZoneId) => string;
   cellToWorld: (cx: number, cz: number) => { x: number; z: number };
@@ -101,12 +113,12 @@ export function createFactoryMap(): FactoryMapData {
   // Start with everything solid walls, then carve out rich interconnected factory rooms & galleries
   walls.fill(1);
 
-  const idx = (cx: number, cz: number) => cz * MAP_W + cx;
+  const idx = (cx: number, cz: number) => (cz - MAP_MIN_Z) * MAP_W + (cx - MAP_MIN_X);
 
   const carve = (x0: number, z0: number, x1: number, z1: number, zone: ZoneId) => {
     for (let z = z0; z <= z1; z++) {
       for (let x = x0; x <= x1; x++) {
-        if (x >= 1 && x < MAP_W - 1 && z >= 1 && z < MAP_H - 1) {
+        if (x > MAP_MIN_X && x < MAP_MIN_X + MAP_W - 1 && z > MAP_MIN_Z && z < MAP_MIN_Z + MAP_H - 1) {
           walls[idx(x, z)] = 0;
           zones[idx(x, z)] = zone;
         }
@@ -177,6 +189,10 @@ export function createFactoryMap(): FactoryMapData {
   // Exit tunnel from Узел КИПиА -> Токарный цех (door_to_lathe opens once MP-13 gear key is inserted!)
   carve(40, 15, 43, 16, 'corridor');
 
+  // --- 9B. SECRET WING: СЕКТОР-0 · АРХИВ (hidden behind south hatch unlocked by secret switch in КИПиА!) ---
+  carve(35, 21, 36, 24, 'corridor');
+  carve(32, 24, 39, 30, 'secret_archive');
+
   // --- 10. EXPANDED EAST WING (shifted +12 on X: x=43..56) ---
   // Слесарный цех (Fitters / Locksmith Workshop, NE)
   carve(43, 2, 56, 10, 'fitters');
@@ -194,6 +210,47 @@ export function createFactoryMap(): FactoryMapData {
   // --- 11. DEEP DESCENT TUNNEL: ШАХТА −2 · ГЛУБИНА (opens ONLY after Denis is killed!) ---
   carve(56, 26, 60, 27, 'descent_tunnel');
 
+  // --- 12. ENLARGED WEST WING (Act 1 — 6 authentic Soviet factory rooms!) ---
+  // Компрессорная (West of Boiler)
+  carve(-12, 11, -3, 21, 'compressor');
+  carve(-3, 13, 1, 14, 'corridor');
+  carve(-3, 19, 1, 20, 'corridor');
+  // Гараж и погрузка (NW loading dock west of Pump)
+  carve(-12, 1, -3, 8, 'garage');
+  carve(-3, 4, 1, 5, 'corridor');
+  carve(-10, 8, -9, 11, 'corridor');
+  // Лаборатория ОТК (North metrology lab above Garage & Pump)
+  carve(-8, -8, 6, -2, 'otk_lab');
+  carve(-6, -2, -5, 1, 'corridor');
+  carve(3, -2, 4, 2, 'corridor');
+  // Раздевалка и душевая (Workers' change room & showers north of Substation)
+  carve(11, -8, 22, -2, 'locker_room');
+  carve(6, -5, 11, -4, 'corridor');
+  carve(14, -2, 15, 1, 'corridor');
+  // Столовая №13 (Factory canteen NE of Locker Room, above Storage)
+  carve(24, -8, 34, -2, 'canteen');
+  carve(22, -5, 24, -4, 'corridor');
+  carve(25, -2, 26, 2, 'corridor');
+  // Диспетчерская (Foreman dispatch office SW of South Lobby)
+  carve(-12, 24, 0, 30, 'dispatch');
+  carve(-10, 21, -9, 24, 'corridor');
+  carve(0, 25, 2, 26, 'corridor');
+
+  // --- 13. ENLARGED EAST WING (Act 3 — 3 authentic heavy-industry rooms, Шахта −2 untouched!) ---
+  // Вентиляционная и щитовая (North of Fitters)
+  carve(45, -7, 57, -1, 'vent_hall');
+  carve(47, -1, 48, 2, 'corridor');
+  carve(54, -1, 55, 2, 'corridor');
+  // Литейный пролёт (Foundry bay East of Fitters)
+  carve(59, 2, 72, 11, 'foundry');
+  carve(56, 5, 59, 6, 'corridor');
+  carve(57, -4, 63, -3, 'corridor');
+  carve(62, -3, 63, 2, 'corridor');
+  // Инструментальная кладовая (Tool crib East of Lathe, stops north of Шахта −2!)
+  carve(59, 13, 71, 21, 'tool_crib');
+  carve(56, 16, 59, 17, 'corridor');
+  carve(63, 11, 65, 13, 'corridor');
+
   // Keep Main Hall and Substation open so our multi-part blast furnaces & ribbed HV transformers
   // stand exposed with full silhouettes and dedicated prop colliders!
 
@@ -203,12 +260,12 @@ export function createFactoryMap(): FactoryMapData {
   });
 
   const worldToCell = (x: number, z: number): GridPoint => ({
-    cx: Math.max(0, Math.min(MAP_W - 1, Math.round(x / CELL_SIZE))),
-    cz: Math.max(0, Math.min(MAP_H - 1, Math.round(z / CELL_SIZE))),
+    cx: Math.max(MAP_MIN_X, Math.min(MAP_MIN_X + MAP_W - 1, Math.round(x / CELL_SIZE))),
+    cz: Math.max(MAP_MIN_Z, Math.min(MAP_MIN_Z + MAP_H - 1, Math.round(z / CELL_SIZE))),
   });
 
   const isWallCell = (cx: number, cz: number) => {
-    if (cx < 0 || cx >= MAP_W || cz < 0 || cz >= MAP_H) return true;
+    if (cx < MAP_MIN_X || cx >= MAP_MIN_X + MAP_W || cz < MAP_MIN_Z || cz >= MAP_MIN_Z + MAP_H) return true;
     return walls[idx(cx, cz)] === 1;
   };
 
@@ -245,6 +302,16 @@ export function createFactoryMap(): FactoryMapData {
       depth: 8.2,
       open: false,
       axis: 'x',
+    },
+    {
+      id: 'door_secret',
+      label: 'Сектор-0 · Архив',
+      x: 35.5 * CELL_SIZE,
+      z: 22.5 * CELL_SIZE,
+      width: 8.2,
+      depth: 0.9,
+      open: false,
+      axis: 'z',
     },
   ];
   let exitGateOpen = false;
@@ -312,6 +379,60 @@ export function createFactoryMap(): FactoryMapData {
       if (dx * dx + dz * dz < radius * radius) return true;
     }
     return false;
+  };
+
+  // Push-out unstuck solver so players can never stay trapped inside a prop/jerrycan/drum after hits or transitions
+  const resolveSolidOverlap = (x: number, z: number, radius = 0.42): { x: number; z: number } => {
+    let rx = x;
+    let rz = z;
+    if (!isSolidWorld(rx, rz, radius)) return { x: rx, z: rz };
+
+    // First try analytic minimum-penetration push-out from overlapping prop AABBs
+    for (let iter = 0; iter < 4; iter++) {
+      let pushed = false;
+      for (const c of propColliders) {
+        const cx = Math.max(c.minX, Math.min(rx, c.maxX));
+        const cz = Math.max(c.minZ, Math.min(rz, c.maxZ));
+        const dx = rx - cx;
+        const dz = rz - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < radius * radius) {
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = radius - d + 0.03;
+            rx += (dx / d) * push;
+            rz += (dz / d) * push;
+          } else {
+            // Exactly inside box: push out toward nearest face
+            const dl = rx - c.minX;
+            const dr = c.maxX - rx;
+            const dt = rz - c.minZ;
+            const db = c.maxZ - rz;
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) rx = c.minX - radius - 0.03;
+            else if (m === dr) rx = c.maxX + radius + 0.03;
+            else if (m === dt) rz = c.minZ - radius - 0.03;
+            else rz = c.maxZ + radius + 0.03;
+          }
+          pushed = true;
+        }
+      }
+      if (!isSolidWorld(rx, rz, radius)) return { x: rx, z: rz };
+      if (!pushed) break;
+    }
+
+    // Radial spiral fallback if wedged in a wall corner or multiple overlapping props
+    for (let ring = 1; ring <= 14; ring++) {
+      const dist = ring * 0.24;
+      const samples = 8 + ring * 2;
+      for (let i = 0; i < samples; i++) {
+        const a = (i / samples) * Math.PI * 2;
+        const tx = x + Math.cos(a) * dist;
+        const tz = z + Math.sin(a) * dist;
+        if (!isSolidWorld(tx, tz, radius)) return { x: tx, z: tz };
+      }
+    }
+    return { x, z };
   };
 
   const getZoneAt = (x: number, z: number): ZoneId => {
@@ -382,8 +503,8 @@ export function createFactoryMap(): FactoryMapData {
         found = true;
         break;
       }
-      const cx = cur % MAP_W;
-      const cz = Math.floor(cur / MAP_W);
+      const cx = (cur % MAP_W) + MAP_MIN_X;
+      const cz = Math.floor(cur / MAP_W) + MAP_MIN_Z;
       for (let i = 0; i < 4; i++) {
         const nx = cx + dirs[i][0];
         const nz = cz + dirs[i][1];
@@ -401,7 +522,7 @@ export function createFactoryMap(): FactoryMapData {
     const path: GridPoint[] = [];
     let cur = gIdx;
     while (cur !== -1 && cur !== sIdx) {
-      path.push({ cx: cur % MAP_W, cz: Math.floor(cur / MAP_W) });
+      path.push({ cx: (cur % MAP_W) + MAP_MIN_X, cz: Math.floor(cur / MAP_W) + MAP_MIN_Z });
       cur = parent[cur];
     }
     path.reverse();
@@ -413,18 +534,19 @@ export function createFactoryMap(): FactoryMapData {
   const NAV_W = MAP_W * NAV_SUB;
   const NAV_H = MAP_H * NAV_SUB;
   const NAV_CELL = CELL_SIZE / NAV_SUB;
-  const NAV_ORIGIN = -CELL_SIZE * 0.5;
+  const NAV_ORIGIN_X = (MAP_MIN_X - 0.5) * CELL_SIZE;
+  const NAV_ORIGIN_Z = (MAP_MIN_Z - 0.5) * CELL_SIZE;
   const navBlocked = new Uint8Array(NAV_W * NAV_H);
   let navReady = false;
 
   const navIdx = (nx: number, nz: number) => nz * NAV_W + nx;
   const navToWorld = (nx: number, nz: number) => ({
-    x: NAV_ORIGIN + (nx + 0.5) * NAV_CELL,
-    z: NAV_ORIGIN + (nz + 0.5) * NAV_CELL,
+    x: NAV_ORIGIN_X + (nx + 0.5) * NAV_CELL,
+    z: NAV_ORIGIN_Z + (nz + 0.5) * NAV_CELL,
   });
   const worldToNav = (x: number, z: number) => ({
-    nx: Math.max(0, Math.min(NAV_W - 1, Math.floor((x - NAV_ORIGIN) / NAV_CELL))),
-    nz: Math.max(0, Math.min(NAV_H - 1, Math.floor((z - NAV_ORIGIN) / NAV_CELL))),
+    nx: Math.max(0, Math.min(NAV_W - 1, Math.floor((x - NAV_ORIGIN_X) / NAV_CELL))),
+    nz: Math.max(0, Math.min(NAV_H - 1, Math.floor((z - NAV_ORIGIN_Z) / NAV_CELL))),
   });
 
   const rebuildNavGrid = () => {
@@ -551,7 +673,7 @@ export function createFactoryMap(): FactoryMapData {
 
     let found = false;
     let expanded = 0;
-    while (heapNodes.length > 0 && expanded < 4500) {
+    while (heapNodes.length > 0 && expanded < 9500) {
       const cur = heapPop();
       if (closed[cur]) continue;
       if (cur === gIdx) {
@@ -660,6 +782,36 @@ export function createFactoryMap(): FactoryMapData {
       rotY: 0,
       collected: false,
     },
+    {
+      id: 'fuse_p4',
+      code: 'П-4',
+      label: 'Предохранитель П-4',
+      zoneName: 'Компрессорная',
+      zone: 'compressor',
+      ...cellToWorld(-8.5, 16.0),
+      rotY: Math.PI / 2,
+      collected: false,
+    },
+    {
+      id: 'fuse_g5',
+      code: 'Г-5',
+      label: 'Предохранитель Г-5',
+      zoneName: 'Гараж и погрузка',
+      zone: 'garage',
+      ...cellToWorld(-8.0, 3.8),
+      rotY: 0,
+      collected: false,
+    },
+    {
+      id: 'fuse_l6',
+      code: 'Л-6',
+      label: 'Предохранитель Л-6',
+      zoneName: 'Лаборатория ОТК',
+      zone: 'otk_lab',
+      ...cellToWorld(-1.0, -5.8),
+      rotY: -Math.PI / 2,
+      collected: false,
+    },
   ];
 
   const batteryCells: Array<[number, number, ZoneId]> = [
@@ -724,7 +876,7 @@ export function createFactoryMap(): FactoryMapData {
     makeLocker('lock_corr_e', 19, 23, 1, 0, 'corridor'),      // back against wall (18,23)
   ];
 
-  // Readable 2007 factory notes (8 across all acts)
+  // Readable 2007 factory notes (10 across all acts including 2 secret Sector-0 dossiers)
   const noteCoords: Array<[number, number, ZoneId]> = [
     [12.2, 28.2, 'gate'],
     [17.2, 20.6, 'main_hall'],
@@ -734,6 +886,8 @@ export function createFactoryMap(): FactoryMapData {
     [33.2, 20.4, 'puzzle_wing'],
     [44.8, 19.6, 'lathe'],
     [55.2, 28.2, 'press_hall'],
+    [33.2, 26.0, 'secret_archive'],
+    [37.8, 26.0, 'secret_archive'],
   ];
 
   const notes: NoteDef[] = NOTE_TEMPLATES.map((tpl, i) => ({
@@ -763,60 +917,61 @@ export function createFactoryMap(): FactoryMapData {
   // Remove pillar at player spawn
   pillars.pop();
 
-  // Dynamic & atmospheric light fixtures across every wing (deep dark horror atmosphere — flashlight is ESSENTIAL!)
+  // Dynamic & atmospheric light fixtures across every wing:
+  // Deep dark horror atmosphere + dim pale washed-out yellow lamps everywhere + ONLY a few flickering lamps!
   const lights: LightFixtureDef[] = [
-    // Южная проходная (dim overhead tubes + pulsing red exit beacon)
-    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xd93025, intensity: 6.2, distance: 12, flickerSpeed: 3.1, flickerSeed: 0.4 },
-    { ...cellToWorld(12.2, 29.5), y: 5.8, kind: 'fluorescent', color: 0x7db3cc, intensity: 3.4, distance: 10, flickerSpeed: 12.4, flickerSeed: 1.2 },
-    { ...cellToWorld(16.8, 29.5), y: 5.8, kind: 'fluorescent', color: 0x86bdd6, intensity: 3.2, distance: 10, flickerSpeed: 4.8, flickerSeed: 3.4 },
-    { ...cellToWorld(14.5, 28.0), y: 6.0, kind: 'fluorescent', color: 0x7ab8d0, intensity: 3.8, distance: 11, flickerSpeed: 9.2, flickerSeed: 1.7 },
-    { ...cellToWorld(14.5, 25.0), y: 6.0, kind: 'fluorescent', color: 0x7aa4b8, intensity: 3.4, distance: 10, flickerSpeed: 11.6, flickerSeed: 5.6 },
-    // Главный цех (dense line of dim overhead fixtures + furnace glow vs deep shadows)
-    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff5a18, intensity: 17, distance: 16, flickerSpeed: 7.4, flickerSeed: 2.1 },
-    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xff621e, intensity: 17, distance: 16, flickerSpeed: 6.9, flickerSeed: 4.8 },
-    { ...cellToWorld(14.5, 22.0), y: 8.6, kind: 'fluorescent', color: 0x7eb2d1, intensity: 4.4, distance: 13, flickerSpeed: 8.4, flickerSeed: 2.9 },
-    { ...cellToWorld(14.5, 19.5), y: 8.6, kind: 'fluorescent', color: 0x81b6d6, intensity: 4.8, distance: 14, flickerSpeed: 4.4, flickerSeed: 3.9 },
-    { ...cellToWorld(14.5, 14.5), y: 8.6, kind: 'fluorescent', color: 0x78a9c8, intensity: 4.2, distance: 13, flickerSpeed: 13.1, flickerSeed: 7.2 },
-    { ...cellToWorld(14.5, 11.5), y: 8.6, kind: 'fluorescent', color: 0x70a2c7, intensity: 4.2, distance: 13, flickerSpeed: 9.0, flickerSeed: 5.3 },
-    { ...cellToWorld(11.6, 20.5), y: 6.2, kind: 'fluorescent', color: 0x7eaac4, intensity: 3.2, distance: 10, flickerSpeed: 10.2, flickerSeed: 6.4 },
-    { ...cellToWorld(17.4, 20.5), y: 6.2, kind: 'fluorescent', color: 0x7eaac4, intensity: 3.2, distance: 10, flickerSpeed: 5.8, flickerSeed: 8.1 },
-    { ...cellToWorld(11.6, 15.0), y: 6.2, kind: 'emergency', color: 0xd12e22, intensity: 4.8, distance: 11, flickerSpeed: 2.4, flickerSeed: 1.1 },
-    { ...cellToWorld(17.4, 15.0), y: 6.2, kind: 'emergency', color: 0xd12e22, intensity: 4.8, distance: 11, flickerSpeed: 2.4, flickerSeed: 4.2 },
-    { ...cellToWorld(11.6, 12.2), y: 6.2, kind: 'fluorescent', color: 0x82aac2, intensity: 3.0, distance: 10, flickerSpeed: 14.2, flickerSeed: 9.5 },
-    { ...cellToWorld(17.4, 12.2), y: 6.2, kind: 'fluorescent', color: 0x82aac2, intensity: 3.0, distance: 10, flickerSpeed: 6.7, flickerSeed: 10.8 },
-    // Котельная (heavy fiery amber steam pockets + extra dim utility tubes)
-    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xff581a, intensity: 16, distance: 15, flickerSpeed: 6.8, flickerSeed: 0.8 },
-    { ...cellToWorld(3.4, 12.6), y: 5.8, kind: 'fluorescent', color: 0xbba074, intensity: 3.2, distance: 10, flickerSpeed: 11.8, flickerSeed: 4.9 },
-    { ...cellToWorld(6.5, 12.5), y: 5.8, kind: 'emergency', color: 0xd13224, intensity: 4.5, distance: 11, flickerSpeed: 2.8, flickerSeed: 2.5 },
-    { ...cellToWorld(6.4, 16.8), y: 5.8, kind: 'fluorescent', color: 0xc2a57a, intensity: 3.0, distance: 10, flickerSpeed: 7.4, flickerSeed: 8.6 },
-    { ...cellToWorld(4.5, 20.5), y: 5.8, kind: 'fluorescent', color: 0xc2a57a, intensity: 3.4, distance: 11, flickerSpeed: 13.5, flickerSeed: 6.1 },
-    // РМЦ (sickly teal-cold row of dim fluorescent tubes)
-    { ...cellToWorld(23.0, 12.6), y: 5.8, kind: 'fluorescent', color: 0x70bfb2, intensity: 3.2, distance: 10, flickerSpeed: 8.8, flickerSeed: 11.2 },
-    { ...cellToWorld(25.5, 15.0), y: 5.8, kind: 'fluorescent', color: 0x6ec2b4, intensity: 4.2, distance: 12, flickerSpeed: 10.5, flickerSeed: 0.3 },
-    { ...cellToWorld(22.5, 19.5), y: 5.8, kind: 'fluorescent', color: 0x6fb2c4, intensity: 3.4, distance: 11, flickerSpeed: 13.9, flickerSeed: 3.2 },
-    { ...cellToWorld(26.5, 19.2), y: 5.8, kind: 'fluorescent', color: 0x6fb2c4, intensity: 3.1, distance: 10, flickerSpeed: 6.1, flickerSeed: 12.4 },
-    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xc92c22, intensity: 4.4, distance: 10, flickerSpeed: 3.0, flickerSeed: 5.8 },
-    // Насосная (cool damp cyan-steel + red beacon)
-    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0x5fb0c7, intensity: 4.0, distance: 12, flickerSpeed: 9.6, flickerSeed: 1.9 },
-    { ...cellToWorld(6.4, 3.8), y: 5.7, kind: 'fluorescent', color: 0x62aac2, intensity: 3.1, distance: 10, flickerSpeed: 12.7, flickerSeed: 13.1 },
-    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xcf2f24, intensity: 4.2, distance: 10, flickerSpeed: 2.7, flickerSeed: 4.7 },
+    // Южная проходная (dim pale yellow tubes + pulsing red exit beacon)
+    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xc92c22, intensity: 4.8, distance: 10.5, flickerSpeed: 3.1, flickerSeed: 0.4 },
+    { ...cellToWorld(12.2, 29.5), y: 5.8, kind: 'fluorescent', color: 0xc4b584, intensity: 2.3, distance: 9.0, flickerSpeed: 10.4, flickerSeed: 1.2 },
+    { ...cellToWorld(16.8, 29.5), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 4.8, flickerSeed: 3.4, flicker: true },
+    { ...cellToWorld(14.5, 28.0), y: 6.0, kind: 'fluorescent', color: 0xc8b888, intensity: 2.6, distance: 9.8, flickerSpeed: 9.2, flickerSeed: 1.7 },
+    { ...cellToWorld(14.5, 25.0), y: 6.0, kind: 'fluorescent', color: 0xb8a876, intensity: 2.4, distance: 9.2, flickerSpeed: 11.6, flickerSeed: 5.6 },
+    // Главный цех (dim pale yellow industrial bays + muted furnace ember pockets)
+    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xd9561a, intensity: 10.5, distance: 13.0, flickerSpeed: 7.4, flickerSeed: 2.1 },
+    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xd95c20, intensity: 10.5, distance: 13.0, flickerSpeed: 6.9, flickerSeed: 4.8 },
+    { ...cellToWorld(14.5, 22.0), y: 8.6, kind: 'fluorescent', color: 0xc2b282, intensity: 3.0, distance: 11.5, flickerSpeed: 8.4, flickerSeed: 2.9 },
+    { ...cellToWorld(14.5, 19.5), y: 8.6, kind: 'fluorescent', color: 0xc6b686, intensity: 3.2, distance: 11.8, flickerSpeed: 4.4, flickerSeed: 3.9, flicker: true },
+    { ...cellToWorld(14.5, 14.5), y: 8.6, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.8, distance: 11.2, flickerSpeed: 13.1, flickerSeed: 7.2 },
+    { ...cellToWorld(14.5, 11.5), y: 8.6, kind: 'fluorescent', color: 0xb8a876, intensity: 2.8, distance: 11.2, flickerSpeed: 9.0, flickerSeed: 5.3 },
+    { ...cellToWorld(11.6, 20.5), y: 6.2, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.1, distance: 8.8, flickerSpeed: 10.2, flickerSeed: 6.4 },
+    { ...cellToWorld(17.4, 20.5), y: 6.2, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.1, distance: 8.8, flickerSpeed: 5.8, flickerSeed: 8.1 },
+    { ...cellToWorld(11.6, 15.0), y: 6.2, kind: 'emergency', color: 0xb82b20, intensity: 3.6, distance: 9.5, flickerSpeed: 2.4, flickerSeed: 1.1 },
+    { ...cellToWorld(17.4, 15.0), y: 6.2, kind: 'emergency', color: 0xb82b20, intensity: 3.6, distance: 9.5, flickerSpeed: 2.4, flickerSeed: 4.2 },
+    { ...cellToWorld(11.6, 12.2), y: 6.2, kind: 'fluorescent', color: 0xc2b282, intensity: 2.1, distance: 8.8, flickerSpeed: 14.2, flickerSeed: 9.5 },
+    { ...cellToWorld(17.4, 12.2), y: 6.2, kind: 'fluorescent', color: 0xc2b282, intensity: 2.1, distance: 8.8, flickerSpeed: 6.7, flickerSeed: 10.8 },
+    // Котельная (dim dusty yellow + muted boiler glow)
+    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xd9561a, intensity: 9.5, distance: 12.5, flickerSpeed: 6.8, flickerSeed: 0.8 },
+    { ...cellToWorld(3.4, 12.6), y: 5.8, kind: 'fluorescent', color: 0xc4b07e, intensity: 2.3, distance: 9.0, flickerSpeed: 11.8, flickerSeed: 4.9, flicker: true },
+    { ...cellToWorld(6.5, 12.5), y: 5.8, kind: 'emergency', color: 0xbd2c20, intensity: 3.4, distance: 9.5, flickerSpeed: 2.8, flickerSeed: 2.5 },
+    { ...cellToWorld(6.4, 16.8), y: 5.8, kind: 'fluorescent', color: 0xc0ae7c, intensity: 2.2, distance: 9.0, flickerSpeed: 7.4, flickerSeed: 8.6 },
+    { ...cellToWorld(4.5, 20.5), y: 5.8, kind: 'fluorescent', color: 0xc0ae7c, intensity: 2.4, distance: 9.5, flickerSpeed: 13.5, flickerSeed: 6.1 },
+    // РМЦ (dim pale yellow overhead tubes)
+    { ...cellToWorld(23.0, 12.6), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 8.8, flickerSeed: 11.2 },
+    { ...cellToWorld(25.5, 15.0), y: 5.8, kind: 'fluorescent', color: 0xc8b888, intensity: 2.8, distance: 10.2, flickerSpeed: 10.5, flickerSeed: 0.3, flicker: true },
+    { ...cellToWorld(22.5, 19.5), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.3, distance: 9.2, flickerSpeed: 13.9, flickerSeed: 3.2 },
+    { ...cellToWorld(26.5, 19.2), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 2.1, distance: 8.8, flickerSpeed: 6.1, flickerSeed: 12.4 },
+    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xb8291f, intensity: 3.3, distance: 9.0, flickerSpeed: 3.0, flickerSeed: 5.8 },
+    // Насосная (dim pale yellow damp lamps + red beacon)
+    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0xbfb082, intensity: 2.6, distance: 10.0, flickerSpeed: 9.6, flickerSeed: 1.9 },
+    { ...cellToWorld(6.4, 3.8), y: 5.7, kind: 'fluorescent', color: 0xb8a876, intensity: 2.1, distance: 8.8, flickerSpeed: 12.7, flickerSeed: 13.1 },
+    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xb82a20, intensity: 3.2, distance: 8.8, flickerSpeed: 2.7, flickerSeed: 4.7 },
     // Подстанция (high-voltage hub)
-    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xe69f3a, intensity: 7.5, distance: 13, flickerSpeed: 2.2, flickerSeed: 0.9 },
-    { ...cellToWorld(12.2, 4.6), y: 5.8, kind: 'fluorescent', color: 0x86b2c7, intensity: 3.0, distance: 10, flickerSpeed: 11.4, flickerSeed: 14.3 },
-    { ...cellToWorld(16.8, 4.6), y: 5.8, kind: 'fluorescent', color: 0x86b2c7, intensity: 3.0, distance: 10, flickerSpeed: 6.2, flickerSeed: 15.2 },
-    { ...cellToWorld(14.5, 5.2), y: 5.8, kind: 'fluorescent', color: 0x86b2c7, intensity: 3.4, distance: 11, flickerSpeed: 5.5, flickerSeed: 2.8 },
+    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xd9a04c, intensity: 5.0, distance: 11.2, flickerSpeed: 2.2, flickerSeed: 0.9 },
+    { ...cellToWorld(12.2, 4.6), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.2, distance: 9.0, flickerSpeed: 11.4, flickerSeed: 14.3 },
+    { ...cellToWorld(16.8, 4.6), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.2, distance: 9.0, flickerSpeed: 6.2, flickerSeed: 15.2 },
+    { ...cellToWorld(14.5, 5.2), y: 5.8, kind: 'fluorescent', color: 0xc8b888, intensity: 2.4, distance: 9.5, flickerSpeed: 5.5, flickerSeed: 2.8 },
     // Склад металла
-    { ...cellToWorld(23.0, 4.2), y: 5.8, kind: 'fluorescent', color: 0x8da682, intensity: 3.2, distance: 10, flickerSpeed: 12.1, flickerSeed: 16.5 },
-    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0x8da682, intensity: 3.4, distance: 11, flickerSpeed: 7.5, flickerSeed: 3.5 },
-    { ...cellToWorld(25.5, 7.6), y: 5.8, kind: 'fluorescent', color: 0x8da682, intensity: 2.9, distance: 10, flickerSpeed: 14.4, flickerSeed: 17.8 },
-    // Corridors (frequent weak fixtures leading the eye through gloom)
-    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0x7698ad, intensity: 2.8, distance: 9.5, flickerSpeed: 13.0, flickerSeed: 1.3 },
-    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0x7698ad, intensity: 2.8, distance: 9.5, flickerSpeed: 4.7, flickerSeed: 4.0 },
-    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 4.0, distance: 10, flickerSpeed: 2.3, flickerSeed: 6.3 },
-    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xbd3024, intensity: 4.0, distance: 10, flickerSpeed: 2.5, flickerSeed: 2.2 },
-    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0x7c9fb2, intensity: 2.9, distance: 9.5, flickerSpeed: 10.6, flickerSeed: 5.1 },
-    { ...cellToWorld(8.8, 8.8), y: 5.8, kind: 'fluorescent', color: 0x7698ad, intensity: 2.6, distance: 9.0, flickerSpeed: 12.8, flickerSeed: 18.2 },
-    { ...cellToWorld(20.2, 8.8), y: 5.8, kind: 'fluorescent', color: 0x7698ad, intensity: 2.6, distance: 9.0, flickerSpeed: 7.1, flickerSeed: 18.9 },
+    { ...cellToWorld(23.0, 4.2), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 12.1, flickerSeed: 16.5 },
+    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0xc4b584, intensity: 2.3, distance: 9.4, flickerSpeed: 7.5, flickerSeed: 3.5 },
+    { ...cellToWorld(25.5, 7.6), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 2.0, distance: 8.6, flickerSpeed: 14.4, flickerSeed: 17.8 },
+    // Corridors (frequent weak pale-yellow pools guiding sightlines through heavy gloom)
+    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.9, distance: 8.2, flickerSpeed: 13.0, flickerSeed: 1.3 },
+    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.9, distance: 8.2, flickerSpeed: 4.7, flickerSeed: 4.0 },
+    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xad2a20, intensity: 3.0, distance: 8.5, flickerSpeed: 2.3, flickerSeed: 6.3 },
+    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xad2a20, intensity: 3.0, distance: 8.5, flickerSpeed: 2.5, flickerSeed: 2.2 },
+    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0xbfb082, intensity: 2.1, distance: 8.6, flickerSpeed: 10.6, flickerSeed: 5.1 },
+    { ...cellToWorld(8.8, 8.8), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.85, distance: 8.2, flickerSpeed: 12.8, flickerSeed: 18.2 },
+    { ...cellToWorld(20.2, 8.8), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.85, distance: 8.2, flickerSpeed: 7.1, flickerSeed: 18.9 },
   ];
 
   const steamVents: SteamVentDef[] = [
@@ -855,17 +1010,26 @@ export function createFactoryMap(): FactoryMapData {
     { cx: 22, cz: 20 },
     { cx: 20, cz: 24 },
     { cx: 14, cz: 27 },
+    { cx: -7, cz: 16 },
+    { cx: -7, cz: 5 },
+    { cx: -1, cz: -5 },
+    { cx: 16, cz: -5 },
+    { cx: 29, cz: -5 },
+    { cx: -6, cz: 27 },
   ];
 
   const eastPatrolPoints: GridPoint[] = [
-    { cx: 46, cz: 6 },
+    { cx: 45, cz: 6 },
     { cx: 53, cz: 6 },
-    { cx: 48, cz: 14 },
-    { cx: 53, cz: 18 },
-    { cx: 46, cz: 19 },
-    { cx: 46, cz: 26 },
-    { cx: 52, cz: 27 },
-    { cx: 50, cz: 29 },
+    { cx: 50, cz: 16 },
+    { cx: 44, cz: 16 },
+    { cx: 54, cz: 16 },
+    { cx: 46, cz: 24 },
+    { cx: 53, cz: 27 },
+    { cx: 50, cz: 30 },
+    { cx: 51, cz: -4 },
+    { cx: 65, cz: 6 },
+    { cx: 65, cz: 17 },
   ];
 
   // Add hiding lockers inside puzzle sanctuary and East-Wing workshops
@@ -910,43 +1074,158 @@ export function createFactoryMap(): FactoryMapData {
       exitX: 43.5 * CELL_SIZE + 1.5,
       exitZ: 30.2 * CELL_SIZE,
     },
+    {
+      id: 'locker_comp_1',
+      ...cellToWorld(-11.5, 16.0),
+      rotY: Math.PI / 2,
+      zone: 'compressor',
+      normalX: 1,
+      normalZ: 0,
+      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitZ: 16.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_garage_1',
+      ...cellToWorld(-11.5, 5.2),
+      rotY: Math.PI / 2,
+      zone: 'garage',
+      normalX: 1,
+      normalZ: 0,
+      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitZ: 5.2 * CELL_SIZE,
+    },
+    {
+      id: 'locker_otk_1',
+      ...cellToWorld(-7.5, -5.0),
+      rotY: Math.PI / 2,
+      zone: 'otk_lab',
+      normalX: 1,
+      normalZ: 0,
+      exitX: -7.5 * CELL_SIZE + 1.5,
+      exitZ: -5.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_canteen_1',
+      ...cellToWorld(33.5, -5.2),
+      rotY: -Math.PI / 2,
+      zone: 'canteen',
+      normalX: -1,
+      normalZ: 0,
+      exitX: 33.5 * CELL_SIZE - 1.5,
+      exitZ: -5.2 * CELL_SIZE,
+    },
+    {
+      id: 'locker_dispatch_1',
+      ...cellToWorld(-11.5, 28.0),
+      rotY: Math.PI / 2,
+      zone: 'dispatch',
+      normalX: 1,
+      normalZ: 0,
+      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitZ: 28.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_foundry_1',
+      ...cellToWorld(71.5, 7.0),
+      rotY: -Math.PI / 2,
+      zone: 'foundry',
+      normalX: -1,
+      normalZ: 0,
+      exitX: 71.5 * CELL_SIZE - 1.5,
+      exitZ: 7.0 * CELL_SIZE,
+    },
+    {
+      id: 'locker_tool_1',
+      ...cellToWorld(70.5, 18.0),
+      rotY: -Math.PI / 2,
+      zone: 'tool_crib',
+      normalX: -1,
+      normalZ: 0,
+      exitX: 70.5 * CELL_SIZE - 1.5,
+      exitZ: 18.0 * CELL_SIZE,
+    },
   );
 
-  // Add extra batteries in Puzzle Wing & East Wing for full 4-act loop
+  // Add extra batteries in Puzzle Wing, East Wing, Secret Sector & all new wings
   batteries.push(
     { id: 'bat_puzzle', ...cellToWorld(34.5, 19.8), rotY: 0.25, zone: 'puzzle_wing', collected: false },
     { id: 'bat_fitters', ...cellToWorld(54.5, 8.8), rotY: 0.4, zone: 'fitters', collected: false },
     { id: 'bat_lathe', ...cellToWorld(45.2, 20.2), rotY: -0.6, zone: 'lathe', collected: false },
     { id: 'bat_press', ...cellToWorld(55.0, 29.5), rotY: 1.1, zone: 'press_hall', collected: false },
+    { id: 'bat_secret_1', ...cellToWorld(33.0, 24.8), rotY: 0.5, zone: 'secret_archive', collected: false },
+    { id: 'bat_secret_2', ...cellToWorld(38.0, 24.8), rotY: -0.7, zone: 'secret_archive', collected: false },
+    { id: 'bat_comp', ...cellToWorld(-5.5, 18.8), rotY: 0.2, zone: 'compressor', collected: false },
+    { id: 'bat_garage', ...cellToWorld(-5.0, 2.2), rotY: -0.4, zone: 'garage', collected: false },
+    { id: 'bat_otk', ...cellToWorld(2.5, -3.5), rotY: 0.8, zone: 'otk_lab', collected: false },
+    { id: 'bat_locker', ...cellToWorld(18.5, -3.5), rotY: -0.9, zone: 'locker_room', collected: false },
+    { id: 'bat_canteen', ...cellToWorld(31.2, -3.4), rotY: 0.3, zone: 'canteen', collected: false },
+    { id: 'bat_dispatch', ...cellToWorld(-3.2, 28.4), rotY: 1.2, zone: 'dispatch', collected: false },
+    { id: 'bat_foundry', ...cellToWorld(69.2, 3.8), rotY: -0.5, zone: 'foundry', collected: false },
+    { id: 'bat_tool', ...cellToWorld(68.2, 15.2), rotY: 0.6, zone: 'tool_crib', collected: false },
+    { id: 'bat_vent', ...cellToWorld(51.5, -5.8), rotY: 0.1, zone: 'vent_hall', collected: false },
   );
 
-  // Add Puzzle Wing, East Wing & Deep Descent atmospheric lighting fixtures (more lamps, weaker glow!)
+  // Add Puzzle Wing, East Wing & Deep Descent dim pale-yellow lighting fixtures (only 3 more flickers!)
   lights.push(
-    // Узел КИПиА — moody cool lavender-blue sanctuary tubes
-    { ...cellToWorld(32.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0x9e92d9, intensity: 4.5, distance: 12, flickerSpeed: 6.4, flickerSeed: 19.1 },
-    { ...cellToWorld(35.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xa496e0, intensity: 5.2, distance: 13, flickerSpeed: 11.2, flickerSeed: 19 },
-    { ...cellToWorld(38.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0x9e92d9, intensity: 4.4, distance: 12, flickerSpeed: 5.1, flickerSeed: 19.7 },
-    { ...cellToWorld(33.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0x7abdd4, intensity: 4.2, distance: 12, flickerSpeed: 13.6, flickerSeed: 20.4 },
-    { ...cellToWorld(36.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0x7abdd4, intensity: 4.8, distance: 12, flickerSpeed: 8.2, flickerSeed: 20 },
-    // Слесарный цех — row of weak cool blue-white workshop tubes
-    { ...cellToWorld(44.5, 5.5), y: 6.1, kind: 'fluorescent', color: 0xa4cbe8, intensity: 4.4, distance: 12, flickerSpeed: 10.4, flickerSeed: 21.1 },
-    { ...cellToWorld(47.8, 5.5), y: 6.1, kind: 'fluorescent', color: 0x9ec6e6, intensity: 4.8, distance: 13, flickerSpeed: 13.8, flickerSeed: 21 },
-    { ...cellToWorld(51.0, 5.8), y: 6.1, kind: 'fluorescent', color: 0xa4cbe8, intensity: 4.2, distance: 12, flickerSpeed: 6.8, flickerSeed: 21.9 },
-    { ...cellToWorld(54.2, 6.2), y: 6.1, kind: 'fluorescent', color: 0xb2d4eb, intensity: 4.6, distance: 12, flickerSpeed: 9.4, flickerSeed: 22 },
-    // Токарный цех — dim warm sodium + pale green industrial tubes
-    { ...cellToWorld(44.5, 16.0), y: 6.1, kind: 'fluorescent', color: 0xdec08a, intensity: 4.5, distance: 12, flickerSpeed: 12.2, flickerSeed: 23.1 },
-    { ...cellToWorld(47.5, 16.0), y: 6.1, kind: 'fluorescent', color: 0xe3c591, intensity: 5.0, distance: 13, flickerSpeed: 7.5, flickerSeed: 23 },
-    { ...cellToWorld(50.8, 16.2), y: 6.1, kind: 'fluorescent', color: 0x9ad1b0, intensity: 4.2, distance: 12, flickerSpeed: 14.1, flickerSeed: 23.8 },
-    { ...cellToWorld(54.0, 16.5), y: 6.1, kind: 'fluorescent', color: 0xa4d9b8, intensity: 4.6, distance: 12, flickerSpeed: 5.8, flickerSeed: 24 },
-    // Прессово-термический зал — dramatic dim overhead bays + pulsing red warning lights
-    { ...cellToWorld(46.2, 26.8), y: 6.3, kind: 'fluorescent', color: 0xdeb278, intensity: 4.4, distance: 12, flickerSpeed: 11.6, flickerSeed: 25.3 },
-    { ...cellToWorld(50.0, 27.0), y: 6.6, kind: 'substation', color: 0xe8b970, intensity: 9.5, distance: 16, flickerSpeed: 2.4, flickerSeed: 25 },
-    { ...cellToWorld(53.8, 26.8), y: 6.3, kind: 'fluorescent', color: 0xdeb278, intensity: 4.2, distance: 12, flickerSpeed: 8.6, flickerSeed: 25.9 },
-    { ...cellToWorld(44.5, 24.5), y: 5.9, kind: 'emergency', color: 0xd93222, intensity: 6.2, distance: 12, flickerSpeed: 2.5, flickerSeed: 26 },
-    { ...cellToWorld(55.0, 30.0), y: 5.9, kind: 'emergency', color: 0xd93622, intensity: 6.2, distance: 12, flickerSpeed: 2.1, flickerSeed: 27 },
+    // Узел КИПиА — dim dusty yellow fluorescent sanctuary tubes
+    { ...cellToWorld(32.2, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc6b686, intensity: 2.7, distance: 10.0, flickerSpeed: 6.4, flickerSeed: 19.1 },
+    { ...cellToWorld(35.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xccb882, intensity: 3.1, distance: 10.8, flickerSpeed: 11.2, flickerSeed: 19 },
+    { ...cellToWorld(38.6, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc4b584, intensity: 2.7, distance: 10.0, flickerSpeed: 5.1, flickerSeed: 19.7 },
+    { ...cellToWorld(33.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 9.8, flickerSpeed: 13.6, flickerSeed: 20.4 },
+    { ...cellToWorld(36.8, 18.8), y: 6.0, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.6, distance: 9.8, flickerSpeed: 8.2, flickerSeed: 20, flicker: true },
+    // Слесарный цех — evenly spaced dim pale-yellow workshop tubes over workbench rows
+    { ...cellToWorld(44.5, 4.2), y: 6.1, kind: 'fluorescent', color: 0xc6b686, intensity: 2.6, distance: 10.0, flickerSpeed: 10.4, flickerSeed: 21.1 },
+    { ...cellToWorld(48.0, 5.8), y: 6.1, kind: 'fluorescent', color: 0xc8b888, intensity: 2.9, distance: 10.5, flickerSpeed: 13.8, flickerSeed: 21 },
+    { ...cellToWorld(51.5, 5.8), y: 6.1, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 10.0, flickerSpeed: 6.8, flickerSeed: 21.9 },
+    { ...cellToWorld(54.4, 5.8), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 9.4, flickerSeed: 22 },
+    // Токарный цех — aligned dim pale-yellow bays over the central chip aisle
+    { ...cellToWorld(44.6, 16.4), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 12.2, flickerSeed: 23.1 },
+    { ...cellToWorld(47.8, 16.4), y: 6.1, kind: 'fluorescent', color: 0xccb882, intensity: 2.9, distance: 10.6, flickerSpeed: 7.5, flickerSeed: 23, flicker: true },
+    { ...cellToWorld(51.0, 16.4), y: 6.1, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 10.0, flickerSpeed: 14.1, flickerSeed: 23.8 },
+    { ...cellToWorld(54.2, 16.4), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 5.8, flickerSeed: 24 },
+    // Прессово-термический зал — dramatic dim pale-yellow perimeter bays + pulsing red warning lights
+    { ...cellToWorld(46.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.6, distance: 10.2, flickerSpeed: 11.6, flickerSeed: 25.3 },
+    { ...cellToWorld(50.0, 27.0), y: 6.6, kind: 'substation', color: 0xd9b86c, intensity: 5.8, distance: 13.0, flickerSpeed: 2.4, flickerSeed: 25 },
+    { ...cellToWorld(54.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.5, distance: 10.2, flickerSpeed: 8.6, flickerSeed: 25.9, flicker: true },
+    { ...cellToWorld(50.0, 23.8), y: 6.2, kind: 'fluorescent', color: 0xb8a876, intensity: 2.2, distance: 9.2, flickerSpeed: 9.8, flickerSeed: 26.2 },
+    { ...cellToWorld(50.0, 30.2), y: 6.2, kind: 'fluorescent', color: 0xb8a876, intensity: 2.2, distance: 9.2, flickerSpeed: 10.2, flickerSeed: 26.7 },
+    { ...cellToWorld(44.5, 24.5), y: 5.9, kind: 'emergency', color: 0xc92c22, intensity: 4.5, distance: 10.5, flickerSpeed: 2.5, flickerSeed: 26 },
+    { ...cellToWorld(55.0, 30.0), y: 5.9, kind: 'emergency', color: 0xc93022, intensity: 4.5, distance: 10.5, flickerSpeed: 2.1, flickerSeed: 27 },
     // Шахта −2 · Глубина — ominous crimson abyss beacons
-    { ...cellToWorld(57.4, 26.5), y: 5.2, kind: 'emergency', color: 0xd9281e, intensity: 5.4, distance: 11, flickerSpeed: 1.9, flickerSeed: 27.6 },
-    { ...cellToWorld(59.4, 26.5), y: 5.2, kind: 'emergency', color: 0xd9281e, intensity: 5.8, distance: 11, flickerSpeed: 1.6, flickerSeed: 28 },
+    { ...cellToWorld(57.4, 26.5), y: 5.2, kind: 'emergency', color: 0xc9241b, intensity: 4.8, distance: 10.5, flickerSpeed: 1.9, flickerSeed: 27.6 },
+    { ...cellToWorld(59.4, 26.5), y: 5.2, kind: 'emergency', color: 0xd9281e, intensity: 5.4, distance: 11.0, flickerSpeed: 1.6, flickerSeed: 28 },
+    // Сектор-0 · Архив — cold cyan-amber secret containment tubes
+    { ...cellToWorld(35.5, 25.0), y: 5.8, kind: 'fluorescent', color: 0xc8b27c, intensity: 2.8, distance: 10.0, flickerSpeed: 7.4, flickerSeed: 29.1, flicker: true },
+    { ...cellToWorld(33.2, 28.4), y: 5.4, kind: 'substation', color: 0x62c4d4, intensity: 4.0, distance: 9.8, flickerSpeed: 2.1, flickerSeed: 29.8 },
+    { ...cellToWorld(37.8, 28.4), y: 5.4, kind: 'substation', color: 0x74b8c8, intensity: 3.6, distance: 9.5, flickerSpeed: 2.6, flickerSeed: 30.2 },
+    // Компрессорная — dim dusty yellow fluorescent over air receivers
+    { ...cellToWorld(-8.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc6b686, intensity: 2.8, distance: 10.5, flickerSpeed: 8.1, flickerSeed: 31.1 },
+    { ...cellToWorld(-6.0, 18.0), y: 6.0, kind: 'fluorescent', color: 0xc4b584, intensity: 2.7, distance: 10.5, flickerSpeed: 6.2, flickerSeed: 31.6, flicker: true },
+    // Гараж и погрузка — industrial overhead bays
+    { ...cellToWorld(-8.5, 4.5), y: 6.1, kind: 'fluorescent', color: 0xccb882, intensity: 3.0, distance: 11.2, flickerSpeed: 5.5, flickerSeed: 32.1 },
+    { ...cellToWorld(-5.0, 6.2), y: 6.1, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.6, distance: 10.4, flickerSpeed: 9.1, flickerSeed: 32.8 },
+    // Лаборатория ОТК — cooler pale-yellow metrology lamps
+    { ...cellToWorld(-4.0, -5.0), y: 5.9, kind: 'fluorescent', color: 0xc2c8a2, intensity: 2.9, distance: 10.5, flickerSpeed: 7.2, flickerSeed: 33.2 },
+    { ...cellToWorld(2.5, -5.0), y: 5.9, kind: 'fluorescent', color: 0xc2c8a2, intensity: 2.8, distance: 10.5, flickerSpeed: 5.9, flickerSeed: 33.7 },
+    // Раздевалка и душевая — damp warm-yellow ceiling tubes
+    { ...cellToWorld(14.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xc6b686, intensity: 2.6, distance: 10.2, flickerSpeed: 10.8, flickerSeed: 34.1 },
+    { ...cellToWorld(19.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.4, distance: 10.0, flickerSpeed: 6.4, flickerSeed: 34.6 },
+    // Столовая №13 — slightly warmer dusty tungsten cafeteria bulbs
+    { ...cellToWorld(27.0, -5.0), y: 5.8, kind: 'fluorescent', color: 0xd1b880, intensity: 2.9, distance: 10.6, flickerSpeed: 4.9, flickerSeed: 35.1 },
+    { ...cellToWorld(31.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xcab278, intensity: 2.6, distance: 10.2, flickerSpeed: 8.6, flickerSeed: 35.8 },
+    // Диспетчерская — warm desk-office lamps
+    { ...cellToWorld(-8.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xc9b47e, intensity: 2.8, distance: 10.2, flickerSpeed: 6.1, flickerSeed: 36.2 },
+    { ...cellToWorld(-3.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xc4b078, intensity: 2.6, distance: 10.0, flickerSpeed: 7.4, flickerSeed: 36.7 },
+    // Вентиляционная — dim industrial tubes + amber warning
+    { ...cellToWorld(49.0, -4.0), y: 6.1, kind: 'fluorescent', color: 0xc2b88a, intensity: 2.8, distance: 10.6, flickerSpeed: 7.9, flickerSeed: 37.1 },
+    { ...cellToWorld(54.5, -4.0), y: 6.1, kind: 'fluorescent', color: 0xbeb484, intensity: 2.6, distance: 10.4, flickerSpeed: 6.8, flickerSeed: 37.6 },
+    // Литейный пролёт — deep orange furnace glow + dim overhead tubes
+    { ...cellToWorld(65.0, 6.2), y: 4.2, kind: 'furnace', color: 0xd96228, intensity: 6.2, distance: 13.5, flickerSpeed: 3.1, flickerSeed: 38.1 },
+    { ...cellToWorld(61.5, 4.2), y: 6.2, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.5, distance: 10.2, flickerSpeed: 8.4, flickerSeed: 38.6 },
+    { ...cellToWorld(69.5, 8.6), y: 6.2, kind: 'fluorescent', color: 0xc2ae78, intensity: 2.4, distance: 10.0, flickerSpeed: 9.2, flickerSeed: 39.0 },
+    // Инструментальная — steady pale-yellow shelving aisle tubes
+    { ...cellToWorld(63.0, 17.0), y: 5.9, kind: 'fluorescent', color: 0xc8b888, intensity: 2.8, distance: 10.6, flickerSpeed: 5.2, flickerSeed: 39.4 },
+    { ...cellToWorld(68.2, 17.0), y: 5.9, kind: 'fluorescent', color: 0xc2b282, intensity: 2.6, distance: 10.2, flickerSpeed: 6.9, flickerSeed: 39.9 },
   );
 
   steamVents.push(
@@ -962,46 +1241,74 @@ export function createFactoryMap(): FactoryMapData {
     { ...cellToWorld(45.0, 30.8), y: 2.1, rotY: Math.PI },
   );
 
-  // Puzzle Wing interactive 3-valve pressure rig (code discovered via 3 wall plaques around hall!)
+  // Puzzle Wing interactive 4-valve COUPLED hydraulic manifold (scale 1..5 АТМ, target [3, 5, 2, 4]).
+  // Invertible upper-triangular coupling over Z/5Z (det = 1, guaranteed solvable from [1,1,1,1]):
+  //   V1 -> I +1, II +1 | V2 -> II +1, III +1 | V3 -> III +1, IV +1 | V4 -> IV +1
+  // Unique solution clicks from [1,1,1,1]: V1×2, V2×2, V3×4, V4×4.
   const puzzleValves: PuzzleValveDef[] = [
-    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(33.5, 12.1), rotY: 0, value: 1, target: 2 },
-    { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(35.5, 12.1), rotY: 0, value: 1, target: 4 },
-    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(37.5, 12.1), rotY: 0, value: 1, target: 1 },
+    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(32.3, 12.1), rotY: 0, value: 1, target: 3, couplesTo: [0, 1] },
+    { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(34.1, 12.1), rotY: 0, value: 1, target: 5, couplesTo: [1, 2] },
+    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(35.9, 12.1), rotY: 0, value: 1, target: 2, couplesTo: [2, 3] },
+    { id: 'valve_4', label: 'Вентиль IV', ...cellToWorld(37.7, 12.1), rotY: 0, value: 1, target: 4, couplesTo: [3] },
   ];
   const puzzleClues: PuzzleClueDef[] = [
     {
       id: 'clue_1',
-      label: 'Табличка магистрали I',
+      label: 'Табличка I (база)',
       valveRoman: 'I',
-      value: 2,
+      value: 3,
+      formula: 'I = 3 АТМ',
       x: 30.5 * CELL_SIZE + 0.14,
-      z: 13.0 * CELL_SIZE,
+      z: 12.6 * CELL_SIZE,
       rotY: Math.PI / 2,
       found: false,
     },
     {
       id: 'clue_2',
-      label: 'Табличка магистрали II',
+      label: 'Табличка II (расчёт)',
       valveRoman: 'II',
-      value: 4,
-      x: 35.5 * CELL_SIZE,
+      value: 5,
+      formula: 'II = I + 2 АТМ',
+      x: 32.8 * CELL_SIZE,
       z: 21.5 * CELL_SIZE - 0.14,
       rotY: Math.PI,
       found: false,
     },
     {
       id: 'clue_3',
-      label: 'Табличка магистрали III',
+      label: 'Табличка III (расчёт)',
       valveRoman: 'III',
-      value: 1,
+      value: 2,
+      formula: 'III = II − 3 АТМ',
+      x: 37.8 * CELL_SIZE,
+      z: 21.5 * CELL_SIZE - 0.14,
+      rotY: Math.PI,
+      found: false,
+    },
+    {
+      id: 'clue_4',
+      label: 'Табличка IV (расчёт)',
+      valveRoman: 'IV',
+      value: 4,
+      formula: 'IV = III + 2 АТМ',
       x: 40.5 * CELL_SIZE - 0.14,
       z: 20.2 * CELL_SIZE,
       rotY: -Math.PI / 2,
       found: false,
     },
   ];
-  const puzzleGear = { ...cellToWorld(39.4, 12.4), collected: false };
+  const puzzleReset = { ...cellToWorld(31.2, 12.2), rotY: 0 };
+  const puzzleConfirm = { ...cellToWorld(38.9, 13.7), rotY: -Math.PI / 2 };
+  const puzzleGear = { ...cellToWorld(39.4, 12.2), collected: false };
   const puzzleMechanism = cellToWorld(39.8, 18.0);
+  // Secret Sector-0 switch tucked in SE corner of Узел КИПиА (clear of clue_3 at 37.8,21.5 and clue_4 at 40.5,20.2)
+  const secretSwitch = {
+    x: 39.4 * CELL_SIZE,
+    z: 21.5 * CELL_SIZE - 0.36,
+    rotY: Math.PI,
+    activated: false,
+  };
+  const secretDisk = { ...cellToWorld(35.5, 28.8), collected: false };
 
   // 3 East Wing Thermal Breakers / Relays that must be reset BEFORE collecting press parts!
   const relays: WorkshopRelayDef[] = [
@@ -1074,14 +1381,16 @@ export function createFactoryMap(): FactoryMapData {
     },
   ];
 
-  // Centerpiece HV Electro-Press «ЭП-13» & control console
+  // Centerpiece HV Electro-Press «ЭП-13» & control console (clean unobstructed sightline!)
   const pressPos = cellToWorld(50.0, 27.0);
-  const pressConsolePos = cellToWorld(45.8, 28.8);
+  const pressConsolePos = cellToWorld(45.2, 27.0);
   const descentTarget = cellToWorld(59.4, 26.5);
 
   return {
     width: MAP_W,
     height: MAP_H,
+    minCx: MAP_MIN_X,
+    minCz: MAP_MIN_Z,
     cellSize: CELL_SIZE,
     walls,
     zones,
@@ -1110,10 +1419,14 @@ export function createFactoryMap(): FactoryMapData {
     blastDoors,
     puzzleValves,
     puzzleClues,
+    puzzleReset,
+    puzzleConfirm,
     puzzleGear,
     puzzleMechanism,
+    secretSwitch,
+    secretDisk,
     press: { x: pressPos.x, z: pressPos.z, killRadius: 3.8 },
-    pressConsole: { x: pressConsolePos.x, z: pressConsolePos.z, rotY: 0.72 },
+    pressConsole: { x: pressConsolePos.x, z: pressConsolePos.z, rotY: Math.PI / 2 },
     batteries,
     tapes: [
       {
@@ -1193,6 +1506,15 @@ export function createFactoryMap(): FactoryMapData {
       // Прессово-термический зал (beside console & press crates for boss distraction)
       { id: 'bolt_press_1', ...cellToWorld(49.2, 25.0), rotY: 0.65, zone: 'press_hall', collected: false, count: 2 },
       { id: 'bolt_press_2', ...cellToWorld(53.4, 28.9), rotY: -0.9, zone: 'press_hall', collected: false, count: 2 },
+      // Сектор-0 · Архив (bonus stash)
+      { id: 'bolt_secret_1', ...cellToWorld(36.9, 27.6), rotY: 0.3, zone: 'secret_archive', collected: false, count: 3 },
+      // New West & East Wing bolt pickups
+      { id: 'bolt_comp_1', ...cellToWorld(-6.0, 13.0), rotY: 0.4, zone: 'compressor', collected: false, count: 2 },
+      { id: 'bolt_garage_1', ...cellToWorld(-4.6, 6.8), rotY: -0.5, zone: 'garage', collected: false, count: 2 },
+      { id: 'bolt_otk_1', ...cellToWorld(-4.8, -6.2), rotY: 0.9, zone: 'otk_lab', collected: false, count: 2 },
+      { id: 'bolt_canteen_1', ...cellToWorld(28.0, -3.5), rotY: 0.2, zone: 'canteen', collected: false, count: 1 },
+      { id: 'bolt_foundry_1', ...cellToWorld(61.5, 9.2), rotY: -0.8, zone: 'foundry', collected: false, count: 2 },
+      { id: 'bolt_tool_1', ...cellToWorld(64.8, 19.6), rotY: 0.5, zone: 'tool_crib', collected: false, count: 2 },
     ],
     notes,
     lights,
@@ -1207,6 +1529,7 @@ export function createFactoryMap(): FactoryMapData {
     setExitGateOpen,
     isWallCell,
     isSolidWorld,
+    resolveSolidOverlap,
     getZoneAt,
     getZoneLabel: (zone: ZoneId) => ZONE_LABELS[zone],
     cellToWorld,

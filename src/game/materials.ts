@@ -709,6 +709,7 @@ export function createFactoryMaterials(
     metalness: 0.16,
     envMapIntensity: 0.65,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
 
   const materials = [

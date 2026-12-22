@@ -832,12 +832,14 @@ export function GameScreens({
 
   // Deep descent ending + rolling Russian credits
   if (hud.phase === 'escaped') {
+    const isSecret = Boolean(hud.secretEnding);
     return (
       <div
         className="pointer-events-auto fixed inset-0 z-30 flex flex-col justify-between overflow-hidden"
         style={{
-          background:
-            'radial-gradient(ellipse at 50% 44%, rgba(36, 12, 12, 0.86) 0%, rgba(7, 5, 6, 0.96) 58%, rgba(3, 3, 4, 1) 100%)',
+          background: isSecret
+            ? 'radial-gradient(ellipse at 50% 44%, rgba(14, 42, 52, 0.88) 0%, rgba(5, 10, 14, 0.96) 58%, rgba(2, 4, 6, 1) 100%)'
+            : 'radial-gradient(ellipse at 50% 44%, rgba(36, 12, 12, 0.86) 0%, rgba(7, 5, 6, 0.96) 58%, rgba(3, 3, 4, 1) 100%)',
         }}
       >
         <style>{`
@@ -856,26 +858,35 @@ export function GameScreens({
             background: 'linear-gradient(to bottom, rgba(3,3,4,0.96) 0%, rgba(3,3,4,0) 100%)',
           }}
         >
-          <span>24 октября 2007 · Шахта −2</span>
-          <span>Глава I завершена</span>
+          <span>{isSecret ? '24 октября 2007 · Сектор-0 / Шахта −2' : '24 октября 2007 · Шахта −2'}</span>
+          <span className={isSecret ? 'text-[#68b8c9]' : ''}>
+            {isSecret ? 'Концовка Б · Протокол Сектор-0' : 'Концовка А · Глава I завершена'}
+          </span>
         </div>
 
         <div className="relative flex-1 overflow-hidden flex justify-center px-6">
           <div className="factory-credits-track flex flex-col items-center text-center gap-10 max-w-xl pb-24">
             <div className="flex flex-col items-center gap-4">
+              {isSecret && (
+                <span className="text-[11px] font-mono-num uppercase tracking-[0.22em] text-[#68b8c9] border border-[#68b8c9]/45 px-3 py-1 bg-[#08151a]/70">
+                  Правда о Заводе №13 раскрыта
+                </span>
+              )}
               <h2 className="font-display text-4xl sm:text-6xl text-[#e6ddd0] tracking-tight">
-                Саня не ушёл
+                {isSecret ? 'Протокол Сектор-0' : 'Саня не ушёл'}
               </h2>
               <p className="text-sm sm:text-base text-[#cfc6ba] leading-relaxed">
-                Монстр Денис остался под плитой пресса ЭП-13, но ворота проходной
-                наглухо завалены. Вместо побега Саня спускается ниже — в красный
-                воздух Шахты −2, туда, откуда на самом деле начался Завод №13.
+                {isSecret
+                  ? 'Сжимая в кармане «Архивный диск №0», Саня спускается в Шахту −2 не как жертва, а как единственный свидетель. Коды заглушки «Резонатора-0» у него в руках — впервые с 1998 года завод может замолчать навсегда.'
+                  : 'Монстр Денис остался под плитой пресса ЭП-13, но ворота проходной наглухо завалены. Вместо побега Саня спускается ниже — в красный воздух Шахты −2, туда, откуда на самом деле начался Завод №13.'}
               </p>
             </div>
 
             <div className="flex flex-col gap-1 text-sm text-[#c49650]">
               <span className="font-display text-xl">Завод №13 — Последняя смена</span>
-              <span className="text-xs text-[#8f969c]">Финал первой главы</span>
+              <span className="text-xs text-[#8f969c]">
+                {isSecret ? 'Секретный финал первой главы' : 'Финал первой главы'}
+              </span>
             </div>
 
             <div className="flex flex-col gap-6 text-sm text-[#ddd5c9]">
@@ -883,7 +894,7 @@ export function GameScreens({
                 <span className="text-xs text-[#8f969c]">Действующие лица</span>
                 <span>Саня — слесарь ночной смены</span>
                 <span>Денчик — бригадир / угроза цехов</span>
-                <span>Завод №13 — закрытый объект</span>
+                <span>{isSecret ? 'Инженер Вересаев — хранитель Сектора-0' : 'Завод №13 — закрытый объект'}</span>
               </div>
 
               <div className="flex flex-col gap-1">
@@ -891,6 +902,7 @@ export function GameScreens({
                 <span>Главный цех · Котельная · РМЦ · Насосная</span>
                 <span>Подстанция · Склад металла</span>
                 <span>Узел КИПиА (изолятор давления)</span>
+                {isSecret && <span className="text-[#68b8c9]">Сектор-0 · Секретный архив</span>}
                 <span>Слесарный · Токарный · Прессовый зал</span>
                 <span className="text-[#d4493b]">Шахта −2 · Глубина</span>
               </div>
@@ -903,12 +915,19 @@ export function GameScreens({
 
               <div className="flex flex-col gap-1 pt-2">
                 <span>Спасибо за прохождение ночной смены.</span>
-                <span className="text-[#8f969c]">В глубине всё ещё кто-то дышит.</span>
+                <span className="text-[#8f969c]">
+                  {isSecret
+                    ? 'Коды заглушки активны. Но смена ещё не окончена.'
+                    : 'В глубине всё ещё кто-то дышит.'}
+                </span>
               </div>
             </div>
 
-            <div className="pt-4 font-display text-2xl sm:text-3xl text-[#d4493b] tracking-wide">
-              Продолжение следует
+            <div
+              className="pt-4 font-display text-2xl sm:text-3xl tracking-wide"
+              style={{ color: isSecret ? '#68b8c9' : '#d4493b' }}
+            >
+              {isSecret ? 'Истинное продолжение следует' : 'Продолжение следует'}
             </div>
           </div>
         </div>

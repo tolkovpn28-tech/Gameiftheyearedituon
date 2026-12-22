@@ -110,7 +110,7 @@ export function spawnDetailedHexBolt(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  // Machined hex head + chamfered crown
+  // Machined hex head + chamfered crown + recessed strength-grade stamp ring
   const head = new THREE.Mesh(assets.headGeo, assets.steelMat);
   head.position.y = 0.092;
   g.add(head);
@@ -118,6 +118,12 @@ export function spawnDetailedHexBolt(
   const cap = new THREE.Mesh(assets.headCapGeo, assets.steelMat);
   cap.position.y = 0.114;
   g.add(cap);
+
+  const crownMark = new THREE.Mesh(assets.threadRingGeo, assets.threadMat);
+  crownMark.rotation.x = Math.PI / 2;
+  crownMark.scale.setScalar(0.92);
+  crownMark.position.y = 0.118;
+  g.add(crownMark);
 
   // Heavy flat washer collar under the head
   const washer = new THREE.Mesh(assets.washerGeo, assets.brassMat);
@@ -137,12 +143,22 @@ export function spawnDetailedHexBolt(
     g.add(tr);
   }
 
-  // Optional heavy brass hex nut threaded near the tip (gives unmistakable industrial silhouette!)
+  // Optional heavy brass hex nut with chamfered outer faces threaded near tip
   if (withNut) {
     const nut = new THREE.Mesh(assets.nutGeo, assets.brassMat);
     nut.position.y = -0.088;
     nut.rotation.y = 0.28;
     g.add(nut);
+    const nutBevelTop = new THREE.Mesh(assets.headCapGeo, assets.brassMat);
+    nutBevelTop.scale.set(0.95, 0.75, 0.95);
+    nutBevelTop.position.y = -0.071;
+    nutBevelTop.rotation.y = 0.28;
+    g.add(nutBevelTop);
+    const nutBevelBot = new THREE.Mesh(assets.headCapGeo, assets.brassMat);
+    nutBevelBot.scale.set(0.95, 0.75, 0.95);
+    nutBevelBot.position.y = -0.105;
+    nutBevelBot.rotation.set(Math.PI, 0.28, 0);
+    g.add(nutBevelBot);
   }
 
   g.scale.setScalar(scale);

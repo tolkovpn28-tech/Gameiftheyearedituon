@@ -221,9 +221,9 @@ export function computeSanyaPose(input: SanyaPoseInput): SanyaPoseAngles {
   const leftForeArmX = -0.24 - moveFactor * 0.16;
   const rightForeArmX = -0.24 - moveFactor * 0.16;
 
-  // Crisp vertical walk bob & deep crouch hip drop
+  // Crisp vertical walk bob & deep crouch hip drop matching camera crouch height
   const walkBob = Math.abs(Math.sin(input.bobPhase)) * 0.042 * moveFactor;
-  const hipsOffsetY = -crouch * 0.38 - walkBob;
+  const hipsOffsetY = -crouch * 0.56 - walkBob;
 
   return {
     hipsOffsetY,

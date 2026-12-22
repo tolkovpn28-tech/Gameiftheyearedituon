@@ -13,6 +13,8 @@ export interface MapPropRect {
 export interface MapGridInfo {
   width: number;
   height: number;
+  minCx?: number;
+  minCz?: number;
   cellSize: number;
   walls: Uint8Array;
   zones: ZoneId[];
@@ -176,6 +178,106 @@ const ROOM_DIRECTORY: RoomMeta[] = [
     cz: 24.4,
     accent: '#e35d52',
   },
+  {
+    code: 'СЕК-0',
+    name: 'Сектор-0 · Архив',
+    short: 'СЕК-0',
+    subtitle: 'ЗАСЕКРЕЧЕННЫЙ ОТСЕК',
+    tip: 'Скрытый архив под Узлом КИПиА — ищи рубильник на южной стене',
+    cx: 35.5,
+    cz: 27.0,
+    accent: '#68b8c9',
+  },
+  {
+    code: 'КМП-09',
+    name: 'Компрессорная',
+    short: 'КМП',
+    subtitle: 'РЕСИВЕРЫ · 8 АТМ',
+    tip: 'Два воздушных ресивера и щиток резерва · Проход в котельную и гараж',
+    cx: -7.5,
+    cz: 16.0,
+    accent: '#78b0c4',
+  },
+  {
+    code: 'ГАР-10',
+    name: 'Гараж и погрузка',
+    short: 'ГАР',
+    subtitle: 'ПОГРУЗЧИК · ДОК',
+    tip: 'Погрузочные ворота и канистры топлива · Обход через ОТК и компрессорную',
+    cx: -7.5,
+    cz: 4.5,
+    accent: '#c2a46f',
+  },
+  {
+    code: 'ОТК-11',
+    name: 'Лаборатория ОТК',
+    short: 'ОТК',
+    subtitle: 'КОНТРОЛЬ · СТЕНДЫ',
+    tip: 'Измерительные столы и проход к раздевалке · Один из предохранителей здесь',
+    cx: -1.0,
+    cz: -5.0,
+    accent: '#8db8d0',
+  },
+  {
+    code: 'РЗД-12',
+    name: 'Раздевалка',
+    short: 'РЗД',
+    subtitle: 'ДУШЕВАЯ · ШКАФЧИКИ',
+    tip: 'Множество шкафчиков-укрытий между ОТК и столовой',
+    cx: 16.5,
+    cz: -5.0,
+    accent: '#85b0a8',
+  },
+  {
+    code: 'СТЛ-13',
+    name: 'Столовая №13',
+    short: 'СТЛ',
+    subtitle: 'РАЗДАЧА · ЗАЛ',
+    tip: 'Линия раздачи и столы · Удобный северный обход склада металла',
+    cx: 29.0,
+    cz: -5.0,
+    accent: '#c29972',
+  },
+  {
+    code: 'ДСП-14',
+    name: 'Диспетчерская',
+    short: 'ДСП',
+    subtitle: 'ПУЛЬТ · СХЕМА СЕТИ',
+    tip: 'Юго-западный пост с выходом к котельной и Южной проходной',
+    cx: -6.0,
+    cz: 27.0,
+    accent: '#7aa6b8',
+  },
+  {
+    code: 'ВНТ-15',
+    name: 'Венткамера',
+    short: 'ВНТ',
+    subtitle: 'УЛИТКИ · ВЫТЯЖКА',
+    tip: 'Огромные турбины над слесарным цехом · Круговой обход для побега',
+    cx: 51.0,
+    cz: -4.0,
+    accent: '#709eb5',
+  },
+  {
+    code: 'ЛИТ-16',
+    name: 'Литейный участок',
+    short: 'ЛИТ',
+    subtitle: 'ТИГЕЛЬ · ШЛАК',
+    tip: 'Раскалённая печь восточного крыла · Проход к инструменталке',
+    cx: 65.5,
+    cz: 6.5,
+    accent: '#e07a54',
+  },
+  {
+    code: 'ИНС-17',
+    name: 'Инструменталка',
+    short: 'ИНС',
+    subtitle: 'КЛАДОВАЯ · ОСНАСТКА',
+    tip: 'Стеллажи с оснасткой восточного крыла · Два выхода в цеха',
+    cx: 65.0,
+    cz: 17.0,
+    accent: '#b8a074',
+  },
 ];
 
 const ZONE_META_BY_ID: Partial<Record<ZoneId, RoomMeta>> = {
@@ -191,16 +293,29 @@ const ZONE_META_BY_ID: Partial<Record<ZoneId, RoomMeta>> = {
   lathe: ROOM_DIRECTORY[9],
   press_hall: ROOM_DIRECTORY[10],
   descent_tunnel: ROOM_DIRECTORY[11],
+  secret_archive: ROOM_DIRECTORY[12],
+  compressor: ROOM_DIRECTORY[13],
+  garage: ROOM_DIRECTORY[14],
+  otk_lab: ROOM_DIRECTORY[15],
+  locker_room: ROOM_DIRECTORY[16],
+  canteen: ROOM_DIRECTORY[17],
+  dispatch: ROOM_DIRECTORY[18],
+  vent_hall: ROOM_DIRECTORY[19],
+  foundry: ROOM_DIRECTORY[20],
+  tool_crib: ROOM_DIRECTORY[21],
 };
 
 // Static blueprint layout constants
-const CELL_PX = 16; // 62×34 -> 992×544 world canvas
+const CELL_PX = 16; // 89×44 -> 1424×704 world canvas
 const PAD_L = 34;
 const PAD_T = 28;
 const PAD_R = 20;
 const PAD_B = 58;
 
-const CYR_COLS = ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К', 'Л', 'М', 'Н', 'П', 'Р', 'С'];
+const CYR_COLS = [
+  'А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К', 'Л', 'М', 'Н', 'П', 'Р', 'С',
+  'Т', 'У', 'Ф', 'Х', 'Ц', 'Ч', 'Ш', 'Щ',
+];
 
 const PIPE_RUNS: Array<{
   ax: number;
@@ -221,6 +336,16 @@ const PIPE_RUNS: Array<{
   { ax: 55.7, az: 2.8, bx: 55.7, bz: 25.0, kind: 'warm' },
   { ax: 43.5, az: 10.6, bx: 55.5, bz: 10.6, kind: 'warm' },
   { ax: 43.5, az: 21.6, bx: 55.5, bz: 21.6, kind: 'cool' },
+  // Enlarged West & North wing trunks (compressor, garage, OTK, locker room, canteen, dispatch)
+  { ax: -10.8, az: 13.2, bx: 2.0, bz: 13.2, kind: 'cool' },
+  { ax: -9.6, az: 18.8, bx: -9.6, bz: 4.5, kind: 'cool' },
+  { ax: -9.6, az: 18.8, bx: -9.6, bz: 24.4, kind: 'warm' },
+  { ax: -6.0, az: -4.5, bx: 31.0, bz: -4.5, kind: 'cool' },
+  { ax: 14.5, az: -4.5, bx: 14.5, bz: 1.5, kind: 'warm' },
+  // Enlarged East wing trunks (vent hall, foundry, tool crib)
+  { ax: 48.0, az: -4.2, bx: 62.5, bz: -4.2, kind: 'cool' },
+  { ax: 55.7, az: 5.5, bx: 65.5, bz: 5.5, kind: 'warm' },
+  { ax: 55.7, az: 16.5, bx: 68.5, bz: 16.5, kind: 'cool' },
 ];
 
 function isBrassTarget(kind: RadarBlip['kind']): boolean {
@@ -291,10 +416,12 @@ function buildStaticWorldCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
+  const minCx = grid.minCx ?? 0;
+  const minCz = grid.minCz ?? 0;
   const pxPerM = CELL_PX / grid.cellSize;
   const toPx = (wx: number, wz: number) => ({
-    x: (wx + grid.cellSize * 0.5) * pxPerM,
-    y: (wz + grid.cellSize * 0.5) * pxPerM,
+    x: (wx + (0.5 - minCx) * grid.cellSize) * pxPerM,
+    y: (wz + (0.5 - minCz) * grid.cellSize) * pxPerM,
   });
 
   // 1. Dark Soviet blueprint slate substrate
@@ -471,10 +598,10 @@ function buildStaticWorldCanvas(
     }
 
     // 5c. Main Hall gantry crane runway rails (industrial ochre twin I-beam tracks)
-    const railTop = 10.3 * CELL_PX;
-    const railBot = 22.3 * CELL_PX;
-    const railL = 12.2 * CELL_PX;
-    const railR = 17.8 * CELL_PX;
+    const railTop = (10.3 - minCz) * CELL_PX;
+    const railBot = (22.3 - minCz) * CELL_PX;
+    const railL = (12.2 - minCx) * CELL_PX;
+    const railR = (17.8 - minCx) * CELL_PX;
     ctx.save();
     ctx.strokeStyle = 'rgba(218, 174, 72, 0.42)';
     ctx.lineWidth = 2.0;
@@ -549,10 +676,10 @@ function buildStaticWorldCanvas(
     // 5e. Overhead pipe trunks (warm steam & cool water lines)
     ctx.save();
     for (const pipe of PIPE_RUNS) {
-      const p1x = (pipe.ax + 0.5) * CELL_PX;
-      const p1y = (pipe.az + 0.5) * CELL_PX;
-      const p2x = (pipe.bx + 0.5) * CELL_PX;
-      const p2y = (pipe.bz + 0.5) * CELL_PX;
+      const p1x = (pipe.ax - minCx + 0.5) * CELL_PX;
+      const p1y = (pipe.az - minCz + 0.5) * CELL_PX;
+      const p2x = (pipe.bx - minCx + 0.5) * CELL_PX;
+      const p2y = (pipe.bz - minCz + 0.5) * CELL_PX;
       ctx.strokeStyle =
         pipe.kind === 'warm' ? 'rgba(208, 128, 72, 0.42)' : 'rgba(84, 162, 194, 0.40)';
       ctx.lineWidth = 1.8;
@@ -667,20 +794,20 @@ function buildStaticWorldCanvas(
   ctx.setLineDash([4, 6]);
   // Major East-West corridor centerline
   ctx.beginPath();
-  ctx.moveTo(3 * CELL_PX, 9.0 * CELL_PX);
-  ctx.lineTo(27 * CELL_PX, 9.0 * CELL_PX);
-  ctx.moveTo(3 * CELL_PX, 25.0 * CELL_PX);
-  ctx.lineTo(27 * CELL_PX, 25.0 * CELL_PX);
+  ctx.moveTo((3 - minCx) * CELL_PX, (9.0 - minCz) * CELL_PX);
+  ctx.lineTo((27 - minCx) * CELL_PX, (9.0 - minCz) * CELL_PX);
+  ctx.moveTo((3 - minCx) * CELL_PX, (25.0 - minCz) * CELL_PX);
+  ctx.lineTo((27 - minCx) * CELL_PX, (25.0 - minCz) * CELL_PX);
   // Central chase axis through Узел КИПиА
-  ctx.moveTo(27.5 * CELL_PX, 16.0 * CELL_PX);
-  ctx.lineTo(44.0 * CELL_PX, 16.0 * CELL_PX);
+  ctx.moveTo((27.5 - minCx) * CELL_PX, (16.0 - minCz) * CELL_PX);
+  ctx.lineTo((44.0 - minCx) * CELL_PX, (16.0 - minCz) * CELL_PX);
   ctx.stroke();
   ctx.restore();
 
   // Floor stencil arrows for key flow paths
   const drawChevron = (cx: number, cz: number, dirX: number, dirZ: number, color: string) => {
-    const x = (cx + 0.5) * CELL_PX;
-    const y = (cz + 0.5) * CELL_PX;
+    const x = (cx - minCx + 0.5) * CELL_PX;
+    const y = (cz - minCz + 0.5) * CELL_PX;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(Math.atan2(dirZ, dirX));
@@ -913,10 +1040,12 @@ function drawDynamicOverlay(
   layers: LayerState,
   hoverZone: ZoneId | null,
 ) {
+  const minCx = grid.minCx ?? 0;
+  const minCz = grid.minCz ?? 0;
   const pxPerM = CELL_PX / grid.cellSize;
   const toPx = (wx: number, wz: number) => ({
-    x: (wx + grid.cellSize * 0.5) * pxPerM,
-    y: (wz + grid.cellSize * 0.5) * pxPerM,
+    x: (wx + (0.5 - minCx) * grid.cellSize) * pxPerM,
+    y: (wz + (0.5 - minCz) * grid.cellSize) * pxPerM,
   });
 
   // Hover room highlight (expanded blueprint only)
@@ -938,8 +1067,8 @@ function drawDynamicOverlay(
   if (layers.equipment) {
     const craneY = toPx(mapData.craneX, mapData.craneZ).y;
     const craneTrolleyX = toPx(mapData.craneX, mapData.craneZ).x;
-    const railL = 12.2 * CELL_PX;
-    const railR = 17.8 * CELL_PX;
+    const railL = (12.2 - minCx) * CELL_PX;
+    const railR = (17.8 - minCx) * CELL_PX;
     ctx.save();
     ctx.strokeStyle = 'rgba(226, 180, 74, 0.85)';
     ctx.lineWidth = 2.6;
@@ -963,8 +1092,8 @@ function drawDynamicOverlay(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const rm of ROOM_DIRECTORY) {
-    const lx = (rm.cx + 0.5) * CELL_PX;
-    const ly = (rm.cz + 0.5) * CELL_PX;
+    const lx = (rm.cx - minCx + 0.5) * CELL_PX;
+    const ly = (rm.cz - minCz + 0.5) * CELL_PX;
     if (fullLabels) {
       // Sector badge tag above name
       ctx.font = '600 7.5px "IBM Plex Mono", monospace';
@@ -1143,7 +1272,7 @@ function drawDynamicOverlay(
         ctx.fillStyle = matched ? '#6fe39c' : '#d8c8ff';
         ctx.font = '700 6.8px "IBM Plex Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(['I', 'II', 'III'][i] ?? '', p.x, p.y - 7);
+        ctx.fillText(['I', 'II', 'III', 'IV'][i] ?? '', p.x, p.y - 7);
       }
     }
     for (const pc of mapData.puzzleClues) {
@@ -1164,7 +1293,7 @@ function drawDynamicOverlay(
     ctx.lineWidth = 1.3;
     ctx.strokeRect(mp.x - 4.2, mp.y - 4.2, 8.4, 8.4);
 
-    // Fuses (К-1, Р-2, Н-3)
+    // Fuses (К-1, Р-2, Н-3, П-4, Г-5, Л-6)
     for (const f of mapData.fuses) {
       if (f.collected) continue;
       const p = toPx(f.x, f.z);
@@ -1451,7 +1580,7 @@ export function RadarAndMap({
 
   // Ensure cached static world canvas stays in sync with grid & layer toggles
   const getStaticWorld = (g: MapGridInfo): HTMLCanvasElement => {
-    const key = `${g.width}x${g.height}|${g.propColliders?.length ?? 0}|${layers.equipment ? 1 : 0}|${layers.lighting ? 1 : 0}`;
+    const key = `${g.width}x${g.height}@${g.minCx ?? 0},${g.minCz ?? 0}|${g.propColliders?.length ?? 0}|${layers.equipment ? 1 : 0}|${layers.lighting ? 1 : 0}`;
     if (!staticWorldRef.current || staticWorldKeyRef.current !== key) {
       staticWorldRef.current = buildStaticWorldCanvas(g, layers.equipment, layers.lighting);
       staticWorldKeyRef.current = key;
@@ -1510,6 +1639,8 @@ export function RadarAndMap({
         const cosY = Math.cos(mapData.playerYaw);
         const sinY = Math.sin(mapData.playerYaw);
         ctx.fillStyle = 'rgba(105, 184, 138, 0.10)';
+        const minCx = grid.minCx ?? 0;
+        const minCz = grid.minCz ?? 0;
         const pCell = {
           cx: Math.round(mapData.playerX / grid.cellSize),
           cz: Math.round(mapData.playerZ / grid.cellSize),
@@ -1520,8 +1651,10 @@ export function RadarAndMap({
           for (let dx = -radCells; dx <= radCells; dx++) {
             const gx = pCell.cx + dx;
             const gz = pCell.cz + dz;
-            if (gx < 0 || gx >= grid.width || gz < 0 || gz >= grid.height) continue;
-            if (grid.walls[gz * grid.width + gx] === 1) continue;
+            const arrX = gx - minCx;
+            const arrZ = gz - minCz;
+            if (arrX < 0 || arrX >= grid.width || arrZ < 0 || arrZ >= grid.height) continue;
+            if (grid.walls[arrZ * grid.width + arrX] === 1) continue;
             const wx = gx * grid.cellSize - mapData.playerX;
             const wz = gz * grid.cellSize - mapData.playerZ;
             const lx = wx * cosY - wz * sinY;
@@ -1658,9 +1791,11 @@ export function RadarAndMap({
       ctx.fillRect(0, 0, w, h);
 
       const staticWorld = getStaticWorld(grid);
+      const minCx = grid.minCx ?? 0;
+      const minCz = grid.minCz ?? 0;
       const pxPerM = CELL_PX / grid.cellSize;
-      const pWx = (mapData.playerX + grid.cellSize * 0.5) * pxPerM;
-      const pWz = (mapData.playerZ + grid.cellSize * 0.5) * pxPerM;
+      const pWx = (mapData.playerX + (0.5 - minCx) * grid.cellSize) * pxPerM;
+      const pWz = (mapData.playerZ + (0.5 - minCz) * grid.cellSize) * pxPerM;
       const viewSpanPx = 15 * CELL_PX; // ~60m window zoomed comfortably around Sanya
       const zoomScale = Math.min(w, h) / viewSpanPx;
 
@@ -1724,10 +1859,12 @@ export function RadarAndMap({
       setHoverInfo(null);
       return;
     }
+    const minCx = grid.minCx ?? 0;
+    const minCz = grid.minCz ?? 0;
     const colCh = CYR_COLS[Math.min(CYR_COLS.length - 1, Math.floor(gx / 4))];
     const rowN = Math.floor(gz / 4) + 1;
-    const wx = gx * grid.cellSize;
-    const wz = gz * grid.cellSize;
+    const wx = (gx + minCx) * grid.cellSize;
+    const wz = (gz + minCz) * grid.cellSize;
     const distM = Math.round(Math.hypot(wx - mapData.playerX, wz - mapData.playerZ));
     setHoverInfo({
       zone,
@@ -1799,7 +1936,7 @@ export function RadarAndMap({
           onClick={onToggleExpand}
         >
           <div
-            className="flex flex-col gap-3 w-full max-w-[1080px] p-4 sm:p-5 border border-[#c49650]/30"
+            className="flex flex-col gap-3 w-full max-w-[1360px] p-4 sm:p-5 border border-[#c49650]/30"
             style={{ backgroundColor: '#070d10' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1878,7 +2015,7 @@ export function RadarAndMap({
                 height={fullH}
                 onMouseMove={handleBlueprintHover}
                 onMouseLeave={() => setHoverInfo(null)}
-                className="block max-h-[66vh] w-auto max-w-full cursor-crosshair"
+                className="block max-h-[72vh] w-auto max-w-full cursor-crosshair"
               />
             </div>
 

@@ -33,6 +33,8 @@ import {
   PLAYER_EYE_STAND,
   PLAYER_RADIUS,
   SAVE_STORAGE_KEY,
+  SECRET_DISK_LINE,
+  SECRET_OPEN_LINE,
   TRAP_ARMED_LINE,
   SANYA_SHOUT_LINES,
   SHOUT_COOLDOWN_SEC,
@@ -42,8 +44,12 @@ import {
   WALK_SPEED,
 } from './constants';
 import {
+  BOSS_KILL_DURATION,
   CUTSCENE_DURATION,
+  DESCENT_DURATION,
   TRANSFORM_DURATION,
+  evaluateBossKillCutscene,
+  evaluateDescentCutscene,
   evaluateIntroCutscene,
   evaluateTransformCutscene,
 } from './cutscene';
@@ -312,8 +318,9 @@ export class FactoryGameEngine {
   private lockerKnockCooldown = 0;
   private lastLockerUsedId: string | null = null;
   private descentTime = 0;
-  private readonly descentDuration = 3.8;
+  private readonly descentDuration = DESCENT_DURATION;
   private descentThumpPlayed = false;
+  private lastDescentFrame: CutsceneFrame | null = null;
   private usedLockerCount = 0;
   private boltsThrownCount = 0;
   private steamTrapsTriggered = 0;
@@ -343,6 +350,8 @@ export class FactoryGameEngine {
   private puzzleSolved = false;
   private puzzleGearCollected = false;
   private eastUnlocked = false;
+  private secretDoorOpen = false;
+  private secretDiskCollected = false;
   private relaysActive = 0;
   private cluesFound = 0;
   private bossPhase: 0 | 1 | 2 = 0;
@@ -352,9 +361,12 @@ export class FactoryGameEngine {
   private trapArmed = false;
   private denisKilled = false;
   private bossKillTime = 0;
-  private readonly bossKillDuration = 4.9;
+  private readonly bossKillDuration = BOSS_KILL_DURATION;
   private bossKillCamStart = new THREE.Vector3();
   private bossKillSlamPlayed = false;
+  private lastBossFrame: CutsceneFrame | null = null;
+  private puzzleResetAnim = 0;
+  private puzzleConfirmAnim = 0;
   private flashlightToggleLockUntil = 0;
   private gateOpenProgress = 0;
   private gateOpen = false;
@@ -413,6 +425,13 @@ export class FactoryGameEngine {
   private denisStuckZ = 0;
   private denisStuckTimer = 0;
   private denisSideDir = 1;
+  private denisLastPlayerX = 0;
+  private denisLastPlayerZ = 0;
+  private denisLastVelX = 0;
+  private denisLastVelZ = 0;
+  private denisHasSeenPlayer = false;
+  private denisSearchPoints: Array<{ x: number; z: number }> = [];
+  private denisSearchIdx = 0;
   private jumpscareTime = 0;
   private readonly jumpscareDuration = 2.42;
   private jumpscareFlash = 0;
@@ -503,14 +522,14 @@ export class FactoryGameEngine {
 
     // Scene + thick atmospheric Soviet night industrial gloom
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x030608);
-    this.scene.fog = new THREE.FogExp2(0x030608, 0.032);
+    this.scene.background = new THREE.Color(0x060708);
+    this.scene.fog = new THREE.FogExp2(0x060708, 0.023);
 
     // Custom moody night industrial PMREM map (subtle specular glints without brightening dark rooms)
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.48;
+      this.scene.environmentIntensity = 0.28;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -520,11 +539,11 @@ export class FactoryGameEngine {
     this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
     this.scene.add(this.camera);
 
-    // Deep chiaroscuro cool skylight ambient vs faint warm furnace bounce
-    this.hemiLight = new THREE.HemisphereLight(0x1f3a52, 0x140b05, 0.075);
+    // Deep chiaroscuro dim pale-yellow industrial bounce vs dark shadows so flashlight dominates
+    this.hemiLight = new THREE.HemisphereLight(0x4e4630, 0x16120c, 0.13);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x5280a8, 0.065);
+    const moonKey = new THREE.DirectionalLight(0x6e6854, 0.09);
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
@@ -748,16 +767,16 @@ export class FactoryGameEngine {
   }
 
   private getEasyAmbientBoost(): number {
-    return this.settings.difficulty === 'easy' ? 0.04 : 0;
+    return this.settings.difficulty === 'easy' ? 0.022 : 0;
   }
 
   private applyStageHemiIntensity() {
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.hemiLight.intensity = 0.11 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
     } else if (this.eastUnlocked || this.powerRestored || this.denisKilled) {
-      this.hemiLight.intensity = 0.12 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
     } else {
-      this.hemiLight.intensity = 0.072 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.14 + this.getEasyAmbientBoost();
     }
   }
 
@@ -851,6 +870,8 @@ export class FactoryGameEngine {
     this.puzzleSolved = false;
     this.puzzleGearCollected = false;
     this.eastUnlocked = false;
+    this.secretDoorOpen = false;
+    this.secretDiskCollected = false;
     this.relaysActive = 0;
     this.cluesFound = 0;
     this.bossPhase = 0;
@@ -899,6 +920,18 @@ export class FactoryGameEngine {
     this.map.setBlastDoorsOpen(false);
     this.map.setExitGateOpen(false);
     this.map.rebuildNavGrid();
+    this.puzzleResetAnim = 0;
+    this.puzzleConfirmAnim = 0;
+    this.lastBossFrame = null;
+    this.lastDescentFrame = null;
+    this.denisHasSeenPlayer = false;
+    this.denisSearchPoints = [];
+    this.denisSearchIdx = 0;
+    this.denisLastVelX = 0;
+    this.denisLastVelZ = 0;
+    this.factory.puzzleResetLever.rotation.x = -0.42;
+    this.factory.puzzleConfirmLever.rotation.x = -0.52;
+    this.factory.puzzleConfirmLedMat.emissive.setHex(0xd99b38);
     this.map.puzzleValves.forEach((v) => {
       v.value = 1;
       this.factory.updateValveDial(v.id, 1, v.target === 1);
@@ -928,6 +961,11 @@ export class FactoryGameEngine {
     this.factory.puzzleGearMesh.visible = true;
     this.factory.puzzleMechInsertedGear.visible = false;
     this.factory.puzzleMechStatusMat.emissive.setHex(0xff9a38);
+    this.map.secretSwitch.activated = false;
+    this.map.secretDisk.collected = false;
+    this.factory.secretSwitchLever.rotation.x = -0.35;
+    this.factory.secretSwitchLedMat.emissive.setHex(0xd99038);
+    this.factory.secretDiskMesh.visible = true;
     this.factory.descentBeaconMat.emissive.setHex(0xbf2c24);
     this.denis.setDefeated(false);
     this.factory.pressRam.position.y = 4.65;
@@ -991,9 +1029,9 @@ export class FactoryGameEngine {
     this.activeNote = null;
     this.subtitle = null;
     this.subtitleTimer = 0;
-    this.scene.fog = new THREE.FogExp2(0x020407, 0.036);
-    this.hemiLight.intensity = 0.072 + this.getEasyAmbientBoost();
-    this.hemiLight.color.setHex(0x1b3248);
+    this.scene.fog = new THREE.FogExp2(0x060708, 0.023);
+    this.hemiLight.intensity = 0.13 + this.getEasyAmbientBoost();
+    this.hemiLight.color.setHex(0x4e4630);
     this.factory.setTrenchBreak(1.0);
 
     // Reset collectibles, cassettes & props
@@ -1105,6 +1143,8 @@ export class FactoryGameEngine {
         puzzleSolved: this.puzzleSolved,
         puzzleGearCollected: this.puzzleGearCollected,
         eastUnlocked: this.eastUnlocked,
+        secretDoorOpen: this.secretDoorOpen,
+        secretDiskCollected: this.secretDiskCollected,
         bossPhase: this.bossPhase,
         denisForm: this.denisForm,
         battery: Math.round(this.battery),
@@ -1145,6 +1185,8 @@ export class FactoryGameEngine {
       puzzleSolved?: boolean;
       puzzleGearCollected?: boolean;
       eastUnlocked?: boolean;
+      secretDoorOpen?: boolean;
+      secretDiskCollected?: boolean;
       bossPhase?: 0 | 1 | 2;
       denisForm?: DenisForm;
       battery?: number;
@@ -1183,6 +1225,8 @@ export class FactoryGameEngine {
     this.puzzleSolved = Boolean(data.puzzleSolved);
     this.puzzleGearCollected = Boolean(data.puzzleGearCollected);
     this.eastUnlocked = Boolean(data.eastUnlocked);
+    this.secretDoorOpen = Boolean(data.secretDoorOpen);
+    this.secretDiskCollected = Boolean(data.secretDiskCollected);
     this.bossPhase = data.bossPhase === 1 ? 1 : 0;
     this.checkpointStage =
       data.checkpointStage === 'boss_phase2' ||
@@ -1244,7 +1288,7 @@ export class FactoryGameEngine {
     const valveMap = new Map((data.valveValues ?? []).map((v) => [v.id, v.value]));
     this.map.puzzleValves.forEach((v) => {
       const val = valveMap.get(v.id);
-      if (typeof val === 'number' && val >= 1 && val <= 4) {
+      if (typeof val === 'number' && val >= 1 && val <= 5) {
         v.value = val;
         this.factory.updateValveDial(v.id, val, val === v.target);
         const rig = this.factory.valveRigs.get(v.id);
@@ -1260,6 +1304,7 @@ export class FactoryGameEngine {
     if (this.puzzleSolved) {
       this.factory.puzzleSafeDoor.position.y = 1.55;
       this.factory.puzzleSafeLedMat.emissive.setHex(0x52eb94);
+      this.factory.puzzleConfirmLedMat.emissive.setHex(0x52eb94);
     }
     if (this.puzzleGearCollected) {
       this.map.puzzleGear.collected = true;
@@ -1279,6 +1324,16 @@ export class FactoryGameEngine {
       this.factory.puzzleMechStatusMat.emissive.setHex(0x52eb94);
       this.map.setBlastDoorOpen('door_to_lathe', true);
       this.map.setBlastDoorOpen('door_chase_in', true);
+    }
+    if (this.secretDoorOpen) {
+      this.map.secretSwitch.activated = true;
+      this.factory.secretSwitchLever.rotation.x = 0.65;
+      this.factory.secretSwitchLedMat.emissive.setHex(0x52d4e8);
+      this.map.setBlastDoorOpen('door_secret', true);
+    }
+    if (this.secretDiskCollected) {
+      this.map.secretDisk.collected = true;
+      this.factory.secretDiskMesh.visible = false;
     }
     this.map.rebuildNavGrid();
     this.factory.blastDoorRigs.forEach((d) => {
@@ -1314,13 +1369,13 @@ export class FactoryGameEngine {
 
     // Restore atmosphere & Denis (kept moody & smoky in every act!)
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.scene.fog = new THREE.FogExp2(0x06060b, 0.031);
-      this.hemiLight.intensity = 0.11 + this.getEasyAmbientBoost();
-      this.hemiLight.color.setHex(0x3a3454);
+      this.scene.fog = new THREE.FogExp2(0x08090c, 0.022);
+      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.hemiLight.color.setHex(0x4e4630);
     } else if (this.eastUnlocked || this.powerRestored) {
-      this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
-      this.hemiLight.intensity = 0.12 + this.getEasyAmbientBoost();
-      this.hemiLight.color.setHex(0x4c2824);
+      this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
+      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.hemiLight.color.setHex(0x523c30);
     }
 
     if (data.denisForm === 'monster' || this.transformTriggered || this.puzzleEntered || this.eastUnlocked) {
@@ -1366,6 +1421,9 @@ export class FactoryGameEngine {
       this.showSubtitle('Завод', 'Смена продолжена: Южная проходная.');
     }
 
+    const fixedSpawn = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+    this.playerX = fixedSpawn.x;
+    this.playerZ = fixedSpawn.z;
     this.denisPath = [];
     this.denis.root.position.set(this.denisX, 0, this.denisZ);
     this.phase = 'playing';
@@ -1580,7 +1638,7 @@ export class FactoryGameEngine {
 
   public addTouchLook(dx: number, dy: number) {
     if (this.phase !== 'playing' || this.activeNote) return;
-    const sens = 0.0042 * this.settings.sensitivity;
+    const sens = 0.0062 * this.settings.sensitivity;
     this.applyLookDelta(dx * sens, dy * sens);
   }
 
@@ -1977,8 +2035,12 @@ export class FactoryGameEngine {
     | { kind: 'fuse'; id: string; prompt: string }
     | { kind: 'puzzle_clue'; id: string; prompt: string }
     | { kind: 'puzzle_valve'; id: string; prompt: string }
+    | { kind: 'puzzle_reset'; prompt: string }
+    | { kind: 'puzzle_confirm'; prompt: string }
     | { kind: 'puzzle_gear'; prompt: string }
     | { kind: 'puzzle_mech'; prompt: string }
+    | { kind: 'secret_switch'; prompt: string }
+    | { kind: 'secret_disk'; prompt: string }
     | { kind: 'relay'; id: string; prompt: string }
     | { kind: 'trap_part'; id: string; prompt: string }
     | { kind: 'press_console'; prompt: string }
@@ -2009,19 +2071,27 @@ export class FactoryGameEngine {
           return {
             kind: 'puzzle_clue',
             id: cl.id,
-            prompt: `[E] Осмотреть ${cl.label} (${cl.valveRoman} → ${cl.value} АТМ)`,
+            prompt: `[E] Осмотреть ${cl.label} (${cl.formula})`,
           };
         }
       }
       if (!this.puzzleSolved) {
+        const roman = ['I', 'II', 'III', 'IV'];
         for (const v of this.map.puzzleValves) {
           if (canReach(v.x, v.z, 2.65)) {
+            const linked = v.couplesTo.map((i) => roman[i] ?? `${i + 1}`).join('+');
             return {
               kind: 'puzzle_valve',
               id: v.id,
-              prompt: `[E] Повернуть ${v.label} (сейчас ${v.value} АТМ)`,
+              prompt: `[E] ${v.label} (${v.value} АТМ · сдвиг ${linked})`,
             };
           }
+        }
+        if (canReach(this.map.puzzleReset.x, this.map.puzzleReset.z, 2.75)) {
+          return { kind: 'puzzle_reset', prompt: '[E] Сбросить вентили [1·1·1·1]' };
+        }
+        if (canReach(this.map.puzzleConfirm.x, this.map.puzzleConfirm.z, 2.95)) {
+          return { kind: 'puzzle_confirm', prompt: '[E] Дёрнуть рычаг «ПУСК ПРЕССОВКИ»' };
         }
       }
       if (
@@ -2039,6 +2109,12 @@ export class FactoryGameEngine {
             : 'Нужен приводной ключ-редуктор МП-13 (из сейфа)',
         };
       }
+    }
+    if (!this.secretDoorOpen && canReach(this.map.secretSwitch.x, this.map.secretSwitch.z, 2.85)) {
+      return { kind: 'secret_switch', prompt: '[E] Сорвать пломбу: рубильник «СЕК-0»' };
+    }
+    if (this.secretDoorOpen && !this.secretDiskCollected && canReach(this.map.secretDisk.x, this.map.secretDisk.z, 3.1)) {
+      return { kind: 'secret_disk', prompt: '[E] Взять «Архивный диск №0»' };
     }
     if (this.eastUnlocked && !this.denisKilled) {
       if (this.relaysActive < this.map.relays.length) {
@@ -2155,21 +2231,21 @@ export class FactoryGameEngine {
     }
     this.audio.playPickup('fuse');
     this.saveProgress();
-    if (this.fusesCollected === 2 && !this.transformTriggered) {
+    if (this.fusesCollected >= 3 && !this.transformTriggered) {
       this.startTransformCutscene();
       return;
     }
     this.showSubtitle(
       'Завод',
-      this.fusesCollected >= 3
-        ? 'Всё готово! Бегите на Подстанцию (север) и врубайте рубильник!'
-        : `Подобран ${f.label} (${this.fusesCollected}/3).`,
+      this.fusesCollected >= this.map.fuses.length
+        ? 'Все 6 предохранителей собраны! Бегите на Подстанцию (север) и врубайте рубильник!'
+        : `Подобран ${f.label} (${this.fusesCollected}/${this.map.fuses.length}).`,
     );
   }
 
   private activateBreaker() {
     if (this.fusesCollected < this.map.fuses.length) {
-      this.showSubtitle('Завод', 'В щитке не хватает предохранителей: ищите К-1, Р-2 и Н-3.');
+      this.showSubtitle('Завод', `В щитке не хватает предохранителей (${this.fusesCollected}/${this.map.fuses.length}): ищите К-1, Р-2, Н-3, П-4, Г-5 и Л-6.`);
       return;
     }
     if (!this.powerRestored) {
@@ -2186,9 +2262,9 @@ export class FactoryGameEngine {
       this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
       this.audio.playBreakerClunk();
       this.audio.playBlastDoorOpen();
-      this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
-      this.hemiLight.intensity = 0.12 + this.getEasyAmbientBoost();
-      this.hemiLight.color.setHex(0x4c2824);
+      this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
+      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.hemiLight.color.setHex(0x523c30);
       this.showSubtitle('Завод', BLAST_DOORS_OPEN_LINE, false);
       this.saveProgress();
       this.clearPowerOnTimer();
@@ -2226,7 +2302,7 @@ export class FactoryGameEngine {
           if (led) led.emissive.setHex(0x69b88a);
         }
         this.audio.playPickup('note');
-        this.showSubtitle('Завод', `Записано: ${cl.label} — номинал ${cl.value} АТМ.`);
+        this.showSubtitle('Завод', `Записано: ${cl.label} — формула: ${cl.formula}.`);
         this.saveProgress();
         this.emitHud();
       }
@@ -2236,19 +2312,66 @@ export class FactoryGameEngine {
     if (target.kind === 'puzzle_valve') {
       const v = this.map.puzzleValves.find((item) => item.id === target.id);
       if (v && !this.puzzleSolved) {
-        v.value = (v.value % 4) + 1;
-        const matched = v.value === v.target;
-        this.factory.updateValveDial(v.id, v.value, matched);
-        this.audio.playValveTurn(matched);
-        if (this.map.puzzleValves.every((pv) => pv.value === pv.target)) {
+        const roman = ['I', 'II', 'III', 'IV'];
+        let anyMatched = false;
+        for (const idx of v.couplesTo) {
+          const targetV = this.map.puzzleValves[idx];
+          if (!targetV) continue;
+          targetV.value = (targetV.value % 5) + 1;
+          const m = targetV.value === targetV.target;
+          if (m) anyMatched = true;
+          this.factory.updateValveDial(targetV.id, targetV.value, m);
+        }
+        this.audio.playValveTurn(anyMatched);
+        const changed = v.couplesTo.map((i) => roman[i] ?? `${i + 1}`).join(' и ');
+        const stateStr = this.map.puzzleValves.map((pv) => pv.value).join('·');
+        const allOk = this.map.puzzleValves.every((pv) => pv.value === pv.target);
+        if (allOk) {
+          this.showSubtitle('Завод', `${v.label} → сдвинулись ${changed} [${stateStr}]. Дёрни «ПУСК ПРЕССОВКИ»!`);
+        } else {
+          this.showSubtitle('Завод', `${v.label} → изменились ${changed}. Давление: [${stateStr}].`);
+        }
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'puzzle_reset') {
+      if (!this.puzzleSolved) {
+        this.puzzleResetAnim = 0.45;
+        this.map.puzzleValves.forEach((pv) => {
+          pv.value = 1;
+          this.factory.updateValveDial(pv.id, 1, pv.target === 1);
+          const rig = this.factory.valveRigs.get(pv.id);
+          if (rig) rig.targetAngle = 0;
+        });
+        this.audio.playSteamRelease();
+        this.showSubtitle('Завод', 'Давление сброшено: [1·1·1·1].');
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'puzzle_confirm') {
+      if (!this.puzzleSolved) {
+        this.puzzleConfirmAnim = 0.65;
+        const matched = this.map.puzzleValves.filter((pv) => pv.value === pv.target).length;
+        if (matched === this.map.puzzleValves.length) {
           this.puzzleSolved = true;
           this.factory.puzzleSafeLedMat.emissive.setHex(0x52eb94);
+          this.factory.puzzleConfirmLedMat.emissive.setHex(0x52eb94);
           this.audio.playBlastDoorOpen();
           this.showSubtitle('Завод', PUZZLE_SOLVED_LINE, false);
           this.saveProgress();
         } else {
-          const hint = this.cluesFound < 3 ? ` (найдено табличек: ${this.cluesFound}/3)` : '';
-          this.showSubtitle('Завод', `${v.label}: ${v.value} АТМ${hint}.`);
+          this.audio.playSteamRelease();
+          this.camShake = Math.max(this.camShake, 0.08);
+          this.showSubtitle(
+            'Завод',
+            `Сброс опрессовки! Совпало манометров: ${matched}/${this.map.puzzleValves.length}.`,
+          );
         }
         this.emitHud();
       }
@@ -2275,7 +2398,7 @@ export class FactoryGameEngine {
       if (!this.puzzleGearCollected) {
         this.showSubtitle(
           'Завод',
-          'Механизм заблокирован — сперва найди таблички I–III, настрой вентили и забери редуктор МП-13 из сейфа.',
+          'Механизм заблокирован — сперва найди таблички I–IV, настрой вентили, дёрни «ПУСК ПРЕССОВКИ» и забери редуктор МП-13 из сейфа.',
         );
         return;
       }
@@ -2296,9 +2419,9 @@ export class FactoryGameEngine {
         });
         this.audio.playGearMechanism();
         this.audio.playBlastDoorOpen();
-        this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
-        this.hemiLight.intensity = 0.12 + this.getEasyAmbientBoost();
-        this.hemiLight.color.setHex(0x4c2824);
+        this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
+        this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+        this.hemiLight.color.setHex(0x523c30);
         // Bring Denis straight back into the chase right behind the player!
         const reenter = this.map.cellToWorld(32.5, 15.5);
         if (Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) > 16) {
@@ -2308,6 +2431,39 @@ export class FactoryGameEngine {
         this.denisPatrolIdx = 0;
         this.alertDenis(this.playerX, this.playerZ, true);
         this.showSubtitle('Завод', EAST_UNLOCKED_LINE, true);
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'secret_switch') {
+      if (!this.secretDoorOpen) {
+        this.secretDoorOpen = true;
+        this.map.secretSwitch.activated = true;
+        this.factory.secretSwitchLever.rotation.x = 0.65;
+        this.factory.secretSwitchLedMat.emissive.setHex(0x52d4e8);
+        this.map.setBlastDoorOpen('door_secret', true);
+        this.map.rebuildNavGrid();
+        this.factory.blastDoorRigs.forEach((d) => {
+          if (d.id === 'door_secret') d.beaconMat.emissive.setHex(0x52d4e8);
+        });
+        this.audio.playBreakerClunk();
+        this.audio.playBlastDoorOpen();
+        this.showSubtitle('Завод', SECRET_OPEN_LINE, false);
+        this.saveProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (target.kind === 'secret_disk') {
+      if (!this.secretDiskCollected) {
+        this.secretDiskCollected = true;
+        this.map.secretDisk.collected = true;
+        this.factory.secretDiskMesh.visible = false;
+        this.audio.playPickup('fuse');
+        this.showSubtitle('Завод', SECRET_DISK_LINE, false);
         this.saveProgress();
         this.emitHud();
       }
@@ -2549,8 +2705,9 @@ export class FactoryGameEngine {
             break;
           }
         }
-        this.playerX = ex;
-        this.playerZ = ez;
+        const fixedExit = this.map.resolveSolidOverlap(ex, ez, PLAYER_RADIUS);
+        this.playerX = fixedExit.x;
+        this.playerZ = fixedExit.z;
         this.hidingLocker = null;
         this.holdingBreath = false;
         this.touchHoldBreath = false;
@@ -2593,7 +2750,26 @@ export class FactoryGameEngine {
 
   private pickNextPatrolTarget() {
     const pool = this.eastUnlocked ? this.map.eastPatrolPoints : this.map.patrolPoints;
-    this.denisPatrolIdx = (this.denisPatrolIdx + 1) % pool.length;
+    // Objective-weighted patrol: bias slightly toward the sector closest to the player so tension stays high without teleporting
+    if (pool.length > 2 && Math.random() < 0.58) {
+      let bestIdx = (this.denisPatrolIdx + 1) % pool.length;
+      let bestScore = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        if (i === this.denisPatrolIdx) continue;
+        const w = this.map.cellToWorld(pool[i].cx, pool[i].cz);
+        const distPlayer = Math.hypot(w.x - this.playerX, w.z - this.playerZ);
+        const distDenis = Math.hypot(w.x - this.denisX, w.z - this.denisZ);
+        // Prefer reachable waypoints roughly 9..28m from player (sweeping across their wing)
+        const score = Math.abs(distPlayer - 16) + distDenis * 0.18 + Math.random() * 14;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      this.denisPatrolIdx = bestIdx;
+    } else {
+      this.denisPatrolIdx = (this.denisPatrolIdx + 1) % pool.length;
+    }
     const nextP = pool[this.denisPatrolIdx];
     const nextW = this.map.cellToWorld(nextP.cx, nextP.cz);
     this.denisTargetX = nextW.x;
@@ -2606,6 +2782,7 @@ export class FactoryGameEngine {
     this.phase = 'boss_kill';
     this.bossKillTime = 0;
     this.bossKillSlamPlayed = false;
+    this.lastBossFrame = null;
     this.hidingLocker = null;
     this.exitPointerLockSafe();
     this.audio.stopCharacterVoice();
@@ -2623,8 +2800,9 @@ export class FactoryGameEngine {
   private finishBossKillCutscene() {
     this.denisKilled = true;
     this.trapArmed = false;
+    this.lastBossFrame = null;
     this.denis.setDefeated(true);
-    this.factory.pressRam.position.y = 0.85;
+    this.factory.pressRam.position.y = 0.84;
     this.factory.pressArcGroup.visible = false;
     this.factory.pressLight.intensity = 1.2;
     this.factory.pressStatusMat.emissive.setHex(0x52eb94);
@@ -2640,12 +2818,24 @@ export class FactoryGameEngine {
       if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0x52eb94);
     });
     this.audio.playBlastDoorOpen();
-    this.scene.fog = new THREE.FogExp2(0x060305, 0.031);
-    this.hemiLight.intensity = 0.12 + this.getEasyAmbientBoost();
-    this.hemiLight.color.setHex(0x3a2024);
+    this.scene.fog = new THREE.FogExp2(0x060405, 0.024);
+    this.hemiLight.intensity = 0.15 + this.getEasyAmbientBoost();
+    this.hemiLight.color.setHex(0x4a2e2c);
+    this.camera.fov = this.settings.fov;
+    this.camera.updateProjectionMatrix();
     this.phase = 'playing';
-    this.playerX = this.map.pressConsole.x;
-    this.playerZ = this.map.pressConsole.z - 1.8;
+    const fixedPos = this.map.resolveSolidOverlap(
+      this.map.pressConsole.x - 1.6,
+      this.map.pressConsole.z,
+      PLAYER_RADIUS,
+    );
+    this.playerX = fixedPos.x;
+    this.playerZ = fixedPos.z;
+    this.yaw = Math.atan2(
+      -(this.map.descentTarget.x - this.playerX),
+      -(this.map.descentTarget.z - this.playerZ),
+    );
+    this.pitch = 0;
     this.denisDanger = 0;
     this.showSubtitle('Завод', DENIS_KILLED_LINE, false);
     this.emitHud();
@@ -2719,11 +2909,11 @@ export class FactoryGameEngine {
       this.settings.difficulty === 'easy' ? 0.72 : this.settings.difficulty === 'nightmare' ? 1.18 : 1.0;
     const monsterBoost = (isMonster ? (this.bossPhase >= 1 ? 1.28 : 1.18) : 1.0) * diffBoost;
 
-    // Detection rules
+    // Detection rules: realistic ~115° forward vision cone + close 360° peripheral/hearing awareness
     const playerHiddenSafe =
       this.hidingLocker !== null && (!this.holdingBreath ? distToPlayer > 4.2 : true);
     const baseDetectRange = this.powerRestored
-      ? 28
+      ? 24
       : this.flashlightOn
       ? this.crouching
         ? 15
@@ -2732,12 +2922,20 @@ export class FactoryGameEngine {
       ? 7.5
       : 12;
     const detectRange = baseDetectRange * detectScale;
+    const fwdX = Math.sin(this.denisYaw);
+    const fwdZ = Math.cos(this.denisYaw);
+    const toPX = distToPlayer > 1e-4 ? (this.playerX - this.denisX) / distToPlayer : 0;
+    const toPZ = distToPlayer > 1e-4 ? (this.playerZ - this.denisZ) / distToPlayer : 1;
+    const viewDot = fwdX * toPX + fwdZ * toPZ;
+    const inVisionCone = viewDot >= 0.54; // ~115° total cone
+    const peripheralRange = (this.flashlightOn ? 7.5 : 5.8) * detectScale;
+    const seesPlayer = hasLos && ((inVisionCone && distToPlayer < detectRange) || distToPlayer < peripheralRange);
 
     const hearsPlayer =
       !this.hidingLocker &&
       ((this.sprinting && distToPlayer < 22 * detectScale) || (this.noiseLevel > 0.65 && distToPlayer < 32 * detectScale));
 
-    if (!playerHiddenSafe && ((hasLos && distToPlayer < detectRange) || (this.hidingLocker && !this.holdingBreath && distToPlayer < 4.2 * detectScale && hasLos))) {
+    if (!playerHiddenSafe && (seesPlayer || (this.hidingLocker && !this.holdingBreath && distToPlayer < 4.2 * detectScale && hasLos))) {
       if (this.denisState !== 'hunt') {
         this.audio.playSpottedSting();
         if (this.denisLineCooldown <= 0) {
@@ -2746,13 +2944,60 @@ export class FactoryGameEngine {
           this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)], true);
         }
       }
+      if (this.denisHasSeenPlayer && dt > 1e-3) {
+        const vx = (this.playerX - this.denisLastPlayerX) / dt;
+        const vz = (this.playerZ - this.denisLastPlayerZ) / dt;
+        this.denisLastVelX = THREE.MathUtils.lerp(this.denisLastVelX, THREE.MathUtils.clamp(vx, -7, 7), 0.35);
+        this.denisLastVelZ = THREE.MathUtils.lerp(this.denisLastVelZ, THREE.MathUtils.clamp(vz, -7, 7), 0.35);
+      }
+      this.denisLastPlayerX = this.playerX;
+      this.denisLastPlayerZ = this.playerZ;
+      this.denisHasSeenPlayer = true;
       this.denisState = 'hunt';
       this.denisTargetX = this.playerX;
       this.denisTargetZ = this.playerZ;
       this.denisAlertTimer = 7.0;
+    } else if (this.denisState === 'hunt' && this.denisHasSeenPlayer) {
+      // Just lost sight: project velocity 0.85s ahead to intercept around corners!
+      const predX = this.denisLastPlayerX + this.denisLastVelX * 0.85;
+      const predZ = this.denisLastPlayerZ + this.denisLastVelZ * 0.85;
+      const clamped = this.map.resolveSolidOverlap(predX, predZ, 0.56);
+      this.denisTargetX = clamped.x;
+      this.denisTargetZ = clamped.z;
+      this.denisHasSeenPlayer = false;
+      this.denisPathTimer = 0;
     } else if (hearsPlayer && this.denisState !== 'hunt') {
       this.alertDenis(this.playerX, this.playerZ, false);
     }
+
+    const buildSearchFan = (originX: number, originZ: number) => {
+      const pts: Array<{ x: number; z: number }> = [];
+      const vx = this.denisLastVelX;
+      const vz = this.denisLastVelZ;
+      const vLen = Math.hypot(vx, vz);
+      const dirX = vLen > 0.4 ? vx / vLen : Math.sin(this.denisYaw);
+      const dirZ = vLen > 0.4 ? vz / vLen : Math.cos(this.denisYaw);
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      // Check nearest locker within 9m first so Denis actually investigates hiding spots!
+      const nearbyLocker = this.map.lockers.find(
+        (l) => Math.hypot(l.x - originX, l.z - originZ) < 9.0,
+      );
+      if (nearbyLocker) {
+        pts.push(this.map.resolveSolidOverlap(nearbyLocker.exitX, nearbyLocker.exitZ, 0.56));
+      }
+      pts.push(this.map.resolveSolidOverlap(originX + perpX * 3.8, originZ + perpZ * 3.8, 0.56));
+      pts.push(this.map.resolveSolidOverlap(originX - perpX * 3.8, originZ - perpZ * 3.8, 0.56));
+      pts.push(this.map.resolveSolidOverlap(originX + dirX * 3.4, originZ + dirZ * 3.4, 0.56));
+      this.denisSearchPoints = pts.slice(0, 3);
+      this.denisSearchIdx = 0;
+      if (this.denisSearchPoints.length > 0) {
+        this.denisTargetX = this.denisSearchPoints[0].x;
+        this.denisTargetZ = this.denisSearchPoints[0].z;
+        this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
+        this.denisPathTimer = 0.65;
+      }
+    };
 
     // State speed & A* goal selection
     let targetSpeed = (this.powerRestored ? 4.3 : 3.3) * monsterBoost;
@@ -2777,19 +3022,28 @@ export class FactoryGameEngine {
       this.denisAlertTimer -= dt;
       if (this.denisPathTimer <= 0 || this.denisPath.length === 0) {
         this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
-        this.denisPathTimer = 0.85;
+        this.denisPathTimer = 0.78;
       }
-      if (Math.hypot(this.denisTargetX - this.denisX, this.denisTargetZ - this.denisZ) < 2.0 || this.denisAlertTimer <= 0) {
+      const arrived = Math.hypot(this.denisTargetX - this.denisX, this.denisTargetZ - this.denisZ) < 2.0;
+      if (arrived || this.denisAlertTimer <= 0) {
         if (this.denisState === 'investigate') {
           this.denisState = 'search';
-          this.denisAlertTimer = 5.0;
+          this.denisAlertTimer = 6.5;
+          buildSearchFan(this.denisTargetX, this.denisTargetZ);
           if (this.denisLineCooldown <= 0 && !this.audio.isVoicePlaying() && this.audio.getActiveTapeKey() === null) {
             this.denisLineCooldown = 10.0;
             const pool = isMonster ? MONSTER_PATROL_LINES : DENIS_SEARCH_LINES;
             this.showSubtitle(this.getDenisSpeaker(), pool[Math.floor(Math.random() * pool.length)]);
           }
+        } else if (arrived && this.denisSearchIdx + 1 < this.denisSearchPoints.length && this.denisAlertTimer > 1.2) {
+          this.denisSearchIdx++;
+          this.denisTargetX = this.denisSearchPoints[this.denisSearchIdx].x;
+          this.denisTargetZ = this.denisSearchPoints[this.denisSearchIdx].z;
+          this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
+          this.denisPathTimer = 0.65;
         } else {
           this.denisState = 'patrol';
+          this.denisSearchPoints = [];
           this.pickNextPatrolTarget();
         }
       }
@@ -2798,11 +3052,12 @@ export class FactoryGameEngine {
       this.denisAlertTimer -= dt;
       if (this.denisPathTimer <= 0) {
         this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
-        this.denisPathTimer = 0.35;
+        this.denisPathTimer = this.bossPhase >= 1 ? 0.25 : 0.35;
       }
-      if (!hasLos && this.denisAlertTimer <= 0) {
+      if (!seesPlayer && this.denisAlertTimer <= 0) {
         this.denisState = 'search';
-        this.denisAlertTimer = 4.5;
+        this.denisAlertTimer = 6.0;
+        buildSearchFan(this.denisTargetX, this.denisTargetZ);
       }
     }
 
@@ -2884,6 +3139,11 @@ export class FactoryGameEngine {
         if (movedDist < 0.28) {
           this.denisSideDir = -this.denisSideDir;
           this.denisPathTimer = 0;
+          if (this.map.isSolidWorld(this.denisX, this.denisZ, 0.52)) {
+            const fixedD = this.map.resolveSolidOverlap(this.denisX, this.denisZ, 0.54);
+            this.denisX = fixedD.x;
+            this.denisZ = fixedD.z;
+          }
           if (this.denisState === 'patrol') {
             this.pickNextPatrolTarget();
           } else {
@@ -2917,7 +3177,7 @@ export class FactoryGameEngine {
         this.denisFootstepTimer -= dt;
         if (this.denisFootstepTimer <= 0) {
           this.denisFootstepTimer = this.denisState === 'hunt' ? 0.34 : 0.56;
-          const prox = Math.max(0, 1 - distToPlayer / 32);
+          const prox = Math.max(0, 1 - distToPlayer / 38);
           if (prox > 0.05) {
             this.audio.playFootstep(true, prox, this.denisState === 'hunt' || isMonster);
           }
@@ -2946,9 +3206,9 @@ export class FactoryGameEngine {
     // Eerie low-frequency growl when Monster Denis stalks nearby
     if (isMonster) {
       this.monsterGrowlCooldown -= dt;
-      if (this.monsterGrowlCooldown <= 0 && distToPlayer < 26) {
+      if (this.monsterGrowlCooldown <= 0 && distToPlayer < 32) {
         this.monsterGrowlCooldown = 6.5 + Math.random() * 5.0;
-        this.audio.playMonsterGrowl(Math.max(0.15, 1 - distToPlayer / 26));
+        this.audio.playMonsterGrowl(Math.max(0.15, 1 - distToPlayer / 32));
       }
     }
 
@@ -3106,6 +3366,9 @@ export class FactoryGameEngine {
     if (this.tapesPlayed >= this.map.tapes.length) {
       out.push({ id: 'archivist', title: 'Архивариус', detail: 'Прослушал все кассеты смены' });
     }
+    if (this.secretDiskCollected) {
+      out.push({ id: 'truth', title: 'Правда о Заводе №13', detail: 'Нашёл «Архивный диск №0» в Секторе-0' });
+    }
     return out;
   }
 
@@ -3113,6 +3376,11 @@ export class FactoryGameEngine {
     this.phase = 'descent_cutscene';
     this.descentTime = 0;
     this.descentThumpPlayed = false;
+    this.lastDescentFrame = null;
+    this.map.setBlastDoorOpen('door_descent', false);
+    this.factory.blastDoorRigs.forEach((d) => {
+      if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0xe62d22);
+    });
     this.keys.clear();
     this.isDraggingLook = false;
     this.exitPointerLockSafe();
@@ -3138,7 +3406,12 @@ export class FactoryGameEngine {
     this.audio.stopTapeVoice();
     this.audio.stopCharacterVoice();
     this.audio.playPickup('fuse');
-    this.showSubtitle('Завод', 'Саня не ушёл с завода. Он спустился в Шахту −2...');
+    this.showSubtitle(
+      'Завод',
+      this.secretDiskCollected
+        ? 'Секретный протокол активирован. Саня спускается в Шахту −2 с архивным диском №0...'
+        : 'Саня не ушёл с завода. Он спустился в Шахту −2...',
+    );
     this.emitHud();
   }
 
@@ -3221,11 +3494,21 @@ export class FactoryGameEngine {
         const steps = Math.max(1, Math.ceil(totalDist / 0.16));
         const stepDx = (_vecMove.x * totalDist) / steps;
         const stepDz = (_vecMove.z * totalDist) / steps;
+        if (this.map.isSolidWorld(this.playerX, this.playerZ, PLAYER_RADIUS)) {
+          const fixedP = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+          this.playerX = fixedP.x;
+          this.playerZ = fixedP.z;
+        }
         for (let s = 0; s < steps; s++) {
           const nx = this.playerX + stepDx;
           if (!this.map.isSolidWorld(nx, this.playerZ, PLAYER_RADIUS)) this.playerX = nx;
           const nz = this.playerZ + stepDz;
           if (!this.map.isSolidWorld(this.playerX, nz, PLAYER_RADIUS)) this.playerZ = nz;
+        }
+        if (this.map.isSolidWorld(this.playerX, this.playerZ, PLAYER_RADIUS)) {
+          const fixedP = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+          this.playerX = fixedP.x;
+          this.playerZ = fixedP.z;
         }
         actualMovedDist = Math.hypot(this.playerX - startX, this.playerZ - startZ);
 
@@ -3286,9 +3569,9 @@ export class FactoryGameEngine {
         this.audio.playDoorSlam();
         this.denisDanger = 0;
         this.denisState = 'patrol';
-        this.scene.fog = new THREE.FogExp2(0x06060b, 0.031);
-        this.hemiLight.intensity = 0.11 + this.getEasyAmbientBoost();
-        this.hemiLight.color.setHex(0x3a3454);
+        this.scene.fog = new THREE.FogExp2(0x08090c, 0.022);
+        this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+        this.hemiLight.color.setHex(0x4e4630);
         this.showSubtitle('Завод', PUZZLE_LOCKED_IN_LINE, false);
         this.saveProgress();
         this.emitHud();
@@ -3546,8 +3829,8 @@ export class FactoryGameEngine {
           if (entry.coneMat) entry.coneMat.uniforms.uOpacity.value = 0;
           if (entry.poolMat) entry.poolMat.opacity = 0;
         } else {
-          // ~50% of Soviet factory fluorescent tubes have dying ballasts with erratic stutter/buzz!
-          const isDyingBallast = Math.sin(entry.flickerSeed * 17.3) > -0.05;
+          // Only the ~7 explicitly marked fixtures across the entire map flicker!
+          const isDyingBallast = Boolean(entry.flicker);
           let flickerFactor = 1.0;
           if (isDyingBallast) {
             const w1 = Math.sin(this.simTime * (entry.flickerSpeed * 0.85 + 2.4) + entry.flickerSeed);
@@ -3560,11 +3843,6 @@ export class FactoryGameEngine {
             } else if (w3 > 0.72) {
               flickerFactor = 0.52;
             }
-          } else {
-            const n =
-              Math.sin(this.simTime * entry.flickerSpeed + entry.flickerSeed) *
-              Math.sin(this.simTime * 19.3 + entry.flickerSeed);
-            if (!this.powerRestored && n > 0.84) flickerFactor = 0.18;
           }
 
           // Diegetic Denis EMF brownout: overhead ceiling tubes nervously sag & die as he walks underneath
@@ -3572,8 +3850,8 @@ export class FactoryGameEngine {
           const ddz = entry.z - this.denisZ;
           const dDist2 = ddx * ddx + ddz * ddz;
           let emfDrop = 1.0;
-          if (!this.denisKilled && dDist2 < 15 * 15) {
-            const prox = 1 - Math.sqrt(dDist2) / 15;
+          if (!this.denisKilled && dDist2 < 12 * 12) {
+            const prox = 1 - Math.sqrt(dDist2) / 12;
             const stutter =
               Math.sin(this.simTime * (28 + prox * 26) + entry.flickerSeed) *
               Math.sin(this.simTime * 14.3);
@@ -3581,11 +3859,11 @@ export class FactoryGameEngine {
             else emfDrop = 1.0 - prox * 0.38;
           }
           const drop = flickerFactor * emfDrop;
-          const mult = this.powerRestored ? 1.24 : 1.0;
+          const mult = this.powerRestored ? 1.12 : 1.0;
           entry.currentIntensity = entry.baseIntensity * drop * mult;
           entry.currentColor = entry.color;
-          const visMult = THREE.MathUtils.clamp(drop, 0.03, 1.0) * (this.powerRestored ? 1.15 : 1.0);
-          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 2.3 : drop > 0.2 ? 0.65 : 0.08) * mult;
+          const visMult = THREE.MathUtils.clamp(drop, 0.03, 1.0) * (this.powerRestored ? 1.08 : 1.0);
+          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 1.45 : drop > 0.2 ? 0.5 : 0.06) * mult;
           if (entry.haloMat && entry.baseHaloOpacity !== undefined) {
             entry.haloMat.opacity = entry.baseHaloOpacity * visMult;
           }
@@ -3708,6 +3986,22 @@ export class FactoryGameEngine {
         rig.wheel.rotation.z = rig.currentAngle;
       }
     }
+    if (this.puzzleResetAnim > 0) this.puzzleResetAnim = Math.max(0, this.puzzleResetAnim - dt);
+    const resetTargetRot = this.puzzleResetAnim > 0 ? 0.48 : -0.42;
+    this.factory.puzzleResetLever.rotation.x = THREE.MathUtils.damp(
+      this.factory.puzzleResetLever.rotation.x,
+      resetTargetRot,
+      11,
+      dt,
+    );
+    if (this.puzzleConfirmAnim > 0) this.puzzleConfirmAnim = Math.max(0, this.puzzleConfirmAnim - dt);
+    const confirmTargetRot = this.puzzleSolved ? 0.58 : this.puzzleConfirmAnim > 0 ? 0.52 : -0.52;
+    this.factory.puzzleConfirmLever.rotation.x = THREE.MathUtils.damp(
+      this.factory.puzzleConfirmLever.rotation.x,
+      confirmTargetRot,
+      10,
+      dt,
+    );
     const safeTargetY = this.puzzleSolved ? 1.55 : 0;
     if (Math.abs(this.factory.puzzleSafeDoor.position.y - safeTargetY) > 0.002) {
       this.factory.puzzleSafeDoor.position.y = THREE.MathUtils.damp(
@@ -3719,6 +4013,10 @@ export class FactoryGameEngine {
     }
     if (this.factory.puzzleGearMesh.visible) {
       this.factory.puzzleGearMesh.rotation.z += dt * 1.1;
+    }
+    if (this.factory.secretDiskMesh.visible) {
+      this.factory.secretDiskMesh.rotation.y += dt * 1.35;
+      this.factory.secretDiskMesh.position.y = 1.32 + Math.sin(this.simTime * 2.2) * 0.04;
     }
     if (this.eastUnlocked) {
       this.mechSpinSpeed = THREE.MathUtils.damp(this.mechSpinSpeed, 1.8, 2.0, dt);
@@ -4117,12 +4415,21 @@ export class FactoryGameEngine {
         for (const v of this.map.puzzleValves) {
           if (v.value !== v.target) project(v.x, v.z, 'puzzle_valve', 0.92);
         }
+        if (this.map.puzzleValves.every((v) => v.value === v.target)) {
+          project(this.map.puzzleConfirm.x, this.map.puzzleConfirm.z, 'puzzle_mech', 1);
+        }
       } else if (!this.puzzleGearCollected) {
         project(this.map.puzzleGear.x, this.map.puzzleGear.z, 'puzzle_gear', 1);
       } else {
         project(this.map.puzzleMechanism.x, this.map.puzzleMechanism.z, 'puzzle_mech', 1);
       }
+      if (this.secretDoorOpen && !this.secretDiskCollected) {
+        project(this.map.secretDisk.x, this.map.secretDisk.z, 'secret_disk', 0.94);
+      }
     } else if (!this.denisKilled) {
+      if (this.secretDoorOpen && !this.secretDiskCollected) {
+        project(this.map.secretDisk.x, this.map.secretDisk.z, 'secret_disk', 0.88);
+      }
       if (this.relaysActive < this.map.relays.length) {
         for (const rel of this.map.relays) {
           if (!rel.active) project(rel.x, rel.z, 'relay', 0.96);
@@ -4173,7 +4480,16 @@ export class FactoryGameEngine {
         if (nextClue) {
           return { x: nextClue.x, y: 2.0, z: nextClue.z, label: nextClue.label, color: '#c49650' };
         }
-        const nextV = this.map.puzzleValves.find((v) => v.value !== v.target) ?? this.map.puzzleValves[0];
+        const nextV = this.map.puzzleValves.find((v) => v.value !== v.target);
+        if (!nextV) {
+          return {
+            x: this.map.puzzleConfirm.x,
+            y: 2.0,
+            z: this.map.puzzleConfirm.z,
+            label: 'ПУСК ПРЕССОВКИ',
+            color: '#52eb94',
+          };
+        }
         return { x: nextV.x, y: 2.0, z: nextV.z, label: 'Вентили давления', color: '#c49650' };
       }
       if (!this.puzzleGearCollected) {
@@ -4262,10 +4578,13 @@ export class FactoryGameEngine {
     }
     if (this.puzzleEntered && !this.eastUnlocked) {
       if (!this.puzzleSolved) {
-        if (this.cluesFound < 3) {
-          return `Осмотри таблички магистрали (${this.cluesFound}/3) и выставь вентили давления.`;
+        if (this.cluesFound < this.map.puzzleClues.length) {
+          return `Осмотри таблички магистрали (${this.cluesFound}/${this.map.puzzleClues.length}), настрой связанные вентили и дёрни «ПУСК ПРЕССОВКИ».`;
         }
-        return 'Выставь вентили давления по найденным табличкам, чтобы открыть сейф.';
+        if (this.map.puzzleValves.every((v) => v.value === v.target)) {
+          return 'Все 4 манометра в норме! Дёрни рычаг «ПУСК ПРЕССОВКИ».';
+        }
+        return 'Настрой 4 связанных вентиля (1–5 АТМ) по формулам и дёрни «ПУСК ПРЕССОВКИ».';
       }
       if (!this.puzzleGearCollected) {
         return 'Забери приводной ключ-редуктор МП-13 из бронешкафа.';
@@ -4347,6 +4666,9 @@ export class FactoryGameEngine {
       puzzleSolved: this.puzzleSolved,
       puzzleGearCollected: this.puzzleGearCollected,
       eastUnlocked: this.eastUnlocked,
+      secretDoorOpen: this.secretDoorOpen,
+      secretDiskCollected: this.secretDiskCollected,
+      secretEnding: this.phase === 'escaped' && this.secretDiskCollected,
       relaysActive: this.relaysActive,
       relaysTotal: this.map.relays.length,
       relayCodes: this.map.relays.map((r) => ({
@@ -4382,23 +4704,9 @@ export class FactoryGameEngine {
         this.phase === 'cutscene' || this.phase === 'transform'
           ? this.lastCutsceneFrame
           : this.phase === 'boss_kill'
-          ? {
-              shotIndex: 0,
-              caption:
-                this.bossKillTime < 2.45
-                  ? 'Высоковольтная дуга ЭП-13 запирает Дениса в камере пресса!'
-                  : 'Гидравлический удар. Угроза ликвидирована.',
-              timecode: 'ЭП-13 · КАЗНЬ',
-              progress: Math.min(1, this.bossKillTime / this.bossKillDuration),
-            }
+          ? this.lastBossFrame
           : this.phase === 'descent_cutscene'
-          ? {
-              shotIndex: 0,
-              caption: 'Саня спускается в красный воздух Шахты −2...',
-              timecode: 'ШАХТА −2 · СПУСК',
-              progress: Math.min(1, this.descentTime / this.descentDuration),
-              fade: this.descentTime > 2.6 ? Math.min(1, (this.descentTime - 2.6) / 1.15) : 0,
-            }
+          ? this.lastDescentFrame
           : null,
       radarMode: this.radarMode,
       mapExpanded: this.mapExpanded,
@@ -4475,6 +4783,18 @@ export class FactoryGameEngine {
               x: this.map.puzzleMechanism.x,
               z: this.map.puzzleMechanism.z,
             },
+            secretDoorOpen: this.secretDoorOpen,
+            secretDiskCollected: this.secretDiskCollected,
+            secretSwitch: {
+              x: this.map.secretSwitch.x,
+              z: this.map.secretSwitch.z,
+              activated: this.secretDoorOpen,
+            },
+            secretDisk: {
+              x: this.map.secretDisk.x,
+              z: this.map.secretDisk.z,
+              collected: this.secretDiskCollected,
+            },
             lockers: this.map.lockers.map((l) => ({ x: l.x, z: l.z })),
             blastDoors: this.map.blastDoors.map((d) => ({
               x: d.x,
@@ -4529,6 +4849,8 @@ export class FactoryGameEngine {
     return {
       width: this.map.width,
       height: this.map.height,
+      minCx: this.map.minCx,
+      minCz: this.map.minCz,
       cellSize: this.map.cellSize,
       walls: this.map.walls,
       zones: this.map.zones,
@@ -4694,45 +5016,36 @@ export class FactoryGameEngine {
         this.finishTransformCutscene();
       }
     } else if (this.phase === 'boss_kill') {
-      // Dramatic 4.9s execution cutscene inside HV Electro-Press «ЭП-13»!
       this.bossKillTime += dt;
       const t = this.bossKillTime;
-      const px = this.map.press.x;
-      const pz = this.map.press.z;
 
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
 
-      // Camera sweeps to heroic low angle outside the corner columns
-      const camX = px - 7.8 + Math.sin(t * 0.6) * 0.8;
-      const camZ = pz + 5.8 - Math.min(1, t / 3.0) * 1.4;
-      const camY = 2.6 + (t > 2.4 ? -0.35 : 0.2);
-      const shake = t < 2.45 ? 0.08 : t < 3.0 ? 0.34 * (1 - (t - 2.45) / 0.55) : 0.02;
-      this.camera.position.set(
-        camX + (Math.random() - 0.5) * shake,
-        camY + (Math.random() - 0.5) * shake,
-        camZ,
+      const res = evaluateBossKillCutscene(
+        t,
+        this.map,
+        this.camera,
+        this.denis.root,
+        (time, speed, chasing, enraged, lunge) =>
+          this.denis.updateAnimation(time, speed, chasing, enraged, lunge),
       );
-      this.camera.lookAt(px, t > 2.5 ? 0.9 : 1.75, pz);
-
-      if (t < 2.45) {
-        // High-voltage electrocution convulsion!
-        this.factory.pressArcGroup.visible = Math.sin(t * 58) > -0.5;
-        this.factory.pressArcGroup.rotation.y += dt * 16;
-        this.factory.pressLight.intensity = 22 + Math.sin(t * 48) * 12;
-        this.denis.root.position.set(px + (Math.random() - 0.5) * 0.14, 0, pz + (Math.random() - 0.5) * 0.14);
-        this.denis.updateAnimation(this.simTime * 2.8, 0, true, true, 0.92);
-      } else {
-        // Massive hydraulic press slam crushes Denis straight onto the anvil deck!
-        const slamK = Math.min(1, (t - 2.45) / 0.26);
-        this.factory.pressRam.position.y = THREE.MathUtils.lerp(4.65, 0.82, slamK * slamK);
-        this.factory.pressArcGroup.visible = slamK < 0.95;
-        this.factory.pressLight.intensity = Math.max(1.5, 28 * (1 - slamK));
-        if (!this.bossKillSlamPlayed) {
-          this.bossKillSlamPlayed = true;
-          this.denis.setDefeated(true);
-        }
+      this.lastBossFrame = res.frame;
+      this.factory.pressRam.position.y = res.ramY;
+      this.factory.pressArcGroup.visible = res.arcVisible;
+      if (res.arcVisible) this.factory.pressArcGroup.rotation.y += dt * 15;
+      this.factory.pressLight.intensity = res.lightIntensity;
+      if (res.impactNow && !this.bossKillSlamPlayed) {
+        this.bossKillSlamPlayed = true;
+        this.denis.setDefeated(true);
+        this.map.setBlastDoorOpen('door_descent', true);
+        this.factory.blastDoorRigs.forEach((d) => {
+          if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0x52eb94);
+        });
+        this.audio.playDoorSlam();
+        this.audio.playBlastDoorOpen();
+        this.camShake = 0.35;
       }
       this.updateWorldEffects(dt);
       if (t >= this.bossKillDuration) {
@@ -4844,26 +5157,20 @@ export class FactoryGameEngine {
       }
     } else if (this.phase === 'descent_cutscene') {
       this.descentTime += dt;
-      const k = Math.min(1, this.descentTime / this.descentDuration);
-      const ease = k * k * (3 - 2 * k);
-      const zMid = 26.5 * this.map.cellSize;
-      const startX = 56.6 * this.map.cellSize;
-      const endX = 60.4 * this.map.cellSize;
-      this.camera.position.set(
-        THREE.MathUtils.lerp(startX, endX, ease),
-        THREE.MathUtils.lerp(1.68, 1.15, ease) + Math.sin(k * Math.PI * 5) * 0.04,
-        zMid + Math.sin(k * Math.PI * 2) * 0.22,
-      );
-      this.camera.lookAt(endX + 4.0, 0.65 - ease * 0.8, zMid);
-      this.flashlight.intensity = 135 * (1 - ease * 0.75);
+      const res = evaluateDescentCutscene(this.descentTime, this.map, this.camera);
+      this.lastDescentFrame = res.frame;
+      this.flashlight.intensity = res.flashlightIntensity;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
       this.updateWorldEffects(dt);
-      if (!this.descentThumpPlayed && this.descentTime >= 1.5) {
+      if (!this.descentThumpPlayed && this.descentTime >= 1.55) {
         this.descentThumpPlayed = true;
         this.audio.playShaftThump();
       }
       if (this.descentTime >= this.descentDuration) {
+        this.lastDescentFrame = null;
+        this.camera.fov = this.settings.fov;
+        this.camera.updateProjectionMatrix();
         this.triggerEscaped();
       }
     } else if (this.phase === 'jumpscare') {

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { CELL_SIZE, MAIN_HALL_HEIGHT, WALL_HEIGHT } from './constants';
 import type { FactoryMapData } from './factoryMap';
+import {
+  buildCncCenter,
+  buildHydraulicShear,
+  buildSurfaceGrinder,
+  buildVerticalMill,
+} from './heavyMachines';
 import type { FactoryMaterialLibrary } from './materials';
 import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
 import { createSharedBoltAssets, createSparkTexture, spawnDetailedHexBolt } from './propModels';
@@ -28,6 +34,7 @@ export interface AnimatedLightEntry {
   baseIntensity: number;
   flickerSpeed: number;
   flickerSeed: number;
+  flicker?: boolean;
 }
 
 export interface LockerRig {
@@ -132,6 +139,9 @@ export interface BuiltFactory {
   valveRigs: Map<string, ValveRig>;
   updateValveDial: (id: string, value: number, matched: boolean) => void;
   clueLedMats: Map<string, THREE.MeshStandardMaterial>;
+  puzzleResetLever: THREE.Group;
+  puzzleConfirmLever: THREE.Group;
+  puzzleConfirmLedMat: THREE.MeshStandardMaterial;
   relayRigs: Map<string, { lever: THREE.Group; ledMat: THREE.MeshStandardMaterial }>;
   puzzleSafeDoor: THREE.Group;
   puzzleSafeLedMat: THREE.MeshStandardMaterial;
@@ -139,6 +149,9 @@ export interface BuiltFactory {
   puzzleMechGears: THREE.Group[];
   puzzleMechInsertedGear: THREE.Mesh;
   puzzleMechStatusMat: THREE.MeshStandardMaterial;
+  secretSwitchLever: THREE.Group;
+  secretSwitchLedMat: THREE.MeshStandardMaterial;
+  secretDiskMesh: THREE.Group;
   descentBeaconMat: THREE.MeshStandardMaterial;
   trapPartMeshes: Map<string, THREE.Group>;
   installedPartMeshes: Map<string, THREE.Mesh>;
@@ -354,10 +367,15 @@ export function buildFactoryScene(
     );
 
   // --- 1. CONTINUOUS TILED WET CONCRETE FLOOR & CEILING ---
+  const minCx = map.minCx ?? 0;
+  const minCz = map.minCz ?? 0;
+  const maxCx = minCx + map.width - 1;
+  const maxCz = minCz + map.height - 1;
+  const cellIdx = (cx: number, cz: number) => (cz - minCz) * map.width + (cx - minCx);
   const totalW = map.width * CELL_SIZE;
   const totalH = map.height * CELL_SIZE;
-  const centerX = (map.width - 1) * CELL_SIZE * 0.5;
-  const centerZ = (map.height - 1) * CELL_SIZE * 0.5;
+  const centerX = (minCx + maxCx) * CELL_SIZE * 0.5;
+  const centerZ = (minCz + maxCz) * CELL_SIZE * 0.5;
 
   // Larger poured Soviet concrete slab scale (stops noisy waffle/cobblestone repetition!)
   mats.floor.map!.repeat.set(map.width * 0.36, map.height * 0.36);
@@ -416,7 +434,7 @@ export function buildFactoryScene(
   const yardGeo = trackGeo(new THREE.PlaneGeometry(220, 120));
   const yardMesh = new THREE.Mesh(yardGeo, mats.wetAsphalt);
   yardMesh.rotation.x = -Math.PI / 2;
-  yardMesh.position.set(centerX, -0.02, totalH + 46);
+  yardMesh.position.set(14.5 * CELL_SIZE, -0.02, (maxCz + 1) * CELL_SIZE + 46);
   yardMesh.receiveShadow = true;
   root.add(yardMesh);
 
@@ -449,25 +467,25 @@ export function buildFactoryScene(
     for (const [dx, dz] of dirs) {
       const nx = cx + dx;
       const nz = cz + dz;
-      if (nx >= 0 && nx < map.width && nz >= 0 && nz < map.height && !map.isWallCell(nx, nz)) {
-        return map.zones[nz * map.width + nx];
+      if (nx >= minCx && nx <= maxCx && nz >= minCz && nz <= maxCz && !map.isWallCell(nx, nz)) {
+        return map.zones[cellIdx(nx, nz)];
       }
     }
     return null;
   };
 
-  for (let cz = 0; cz < map.height; cz++) {
-    for (let cx = 0; cx < map.width; cx++) {
+  for (let cz = minCz; cz <= maxCz; cz++) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
       if (!map.isWallCell(cx, cz)) continue;
-      if (cz === map.height - 1 && cx >= 13 && cx <= 16) continue;
+      if (cz === maxCz && cx >= 13 && cx <= 16) continue;
       const nZone = getNeighborZone(cx, cz);
       if (!nZone) continue;
       const pos = map.cellToWorld(cx, cz);
       const isMainAdjacent = nZone === 'main_hall';
       const h = isMainAdjacent ? MAIN_HALL_HEIGHT : WALL_HEIGHT;
-      if (nZone === 'boiler' || nZone === 'main_hall') {
+      if (nZone === 'boiler' || nZone === 'main_hall' || nZone === 'foundry' || nZone === 'compressor') {
         wallCellsBrick.push({ x: pos.x, z: pos.z, h });
-      } else if (nZone === 'substation' || nZone === 'pump' || nZone === 'storage') {
+      } else if (nZone === 'substation' || nZone === 'pump' || nZone === 'storage' || nZone === 'garage' || nZone === 'vent_hall') {
         wallCellsConc.push({ x: pos.x, z: pos.z, h });
       } else {
         wallCellsTeal.push({ x: pos.x, z: pos.z, h });
@@ -570,17 +588,17 @@ export function buildFactoryScene(
       { dx: 0, dz: 1, rotY: 0 },
       { dx: 0, dz: -1, rotY: Math.PI },
     ];
-    for (let cz = 0; cz < map.height; cz++) {
-      for (let cx = 0; cx < map.width; cx++) {
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
         if (!map.isWallCell(cx, cz)) continue;
-        if (cz === map.height - 1 && cx >= 13 && cx <= 16) continue;
+        if (cz === maxCz && cx >= 13 && cx <= 16) continue;
         const pos = map.cellToWorld(cx, cz);
         for (const d of faceDirs) {
           const nx = cx + d.dx;
           const nz = cz + d.dz;
-          if (nx < 0 || nx >= map.width || nz < 0 || nz >= map.height) continue;
+          if (nx < minCx || nx > maxCx || nz < minCz || nz > maxCz) continue;
           if (map.isWallCell(nx, nz)) continue;
-          const nZone = map.zones[nz * map.width + nx];
+          const nZone = map.zones[cellIdx(nx, nz)];
           const h = nZone === 'main_hall' ? MAIN_HALL_HEIGHT : WALL_HEIGHT;
           faces.push({
             wx: pos.x + d.dx * (CELL_SIZE * 0.5),
@@ -805,16 +823,45 @@ export function buildFactoryScene(
   addRoofSlab(10, 23, 19, 32, WALL_HEIGHT);
   // Middle Puzzle Wing, Expanded East Wing & Deep Descent Shaft roof slabs
   addRoofSlab(29, 1, 61, 32, WALL_HEIGHT);
+  // Enlarged West, North & East wings (seals every new room flush at WALL_HEIGHT!)
+  addRoofSlab(minCx, minCz, 0, maxCz, WALL_HEIGHT);
+  addRoofSlab(1, minCz, maxCx, 0, WALL_HEIGHT);
+  addRoofSlab(62, 1, maxCx, maxCz, WALL_HEIGHT);
 
   // Heavy exposed ceiling cross-ribs across corridors & wings for architectural depth
   const beamGeoZ = trackGeo(new THREE.BoxGeometry(0.32, 0.42, 24));
-  const wingBeamInst = new THREE.InstancedMesh(beamGeoZ, mats.steelDark, 10);
-  const beamRows = [3.5, 6.5, 13.5, 17.5, 21.0, 26.5, 29.5, 13.5, 17.5, 21.0];
-  const beamCols = [4.5, 4.5, 4.5, 4.5, 4.5, 14.5, 14.5, 24.5, 24.5, 24.5];
-  for (let i = 0; i < 10; i++) {
-    dummy.position.set(beamCols[i] * CELL_SIZE, WALL_HEIGHT - 0.21, beamRows[i] * CELL_SIZE);
+  const beamDefs: Array<[number, number, number]> = [
+    // Core wings (col, row, scaleZ)
+    [4.5, 3.5, 1.35],
+    [4.5, 6.5, 1.35],
+    [4.5, 13.5, 1.35],
+    [4.5, 17.5, 1.35],
+    [4.5, 21.0, 1.35],
+    [14.5, 26.5, 1.55],
+    [14.5, 29.5, 1.55],
+    [24.5, 13.5, 1.35],
+    [24.5, 17.5, 1.35],
+    [24.5, 21.0, 1.35],
+    // New West & North rooms
+    [-7.5, 14.0, 1.45],
+    [-7.5, 18.0, 1.45],
+    [-7.5, 4.5, 1.45],
+    [-1.0, -5.0, 1.15],
+    [16.5, -5.0, 1.15],
+    [29.0, -5.0, 1.15],
+    [-6.0, 27.0, 1.25],
+    // New East rooms
+    [51.0, -4.0, 1.15],
+    [65.5, 4.5, 1.6],
+    [65.5, 8.5, 1.6],
+    [65.0, 16.8, 1.55],
+  ];
+  const wingBeamInst = new THREE.InstancedMesh(beamGeoZ, mats.steelDark, beamDefs.length);
+  for (let i = 0; i < beamDefs.length; i++) {
+    const [bc, br, bs] = beamDefs[i];
+    dummy.position.set(bc * CELL_SIZE, WALL_HEIGHT - 0.21, br * CELL_SIZE);
     dummy.rotation.set(0, Math.PI / 2, 0);
-    dummy.scale.set(1, 1, i === 5 || i === 6 ? 1.55 : 1.35);
+    dummy.scale.set(1, 1, bs);
     dummy.updateMatrix();
     wingBeamInst.setMatrixAt(i, dummy.matrix);
   }
@@ -1827,7 +1874,12 @@ export function buildFactoryScene(
   breakerGroup.add(panelFrame);
 
   const breakerSlotMats: THREE.MeshStandardMaterial[] = [];
-  for (let i = 0; i < 3; i++) {
+  // 2 rows × 3 columns of fuse indicator lamps & sockets for all 6 Act-1 fuses
+  for (let i = 0; i < 6; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const lx = -0.82 + col * 0.56;
+    const ly = row === 0 ? 2.12 : 1.56;
     const sm = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x331614,
@@ -1837,13 +1889,13 @@ export function buildFactoryScene(
       }),
     );
     breakerSlotMats.push(sm);
-    const lamp = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12)), sm);
+    const lamp = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12)), sm);
     lamp.rotation.x = Math.PI / 2;
-    lamp.position.set(-0.78 + i * 0.55, 2.04, 0.6);
+    lamp.position.set(lx, ly + 0.16, 0.6);
     breakerGroup.add(lamp);
 
-    const socket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.44, 0.14)), mats.hazard);
-    socket.position.set(-0.78 + i * 0.55, 1.52, 0.6);
+    const socket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.24, 0.14)), mats.hazard);
+    socket.position.set(lx, ly - 0.12, 0.6);
     breakerGroup.add(socket);
   }
 
@@ -2219,6 +2271,9 @@ export function buildFactoryScene(
       emissive: new THREE.Color(0xd98426),
       emissiveIntensity: 1.55,
       roughness: 0.25,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     }),
   );
   const sodiumBulbMat = trackMat(
@@ -2312,7 +2367,7 @@ export function buildFactoryScene(
         metalness: 0.42,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: archSignTex,
-        emissiveIntensity: 0.14,
+        emissiveIntensity: 0.58,
         side: THREE.DoubleSide,
       }),
     ),
@@ -2333,10 +2388,19 @@ export function buildFactoryScene(
   const bWin = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.85, 1.15)), boothWindowMat);
   bWin.position.set(1.72, 1.68, 0);
   bWin.rotation.y = Math.PI / 2;
+  const bWinMullV = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.24, 0.09)), mats.steelDark);
+  bWinMullV.position.set(1.74, 1.68, 0);
+  const bWinSill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.1, 2.02)), mats.steelDark);
+  bWinSill.position.set(1.74, 1.09, 0);
   const bWinFront = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.9, 1.08)), boothWindowMat);
   bWinFront.position.set(0, 1.68, 1.62);
+  const bWinFMull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 1.18, 0.08)), mats.steelDark);
+  bWinFMull.position.set(0, 1.68, 1.64);
+  const bWinFSill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.08, 0.1, 0.16)), mats.steelDark);
+  bWinFSill.position.set(0, 1.12, 1.64);
   const bStep = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.16, 0.9)), curbMat);
   bStep.position.set(0.2, 0.08, 2.0);
+  booth.add(bWinMullV, bWinSill, bWinFMull, bWinFSill);
   // Crisp checkpoint facade sign («КПП · КОНТРОЛЬ») above guardhouse window
   const kppSignTex = createWallSignTexture('КПП · КОНТРОЛЬ', 'ПРОПУСКНОЙ ПУНКТ №1', '#e28842', 'none');
   signTextures.push(kppSignTex);
@@ -2352,7 +2416,7 @@ export function buildFactoryScene(
         metalness: 0.42,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: kppSignTex,
-        emissiveIntensity: 0.14,
+        emissiveIntensity: 0.52,
         side: THREE.DoubleSide,
       }),
     ),
@@ -2383,7 +2447,7 @@ export function buildFactoryScene(
   // Tall concrete sodium street lamp posts with soft Fresnel light cones
   const streetConeGeo = trackGeo(new THREE.ConeGeometry(4.8, 7.6, 22, 1, true));
   streetConeGeo.translate(0, -3.8, 0);
-  const streetConeMat = trackMat(makeVolumetricConeMat(0xffa64c, 0.11));
+  const streetConeMat = trackMat(makeVolumetricConeMat(0xffa64c, 0.22));
   for (const [lx, lz, dir] of [
     [map.gate.x + 8.9, map.gate.z + 10.5, -1],
     [map.gate.x - 8.9, map.gate.z + 23.0, 1],
@@ -2728,10 +2792,22 @@ export function buildFactoryScene(
     new THREE.MeshStandardMaterial({ color: 0x1c222e, roughness: 0.92, metalness: 0.06 }),
   );
   const driedStainMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x280c0a, roughness: 0.65, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x280c0a,
+      roughness: 0.65,
+      metalness: 0.08,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   );
   const fallenHatMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x997920, roughness: 0.56, metalness: 0.14 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x997920,
+      roughness: 0.56,
+      metalness: 0.14,
+      side: THREE.DoubleSide,
+    }),
   );
   const socketDarkMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x050506 }));
 
@@ -2740,7 +2816,7 @@ export function buildFactoryScene(
     st.rotation.x = -Math.PI / 2;
     st.rotation.z = rot;
     st.scale.set(rx, rz, 1);
-    st.position.set(x, 0.014, z);
+    st.position.set(x, 0.018, z);
     root.add(st);
   };
 
@@ -2748,10 +2824,19 @@ export function buildFactoryScene(
     const hg = new THREE.Group();
     hg.position.set(x, 0.11, z);
     hg.rotation.set(Math.PI * 0.92, rotY, 0.24);
-    hg.add(new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)), fallenHatMat));
-    const brim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.018, 6, 18)), fallenHatMat);
+    const dome = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.16, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+      fallenHatMat,
+    );
+    dome.scale.set(0.96, 0.92, 1.06);
+    const brim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.162, 0.018, 7, 20)), fallenHatMat);
     brim.rotation.x = Math.PI / 2;
-    hg.add(brim);
+    const crest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.032, 0.25)), fallenHatMat);
+    crest.position.set(0, 0.138, 0);
+    const liner = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.145, 0.014, 6, 16)), mats.rubber);
+    liner.rotation.x = Math.PI / 2;
+    liner.position.set(0, 0.024, 0);
+    hg.add(dome, brim, crest, liner);
     root.add(hg);
   };
 
@@ -3760,8 +3845,8 @@ export function buildFactoryScene(
       tube.position.set(lf.x, lf.y + 0.22, lf.z);
       root.add(housing, reflector, tube);
 
-      // Soft bulb bloom halo synced to ballast flicker
-      baseHaloOpacity = 0.20;
+      // Soft muted bulb halo synced to fixture state
+      baseHaloOpacity = 0.11;
       const haloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
@@ -3775,7 +3860,7 @@ export function buildFactoryScene(
       haloMatRef = haloMat;
       const halo = new THREE.Sprite(haloMat);
       halo.position.set(lf.x, lf.y + 0.18, lf.z);
-      halo.scale.set(3.4, 1.25, 1);
+      halo.scale.set(2.9, 1.05, 1);
       haloObjRef = halo;
       root.add(halo);
 
@@ -3783,18 +3868,18 @@ export function buildFactoryScene(
       addSuspensionRod(lf.x - 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
       addSuspensionRod(lf.x + 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
 
-      // Visible smoky light shaft under fixture synced to ballast flicker
-      baseConeOpacity = 0.062;
+      // Subtle dusty light shaft under fixture synced to fixture state
+      baseConeOpacity = 0.032;
       const coneH = Math.max(4.0, lf.y - 0.45);
       const coneMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = coneMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.0, coneH, 16, 1, true)), coneMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, coneH, 16, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
       coneObjRef = cone;
       root.add(cone);
 
-      // Tighter moody fake-GI light pool resting flush on wet concrete floor below fixture
-      basePoolOpacity = 0.068;
+      // Restrained dim light pool resting flush on wet concrete floor below fixture
+      basePoolOpacity = 0.036;
       const poolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
@@ -3809,7 +3894,7 @@ export function buildFactoryScene(
         }),
       );
       poolMatRef = poolMat;
-      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.8, 6.8)), poolMat);
+      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.6, 5.6)), poolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lf.x, 0.022, lf.z);
       poolObjRef = pool;
@@ -3823,7 +3908,7 @@ export function buildFactoryScene(
       // Rigid steel drop-pipe anchored directly to ceiling!
       addSuspensionRod(lf.x, lf.z, lf.y + 0.44, ceilY, 0.032);
 
-      baseHaloOpacity = 0.28;
+      baseHaloOpacity = 0.18;
       const eHaloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
@@ -3837,20 +3922,20 @@ export function buildFactoryScene(
       haloMatRef = eHaloMat;
       const eHalo = new THREE.Sprite(eHaloMat);
       eHalo.position.set(lf.x, lf.y + 0.2, lf.z);
-      eHalo.scale.set(2.5, 2.5, 1);
+      eHalo.scale.set(2.2, 2.2, 1);
       haloObjRef = eHalo;
       root.add(eHalo);
 
-      baseConeOpacity = 0.072;
+      baseConeOpacity = 0.044;
       const coneH = 4.2;
       const eConeMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = eConeMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.7, coneH, 16, 1, true)), eConeMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.5, coneH, 16, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
       coneObjRef = cone;
       root.add(cone);
 
-      basePoolOpacity = 0.082;
+      basePoolOpacity = 0.052;
       const ePoolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
@@ -3894,6 +3979,7 @@ export function buildFactoryScene(
       baseIntensity: lf.intensity,
       flickerSpeed: lf.flickerSpeed,
       flickerSeed: lf.flickerSeed,
+      flicker: lf.flicker,
     });
   }
 
@@ -3953,9 +4039,9 @@ export function buildFactoryScene(
     new THREE.PointsMaterial({
       map: mats.softParticleTex,
       color: 0xd4c6ab,
-      size: 0.32,
+      size: 0.14,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.28,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
@@ -4522,6 +4608,7 @@ export function buildFactoryScene(
   for (const door of map.blastDoors) {
     const dg = new THREE.Group();
     dg.position.set(door.x, 0, door.z);
+    if (door.axis === 'z') dg.rotation.y = Math.PI / 2;
 
     // Overhead hydraulic steel header & frame jambs
     const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 2.2, 8.8)), mats.steelDark);
@@ -4592,127 +4679,357 @@ export function buildFactoryScene(
     blastDoorRigs.push({ id: door.id, panel, beaconMat, closedY: 0, openY: 4.95 });
   }
 
-  // 9B. СЛЕСАРНЫЙ ЦЕХ (Fitters / Locksmith Workshop: x=31..44, z=2..10)
+  // Shared context for rich multi-part Soviet heavy machine builders
+  const machineCtx = {
+    trackGeo,
+    trackMat,
+    signTextures,
+    mats,
+    machineGreenMat,
+    craneYellowMat,
+    chromeMat,
+    brassMat,
+    rubberMat,
+    valveRedMat,
+    copperMat,
+    gaugeFaceMat,
+    isSoftwareGl,
+  };
+
+  // 9B. СЛЕСАРНЫЙ ЦЕХ (Fitters / Locksmith Workshop: x=43..56, z=2..10)
+  // Upgraded detailed workbench: gusseted angle-iron frame, oak-trimmed worktop, lower steel drawer chest,
+  // perforated backsplash shadowboard, cast-iron vise w/ lead screw & jaws, task lamp bar!
   const addFitterBench = (cx: number, cz: number, rotY = 0) => {
     const p = map.cellToWorld(cx, cz);
     const bg = new THREE.Group();
     bg.position.set(p.x, 0, p.z);
     bg.rotation.y = rotY;
-    // Heavy angle-iron legs
-    for (const lx of [-1.45, 1.45]) {
+    for (const lx of [-1.46, 1.46]) {
       for (const lz of [-0.48, 0.48]) {
-        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.92, 0.1)), mats.steelDark);
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.92, 0.09)), mats.steelDark);
         leg.position.set(lx, 0.46, lz);
         bg.add(leg);
+        const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.04, 0.18)), mats.steelRusted);
+        foot.position.set(lx, 0.02, lz);
+        bg.add(foot);
       }
+      const cross = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.06, 0.92)), mats.steelDark);
+      cross.position.set(lx, 0.28, 0);
+      bg.add(cross);
     }
-    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.1, 1.16)), mats.steelRusted);
-    top.position.y = 0.94;
+    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.26, 0.09, 1.18)), woodDarkMat);
+    top.position.y = 0.93;
     top.receiveShadow = true;
+    top.castShadow = !isSoftwareGl;
     bg.add(top);
-    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.9, 0.06, 0.92)), mats.steelRusted);
-    shelf.position.y = 0.34;
+    const edgeBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.28, 0.09, 0.05)), mats.steelRusted);
+    edgeBand.position.set(0, 0.93, 0.59);
+    bg.add(edgeBand);
+    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.86, 0.05, 0.88)), mats.steelRusted);
+    shelf.position.y = 0.30;
     bg.add(shelf);
-    // Cast-iron bench vise bolted on corner
-    const viseBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.18, 0.24)), mats.steelDark);
-    viseBase.position.set(1.15, 1.08, 0.22);
-    const viseHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 8)), chromeMat);
+    // Lockable 3-drawer tool pedestal under right bay
+    const drawerCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.58, 0.90)), machineGreenMat);
+    drawerCab.position.set(0.95, 0.60, 0.02);
+    bg.add(drawerCab);
+    for (let d = 0; d < 3; d++) {
+      const pull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.035, 0.04)), chromeMat);
+      pull.position.set(0.95, 0.44 + d * 0.16, 0.49);
+      bg.add(pull);
+    }
+    // Rear tool pegboard backsplash + horizontal overhead task bar
+    const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.82, 0.06)), mats.steelDark);
+    board.position.set(0, 1.38, -0.54);
+    bg.add(board);
+    const lampArmL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.42, 0.32)), mats.steelDark);
+    lampArmL.position.set(-1.1, 1.92, -0.40);
+    const lampArmR = lampArmL.clone();
+    lampArmR.position.x = 1.1;
+    const lampShade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 0.08, 0.18)), mats.steelRusted);
+    lampShade.position.set(0, 2.08, -0.24);
+    bg.add(lampArmL, lampArmR, lampShade);
+    // Cast-iron bench vise bolted on front-left corner
+    const viseBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.16, 0.28)), mats.steelDark);
+    viseBase.position.set(-1.12, 1.05, 0.28);
+    const viseJaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.14, 0.07)), chromeMat);
+    viseJaw.position.set(-1.12, 1.14, 0.38);
+    const viseHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 8)), chromeMat);
     viseHandle.rotation.z = Math.PI / 2;
-    viseHandle.position.set(1.15, 1.12, 0.42);
-    bg.add(viseBase, viseHandle);
+    viseHandle.position.set(-1.12, 1.09, 0.49);
+    bg.add(viseBase, viseJaw, viseHandle);
     root.add(bg);
     const isRot = Math.abs(Math.sin(rotY)) > 0.5;
-    addGroundShadow(p.x, p.z, isRot ? 1.8 : 3.8, isRot ? 3.8 : 1.8);
-    addCollider(p.x, p.z, isRot ? 0.62 : 1.65, isRot ? 1.65 : 0.62);
+    addGroundShadow(p.x, p.z, isRot ? 1.8 : 3.9, isRot ? 3.9 : 1.8);
+    addCollider(p.x, p.z, isRot ? 0.64 : 1.68, isRot ? 1.68 : 0.64);
   };
-  addFitterBench(46.5, 4.0, 0);
-  addFitterBench(50.0, 4.0, 0);
-  addFitterBench(47.0, 8.6, 0);
-  addFitterBench(51.0, 8.6, 0);
 
-  // Upright drill presses & pedestal grinders
-  const addDrillPress = (cx: number, cz: number) => {
+  // Upgraded upright drill press: ribbed base, flanged column, belt guard, 3-spoke quill wheel, coolant spout, E-stop box
+  const addDrillPress = (cx: number, cz: number, rotY = 0) => {
     const p = map.cellToWorld(cx, cz);
     const dg = new THREE.Group();
     dg.position.set(p.x, 0, p.z);
-    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.18, 1.15)), mats.steelDark);
+    dg.rotation.y = rotY;
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 0.18, 1.24)), mats.steelDark);
     base.position.y = 0.09;
-    const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 2.35, 12)), mats.steelRusted);
-    col.position.set(0, 1.25, -0.28);
-    const table = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 0.09, 0.72)), mats.steelDark);
-    table.position.set(0, 1.18, 0.14);
-    const head = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.68, 1.05)), mats.pipeCool);
-    head.position.set(0, 2.25, 0.02);
-    const spindle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.015, 0.45, 8)), chromeMat);
-    spindle.position.set(0, 1.72, 0.25);
-    dg.add(base, col, table, head, spindle);
+    const basePlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.05, 0.88)), chromeMat);
+    basePlate.position.set(0, 0.20, 0.14);
+    const colFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.26, 0.12, 14)), mats.steelRusted);
+    colFlange.position.set(0, 0.24, -0.32);
+    const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 2.38, 14)), chromeMat);
+    col.position.set(0, 1.32, -0.32);
+    const tableArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.14, 0.58)), machineGreenMat);
+    tableArm.position.set(0, 1.12, -0.06);
+    const table = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.82, 0.09, 0.76)), mats.steelDark);
+    table.position.set(0, 1.21, 0.16);
+    const head = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.72, 1.12)), machineGreenMat);
+    head.position.set(0, 2.26, 0.04);
+    const beltGuard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.26, 1.06)), craneYellowMat);
+    beltGuard.position.set(0, 2.74, -0.02);
+    const motor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.44, 12)), mats.steelDark);
+    motor.position.set(0, 2.32, -0.68);
+    const spindle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.018, 0.48, 10)), chromeMat);
+    spindle.position.set(0, 1.72, 0.26);
+    const feedHub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 10)), mats.steelDark);
+    feedHub.rotation.z = Math.PI / 2;
+    feedHub.position.set(0.38, 2.15, 0.22);
+    for (let s = 0; s < 3; s++) {
+      const a = (s / 3) * Math.PI * 2;
+      const spoke = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.34, 6)), chromeMat);
+      spoke.position.set(0.43, 2.15 + Math.cos(a) * 0.14, 0.22 + Math.sin(a) * 0.14);
+      spoke.rotation.x = a;
+      dg.add(spoke);
+    }
+    const stopBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.22, 0.12)), mats.steelDark);
+    stopBox.position.set(-0.38, 2.18, 0.46);
+    const stopBtn = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 10)), valveRedMat);
+    stopBtn.rotation.x = Math.PI / 2;
+    stopBtn.position.set(-0.38, 2.21, 0.54);
+    dg.add(base, basePlate, colFlange, col, tableArm, table, head, beltGuard, motor, spindle, feedHub, stopBox, stopBtn);
     root.add(dg);
-    addGroundShadow(p.x, p.z, 1.6, 1.8);
-    addCollider(p.x, p.z, 0.56, 0.64);
+    addGroundShadow(p.x, p.z, 1.7, 1.9);
+    addRotCollider(p.x, p.z, 0.56, 0.66, rotY);
   };
-  addDrillPress(45.2, 7.6);
-  addDrillPress(53.2, 7.8);
+
+  // Logical Слесарный цех layout (north bench row facing south, south machine & bench row facing north, wide central lane z=5.8)
+  addFitterBench(45.6, 3.3, 0);
+  addFitterBench(48.6, 3.3, 0);
+  addFitterBench(51.6, 3.3, 0);
+  addDrillPress(45.4, 8.6, Math.PI);
+  addDrillPress(53.4, 8.6, Math.PI);
+  addFitterBench(48.0, 8.8, Math.PI);
+  {
+    const grinder = buildSurfaceGrinder(machineCtx);
+    const gp = map.cellToWorld(51.1, 8.6);
+    grinder.group.position.set(gp.x, 0, gp.z);
+    grinder.group.rotation.y = Math.PI;
+    root.add(grinder.group);
+    addGroundShadow(gp.x, gp.z, grinder.hw * 2.4, grinder.hd * 2.4);
+    addRotCollider(gp.x, gp.z, grinder.hw, grinder.hd, Math.PI);
+  }
+  {
+    const shear = buildHydraulicShear(machineCtx);
+    const sp = map.cellToWorld(54.4, 3.5);
+    shear.group.position.set(sp.x, 0, sp.z);
+    shear.group.rotation.y = 0;
+    root.add(shear.group);
+    addGroundShadow(sp.x, sp.z, shear.hw * 2.4, shear.hd * 2.4);
+    addRotCollider(sp.x, sp.z, shear.hw, shear.hd, 0);
+  }
+
+  // Painted yellow workshop walkway stripe down Слесарный цех central aisle
+  {
+    const laneMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xc29c3a,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    const fLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0 * CELL_SIZE, 0.22)), laneMat);
+    fLane.rotation.x = -Math.PI / 2;
+    fLane.position.set(49.5 * CELL_SIZE, 0.02, 6.0 * CELL_SIZE);
+    root.add(fLane);
+    const fLane2 = fLane.clone();
+    fLane2.position.z = 7.1 * CELL_SIZE;
+    root.add(fLane2);
+  }
 
   // 9C. ТОКАРНЫЙ ЦЕХ (Lathe / Turning Shop: x=43..56, z=12..21)
+  // Upgraded classic Soviet 1К62 lathe: heavy pedestals, rear splash guard, lead-screw & feed-rod,
+  // gearbox dials, safety chuck hood, 4-way toolpost turret, tailstock handwheel!
   const addSovietLathe = (cx: number, cz: number, rotY = 0) => {
     const p = map.cellToWorld(cx, cz);
     const lg = new THREE.Group();
     lg.position.set(p.x, 0, p.z);
     lg.rotation.y = rotY;
-    // Heavy cast-iron pedestal legs & coolant drip pan
-    for (const lx of [-1.8, 1.8]) {
-      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 1.02, 1.18)), mats.steelDark);
-      foot.position.set(lx, 0.51, 0);
+    for (const lx of [-1.85, 1.85]) {
+      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 1.0, 1.22)), mats.steelDark);
+      foot.position.set(lx, 0.50, 0);
+      foot.castShadow = !isSoftwareGl;
       lg.add(foot);
     }
-    const pan = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.5, 0.12, 1.32)), mats.steelRusted);
-    pan.position.y = 0.96;
-    // Precision machined steel bed ways
-    const bed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.1, 0.26, 0.68)), chromeMat);
-    bed.position.y = 1.12;
-    // Iconic Soviet green-grey headstock + gearbox dials
-    const headstock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 0.92, 0.96)), mats.pipeCool);
-    headstock.position.set(-1.45, 1.64, 0);
+    const baseTray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.62, 0.14, 1.38)), mats.steelRusted);
+    baseTray.position.y = 0.96;
+    const splashShield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.52, 0.68, 0.08)), machineGreenMat);
+    splashShield.position.set(0, 1.36, -0.62);
+    const bed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.15, 0.28, 0.68)), chromeMat);
+    bed.position.y = 1.15;
+    // Lead screw & feed rod running along front bed face
+    const leadScrew = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 3.05, 8)), chromeMat);
+    leadScrew.rotation.z = Math.PI / 2;
+    leadScrew.position.set(0.32, 1.10, 0.42);
+    const feedRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 3.05, 8)), brassMat);
+    feedRod.rotation.z = Math.PI / 2;
+    feedRod.position.set(0.32, 1.02, 0.42);
+    // Iconic Soviet green-grey headstock + speed levers & dial plates
+    const headstock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.96, 0.98)), machineGreenMat);
+    headstock.position.set(-1.45, 1.66, 0);
+    headstock.castShadow = !isSoftwareGl;
+    const dialPlate = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14)), gaugeFaceMat);
+    dialPlate.rotation.x = Math.PI / 2;
+    dialPlate.position.set(-1.25, 1.72, 0.51);
+    // Yellow hinged safety chuck guard (double-sided curved shield!)
+    const latheGuardMat = trackMat((craneYellowMat as THREE.MeshStandardMaterial).clone());
+    latheGuardMat.side = THREE.DoubleSide;
+    const chuckGuard = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.28, 16, 1, true, 0, Math.PI)),
+      latheGuardMat,
+    );
+    chuckGuard.rotation.z = Math.PI / 2;
+    chuckGuard.rotation.x = -0.35;
+    chuckGuard.position.set(-0.74, 1.68, 0);
     // 3-jaw spinning chuck
-    const chuck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.24, 14)), chromeMat);
+    const chuck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.22, 18)), chromeMat);
     chuck.rotation.z = Math.PI / 2;
     chuck.position.set(-0.74, 1.62, 0);
-    // Long steel workpiece shaft
-    const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.35, 10)), mats.steelRusted);
+    for (let j = 0; j < 3; j++) {
+      const a = (j / 3) * Math.PI * 2;
+      const jaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.10, 0.08, 0.16)), mats.steelDark);
+      jaw.position.set(-0.62, 1.62 + Math.cos(a) * 0.14, Math.sin(a) * 0.14);
+      jaw.rotation.x = a;
+      lg.add(jaw);
+    }
+    const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.35, 14)), mats.steelRusted);
     shaft.rotation.z = Math.PI / 2;
     shaft.position.set(0.45, 1.62, 0);
-    // Tailstock
-    const tail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.66, 0.56)), mats.pipeCool);
+    const tail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.66, 0.58)), machineGreenMat);
     tail.position.set(1.65, 1.54, 0);
-    // Carriage & handwheels
-    const carriage = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.42, 0.88)), mats.steelDark);
-    carriage.position.set(0.25, 1.34, 0.18);
-    const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.025, 8, 16)), chromeMat);
-    wheel.position.set(0.15, 1.24, 0.66);
-    lg.add(pan, bed, headstock, chuck, shaft, tail, carriage, wheel);
+    // Spoked tailstock & apron handwheels with hub + crank handles
+    const buildLatheWheel = (r: number, x: number, y: number, z: number, ry: number) => {
+      const wg = new THREE.Group();
+      wg.position.set(x, y, z);
+      wg.rotation.y = ry;
+      wg.add(new THREE.Mesh(trackGeo(new THREE.TorusGeometry(r, r * 0.14, 8, 16)), chromeMat));
+      const hub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.24, r * 0.24, r * 0.3, 10)), mats.steelDark);
+      hub.rotation.x = Math.PI / 2;
+      wg.add(hub);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const sp = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r * 0.06, r * 0.075, r * 0.9, 6)), chromeMat);
+        sp.position.set(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, 0);
+        sp.rotation.z = a - Math.PI / 2;
+        wg.add(sp);
+      }
+      const crank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.018, 0.07, 6)), mats.rubber);
+      crank.rotation.x = Math.PI / 2;
+      crank.position.set(0, r * 0.96, 0.04);
+      wg.add(crank);
+      lg.add(wg);
+    };
+    buildLatheWheel(0.15, 2.04, 1.58, 0, Math.PI / 2);
+    const carriage = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.44, 0.90)), mats.steelDark);
+    carriage.position.set(0.28, 1.36, 0.18);
+    const turret = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.26, 0.26)), chromeMat);
+    turret.position.set(0.28, 1.68, 0.12);
+    const turretBolt = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.1, 6)), mats.steelDark);
+    turretBolt.position.set(0.28, 1.84, 0.12);
+    buildLatheWheel(0.16, 0.15, 1.24, 0.67, 0);
+    // Speed selector levers on headstock front
+    for (const sx of [-1.62, -1.48]) {
+      const lv = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6)), chromeMat);
+      lv.position.set(sx, 1.92, 0.52);
+      lv.rotation.x = 0.55;
+      lg.add(lv);
+    }
+    const emg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.06, 10)), valveRedMat);
+    emg.rotation.x = Math.PI / 2;
+    emg.position.set(-1.68, 1.48, 0.51);
+    lg.add(baseTray, splashShield, bed, leadScrew, feedRod, headstock, dialPlate, chuckGuard, chuck, shaft, tail, carriage, turret, turretBolt, emg);
     root.add(lg);
     const isRot = Math.abs(Math.sin(rotY)) > 0.5;
-    addGroundShadow(p.x, p.z, isRot ? 2.0 : 5.2, isRot ? 5.2 : 2.0);
-    addCollider(p.x, p.z, isRot ? 0.72 : 2.32, isRot ? 2.32 : 0.72);
+    addGroundShadow(p.x, p.z, isRot ? 2.1 : 5.3, isRot ? 5.3 : 2.1);
+    addRotCollider(p.x, p.z, 2.34, 0.74, rotY);
   };
-  addSovietLathe(47.0, 14.5, 0);
-  addSovietLathe(52.5, 14.5, 0);
-  addSovietLathe(47.5, 18.8, Math.PI);
 
-  // 9D. ПРЕССОВО-ТЕРМИЧЕСКИЙ ЗАЛ — CENTERPIECE HV ELECTRO-PRESS «ЭП-13»
+  // Symmetrical opposing machining lines flanking central chip-transport aisle (z=16.5)
+  addSovietLathe(46.2, 13.8, 0);
+  addSovietLathe(50.2, 13.8, 0);
+  {
+    const cnc = buildCncCenter(machineCtx);
+    const cp = map.cellToWorld(54.2, 14.0);
+    cnc.group.position.set(cp.x, 0, cp.z);
+    cnc.group.rotation.y = 0;
+    root.add(cnc.group);
+    addGroundShadow(cp.x, cp.z, cnc.hw * 2.4, cnc.hd * 2.4);
+    addRotCollider(cp.x, cp.z, cnc.hw, cnc.hd, 0);
+  }
+  addSovietLathe(46.4, 19.6, Math.PI);
+  addSovietLathe(50.4, 19.6, Math.PI);
+  {
+    const mill = buildVerticalMill(machineCtx);
+    const mp = map.cellToWorld(54.4, 19.4);
+    mill.group.position.set(mp.x, 0, mp.z);
+    mill.group.rotation.y = Math.PI;
+    root.add(mill.group);
+    addGroundShadow(mp.x, mp.z, mill.hw * 2.4, mill.hd * 2.4);
+    addRotCollider(mp.x, mp.z, mill.hw, mill.hd, Math.PI);
+  }
+
+  // Painted safety walkway stripes down Токарный цех central aisle
+  {
+    const laneMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xc29c3a,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    const l1 = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(13.0 * CELL_SIZE, 0.22)), laneMat);
+    l1.rotation.x = -Math.PI / 2;
+    l1.position.set(49.5 * CELL_SIZE, 0.02, 15.8 * CELL_SIZE);
+    root.add(l1);
+    const l2 = l1.clone();
+    l2.position.z = 17.6 * CELL_SIZE;
+    root.add(l2);
+  }
+
+  // 9D. ПРЕССОВО-ТЕРМИЧЕСКИЙ ЗАЛ — UPGRADED CENTERPIECE HV ELECTRO-PRESS «ЭП-13»
   const pressGroup = new THREE.Group();
   pressGroup.position.set(map.press.x, 0, map.press.z);
 
-  // Base heavy hazard anvil deck (flush enough to walk straight across kill zone!)
+  // Heavy grated hazard anvil deck (flush enough to walk straight across kill zone!)
   const anvilBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.8, 0.12, 6.8)), mats.steelDark);
   anvilBase.position.y = 0.06;
   anvilBase.receiveShadow = true;
   pressGroup.add(anvilBase);
-  const anvilTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.2, 0.09, 7.2)), mats.hazard);
+  const anvilTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.35, 0.09, 7.35)), mats.hazard);
   anvilTrim.position.y = 0.045;
   pressGroup.add(anvilTrim);
+  for (let gi = -2.2; gi <= 2.21; gi += 1.1) {
+    const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.5, 0.04, 0.08)), chromeMat);
+    rib.position.set(0, 0.13, gi);
+    pressGroup.add(rib);
+  }
 
-  // Glowing floor hazard ring showing exact kill zone (dim amber -> electric cyan when armed!)
+  // Glowing floor hazard ring showing exact kill zone (dim steel -> electric cyan when armed!)
   const pressFloorRingMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0x385060,
@@ -4724,31 +5041,51 @@ export function buildFactoryScene(
   );
   const pressFloorRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(2.6, 3.35, 36)), pressFloorRingMat);
   pressFloorRing.rotation.x = -Math.PI / 2;
-  pressFloorRing.position.y = 0.14;
+  pressFloorRing.position.y = 0.15;
   pressGroup.add(pressFloorRing);
 
-  // 4 towering steel corner columns (colliders on corners ONLY so center stays wide open for baiting Denis!)
+  // 4 towering bolted steel corner columns with gusset anchor plates (colliders on corners ONLY!)
   for (const cx of [-2.85, 2.85]) {
     for (const cz of [-2.85, 2.85]) {
-      const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 7.1, 0.68)), mats.steelRusted);
-      col.position.set(cx, 3.55, cz);
+      const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 7.2, 0.72)), mats.steelRusted);
+      col.position.set(cx, 3.6, cz);
       col.castShadow = !isSoftwareGl;
       pressGroup.add(col);
-      const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.45, 0.86)), mats.hazard);
+      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.18, 1.18)), mats.steelDark);
+      foot.position.set(cx, 0.09, cz);
+      pressGroup.add(foot);
+      const collar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.5, 0.92)), mats.hazard);
       collar.position.set(cx, 0.65, cz);
       pressGroup.add(collar);
-      addCollider(map.press.x + cx, map.press.z + cz, 0.46, 0.46);
+      const gusset = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.95, 1.05)), mats.steelDark);
+      gusset.position.set(cx, 5.65, cz > 0 ? cz - 0.35 : cz + 0.35);
+      pressGroup.add(gusset);
+      addCollider(map.press.x + cx, map.press.z + cz, 0.5, 0.5);
     }
   }
-  // Massive overhead gantry crown & twin hydraulic cylinders
-  const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.9, 1.35, 6.9)), mats.steelDark);
-  crown.position.y = 6.55;
+  // Massive overhead gantry crown, stiffening ribs & twin hydraulic accumulator cylinders
+  const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.1, 1.4, 7.1)), mats.steelDark);
+  crown.position.y = 6.6;
   pressGroup.add(crown);
+  const crownBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.24, 0.24, 7.24)), craneYellowMat);
+  crownBand.position.y = 6.08;
+  pressGroup.add(crownBand);
+  for (const ax of [-1.75, 1.75]) {
+    const accum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 2.2, 16)), machineGreenMat);
+    accum.position.set(ax, 8.2, 0);
+    const cap = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.46, 14, 10)), mats.steelDark);
+    cap.position.set(ax, 9.3, 0);
+    pressGroup.add(accum, cap);
+  }
   for (const ix of [-2.2, 2.2]) {
     const ins = new THREE.Mesh(hvInsulatorGeo, ceramicMat);
-    ins.scale.setScalar(1.35);
+    ins.scale.setScalar(1.38);
     ins.position.set(ix, 5.1, -2.55);
     pressGroup.add(ins);
+    // Copper HV busbar arcing down behind press toward capacitor bank
+    const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.12, 2.8)), copperMat);
+    bar.position.set(ix, 6.25, -4.1);
+    pressGroup.add(bar);
   }
   // Copper Tesla coil rings mounted around the ram opening
   for (const cy of [4.85, 5.45]) {
@@ -4758,17 +5095,20 @@ export function buildFactoryScene(
     pressGroup.add(coil);
   }
 
-  // Animated massive hydraulic ram (starts high at y=4.65 -> plunges to y=0.82 crushing Denis!)
+  // Animated massive hydraulic ram (starts high at y=4.65 -> plunges to y=0.84 crushing Denis!)
   const pressRam = new THREE.Group();
   pressRam.position.y = 4.65;
-  const ramBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 1.15, 3.8)), mats.steelDark);
+  const ramBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.86, 1.18, 3.86)), mats.steelDark);
   ramBlock.castShadow = !isSoftwareGl;
   pressRam.add(ramBlock);
-  const ramFace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.92, 0.24, 3.92)), mats.hazard);
+  const ramFace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.02, 0.24, 4.02)), mats.hazard);
   ramFace.position.y = -0.52;
   pressRam.add(ramFace);
-  const ramRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 3.6, 16)), chromeMat);
-  ramRod.position.y = 2.0;
+  const ramRib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.04, 0.16, 4.04)), craneYellowMat);
+  ramRib.position.y = 0.26;
+  pressRam.add(ramRib);
+  const ramRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.44, 0.44, 3.8, 16)), chromeMat);
+  ramRod.position.y = 2.1;
   pressRam.add(ramRod);
   pressGroup.add(pressRam);
 
@@ -4858,17 +5198,76 @@ export function buildFactoryScene(
 
   root.add(pressGroup);
 
-  // Armored HV Press Control Console
+  // Symmetrical HV Transformer / Capacitor Banks flanking the Press Hall north wall + armored floor cable conduit
+  for (const bx of [47.2, 52.8]) {
+    const bp = map.cellToWorld(bx, 23.6);
+    const tg = new THREE.Group();
+    tg.position.set(bp.x, 0, bp.z);
+    const tank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 2.3, 1.45)), mats.steelDark);
+    tank.position.y = 1.15;
+    tg.add(tank);
+    for (let fin = -1.0; fin <= 1.01; fin += 0.33) {
+      const fMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.85, 1.65)), mats.steelRusted);
+      fMesh.position.set(fin, 1.1, 0);
+      tg.add(fMesh);
+    }
+    for (const ix of [-0.75, 0.75]) {
+      const ins = new THREE.Mesh(hvInsulatorGeo, ceramicMat);
+      ins.scale.setScalar(0.85);
+      ins.position.set(ix, 2.3, 0);
+      tg.add(ins);
+    }
+    root.add(tg);
+    addGroundShadow(bp.x, bp.z, 3.2, 2.1);
+    addCollider(bp.x, bp.z, 1.38, 0.85);
+  }
+  // Armored floor conduit connecting pressConsole straight to ЭП-13 + yellow sightline lane
+  {
+    const cLen = map.press.x - map.pressConsole.x - 3.6;
+    const conduit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(cLen, 0.08, 0.34)), mats.steelDark);
+    conduit.position.set((map.pressConsole.x + map.press.x) * 0.5 - 1.5, 0.04, map.press.z);
+    root.add(conduit);
+    const laneMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xc29c3a, transparent: true, opacity: 0.28, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const lane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(cLen, 0.16)), laneMat);
+    lane.rotation.x = -Math.PI / 2;
+    lane.position.set((map.pressConsole.x + map.press.x) * 0.5 - 1.5, 0.018, map.press.z + 1.0);
+    root.add(lane);
+    const lane2 = lane.clone();
+    lane2.position.z = map.press.z - 1.0;
+    root.add(lane2);
+  }
+
+  // Upgraded Armored HV Press Control Console (sloped desk, analog gauges, toggle bank, shrouded E-stop, status screen)
   const pcGroup = new THREE.Group();
   pcGroup.position.set(map.pressConsole.x, 0, map.pressConsole.z);
   pcGroup.rotation.y = map.pressConsole.rotY;
-  const pcCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 1.55, 0.92)), mats.steelDark);
-  pcCab.position.y = 0.775;
-  pcGroup.add(pcCab);
-  const pcDesk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 0.22, 0.85)), mats.steelRusted);
-  pcDesk.position.set(0, 1.32, 0.28);
-  pcDesk.rotation.x = 0.36;
-  pcGroup.add(pcDesk);
+  const pcPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.92, 0.16, 1.08)), mats.hazard);
+  pcPlinth.position.y = 0.08;
+  const pcCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.78, 1.48, 0.94)), mats.steelDark);
+  pcCab.position.y = 0.84;
+  pcCab.castShadow = !isSoftwareGl;
+  const pcDesk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 0.20, 0.90)), mats.steelRusted);
+  pcDesk.position.set(0, 1.30, 0.28);
+  pcDesk.rotation.x = 0.42;
+  const pcHood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.86, 0.62, 0.50)), machineGreenMat);
+  pcHood.position.set(0, 1.82, -0.18);
+  pcGroup.add(pcPlinth, pcCab, pcDesk, pcHood);
+  for (const gx of [-0.52, 0.52]) {
+    const g = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14)), gaugeFaceMat);
+    g.rotation.x = Math.PI / 2;
+    g.position.set(gx, 1.82, 0.09);
+    pcGroup.add(g);
+  }
+  const eStop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.08, 12)), valveRedMat);
+  eStop.position.set(0.58, 1.42, 0.42);
+  eStop.rotation.x = 0.42;
+  pcGroup.add(eStop);
+  for (let tb = -3; tb <= 1; tb++) {
+    const sw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.09, 0.04)), chromeMat);
+    sw.position.set(tb * 0.16, 1.40, 0.42);
+    sw.rotation.x = 0.42;
+    pcGroup.add(sw);
+  }
   const pressStatusMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x201812,
@@ -4877,12 +5276,12 @@ export function buildFactoryScene(
       roughness: 0.24,
     }),
   );
-  const pcScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.28, 0.14)), pressStatusMat);
-  pcScreen.position.set(0, 1.72, 0.05);
+  const pcScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.30, 0.08)), pressStatusMat);
+  pcScreen.position.set(0, 1.82, 0.08);
   pcGroup.add(pcScreen);
   root.add(pcGroup);
   addGroundShadow(map.pressConsole.x, map.pressConsole.z, 2.5, 1.9);
-  addCollider(map.pressConsole.x, map.pressConsole.z, 0.95, 0.65);
+  addRotCollider(map.pressConsole.x, map.pressConsole.z, 0.96, 0.64, map.pressConsole.rotY);
 
   // 9E. Collectible Glowing Trap Parts perched on sturdy steel crates
   map.trapParts.forEach((tp, idx) => {
@@ -4935,32 +5334,41 @@ export function buildFactoryScene(
   });
 
   // =========================================================================
-  // --- 9F. УЗЕЛ КИПиА (Denis-free Pressure Calibration Puzzle Sanctuary) ---
+  // --- 9F. УЗЕЛ КИПиА (Upgraded 4-Valve Coupled Hydraulic Manifold Puzzle) ---
   // =========================================================================
   const valveRigs = new Map<string, ValveRig>();
   const drawValveDial = (ctx: CanvasRenderingContext2D, value: number, matched: boolean) => {
     ctx.fillStyle = '#0f1416';
     ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = matched ? '#52eb94' : '#c99d57';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(64, 64, 54, 0, Math.PI * 2);
-    ctx.stroke();
+    // 1..5 segmented gauge ring
+    for (let s = 0; s < 5; s++) {
+      const a0 = Math.PI * 0.75 + s * 0.31 * Math.PI;
+      const a1 = a0 + 0.24 * Math.PI;
+      ctx.strokeStyle = s < value ? (matched ? '#52eb94' : '#e6a84c') : '#2c3336';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(64, 64, 52, a0, a1);
+      ctx.stroke();
+    }
 
     ctx.fillStyle = matched ? '#7dffb3' : '#f2ede2';
-    ctx.font = 'bold 58px monospace';
+    ctx.font = 'bold 54px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(String(value), 64, 66);
 
-    ctx.fillStyle = matched ? '#52eb94' : '#ffad42';
-    ctx.font = 'bold 14px monospace';
-    ctx.fillText('АТМ', 64, 102);
+    ctx.fillStyle = matched ? '#52eb94' : '#d4a359';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText('АТМ (1–5)', 64, 104);
   };
 
-  // Non-spoiler enameled placard mounted on the north wall behind the 3 valves
+  // Non-spoiler coupling schematic placard mounted on the north wall behind the 4 valves
   {
-    const hintTex = createWallSignTexture('КАЛИБРОВКА ДАВЛЕНИЯ', 'СВЕРЬТЕСЬ С ТАБЛИЧКАМИ I · II · III', '#c49650');
+    const hintTex = createWallSignTexture(
+      'СХЕМА БАЙПАСА КИПиА (1–5 АТМ)',
+      'I→I+II · II→II+III · III→III+IV · IV→IV',
+      '#c49650',
+    );
     signTextures.push(hintTex);
     const hintMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -4972,25 +5380,25 @@ export function buildFactoryScene(
         metalness: 0.42,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: hintTex,
-        emissiveIntensity: 0.1,
+        emissiveIntensity: 0.14,
       }),
     );
-    const hintPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.6, 2.0)), hintMat);
-    hintPlane.position.set(35.5 * CELL_SIZE, 3.8, 10.5 * CELL_SIZE + 0.16);
+    const hintPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.8, 2.0)), hintMat);
+    hintPlane.position.set(35.0 * CELL_SIZE, 3.85, 10.5 * CELL_SIZE + 0.16);
     root.add(hintPlane);
   }
 
-  // Hidden pressure-code plaques mounted in the 3 corners of Узел КИПиА (discover before turning valves!)
+  // Equation plaques mounted in the 4 corners of Узел КИПиА (solve the chain I → II → III → IV!)
   const clueLedMats = new Map<string, THREE.MeshStandardMaterial>();
   map.puzzleClues.forEach((cl) => {
     const cg = new THREE.Group();
     cg.position.set(cl.x, 1.95, cl.z);
     cg.rotation.y = cl.rotY;
 
-    const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.35, 1.45, 0.12)), mats.steelDark);
+    const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.55, 1.48, 0.12)), mats.steelDark);
     cg.add(frame);
 
-    const clTex = createWallSignTexture(`МАГИСТРАЛЬ ${cl.valveRoman}`, `НОМИНАЛ: ${cl.value} АТМ`, '#d4a359');
+    const clTex = createWallSignTexture(`МАГИСТРАЛЬ ${cl.valveRoman}`, cl.formula, '#d4a359');
     signTextures.push(clTex);
     const clMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -5002,10 +5410,10 @@ export function buildFactoryScene(
         metalness: 0.42,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: clTex,
-        emissiveIntensity: 0.12,
+        emissiveIntensity: 0.14,
       }),
     );
-    const clPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.15, 1.2)), clMat);
+    const clPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.35, 1.24)), clMat);
     clPlane.position.set(0, 0, 0.075);
     cg.add(clPlane);
 
@@ -5017,8 +5425,8 @@ export function buildFactoryScene(
         roughness: 0.3,
       }),
     );
-    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.09, 0.08)), ledMat);
-    led.position.set(0, 0.82, 0.05);
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.45, 0.09, 0.08)), ledMat);
+    led.position.set(0, 0.84, 0.05);
     cg.add(led);
     clueLedMats.set(cl.id, ledMat);
 
@@ -5027,18 +5435,18 @@ export function buildFactoryScene(
       y: 2.3,
       z: cl.z + Math.cos(cl.rotY) * 0.9,
       color: 0xd4a359,
-      distance: 7.5,
-      currentIntensity: 2.8,
+      distance: 6.5,
+      currentIntensity: 1.9,
       currentColor: 0xd4a359,
       kind: 'moon_window',
-      baseIntensity: 2.8,
+      baseIntensity: 1.9,
       flickerSpeed: 0,
       flickerSeed: 0,
     });
     root.add(cg);
   });
 
-  // Central instrumentation racks inside Узел КИПиА so the sanctuary feels dense & lived-in
+  // Central instrumentation racks inside Узел КИПиА
   for (const [rx, rz] of [
     [34.2, 16.2],
     [36.8, 16.2],
@@ -5056,7 +5464,7 @@ export function buildFactoryScene(
         new THREE.MeshStandardMaterial({
           color: 0x3b2a14,
           emissive: new THREE.Color(0xc49650),
-          emissiveIntensity: 1.5,
+          emissiveIntensity: 1.2,
           roughness: 0.35,
         }),
       ),
@@ -5067,12 +5475,25 @@ export function buildFactoryScene(
     addCollider(rx * CELL_SIZE, rz * CELL_SIZE, 0.9, 2.0);
   }
 
-  // Horizontal pressurized manifold pipe feeding all 3 valve stands
+  // Pressurized header manifold + visible brass bypass coupling bridges linking I → II → III → IV
   {
-    const mani = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 22.0, 12)), mats.pipeCool);
+    const mani = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 24.5, 12)), mats.pipeCool);
     mani.rotation.z = Math.PI / 2;
-    mani.position.set(35.8 * CELL_SIZE, 0.72, 11.45 * CELL_SIZE);
+    mani.position.set(35.0 * CELL_SIZE, 0.72, 11.45 * CELL_SIZE);
     root.add(mani);
+    for (let i = 0; i < map.puzzleValves.length - 1; i++) {
+      const a = map.puzzleValves[i];
+      const b = map.puzzleValves[i + 1];
+      const span = Math.abs(b.x - a.x);
+      const bridge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, span, 10)), brassMat);
+      bridge.rotation.z = Math.PI / 2;
+      bridge.position.set((a.x + b.x) * 0.5, 1.56, a.z - 0.55);
+      root.add(bridge);
+      const flange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.14, 10)), copperMat);
+      flange.rotation.z = Math.PI / 2;
+      flange.position.set((a.x + b.x) * 0.5, 1.56, a.z - 0.55);
+      root.add(flange);
+    }
   }
 
   map.puzzleValves.forEach((v) => {
@@ -5080,21 +5501,20 @@ export function buildFactoryScene(
     vg.position.set(v.x, 0, v.z);
     vg.rotation.y = v.rotY;
 
-    const stand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 2.35, 0.72)), mats.steelDark);
-    stand.position.set(0, 1.175, -0.2);
+    const stand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 2.42, 0.74)), mats.steelDark);
+    stand.position.set(0, 1.21, -0.2);
     stand.castShadow = !isSoftwareGl;
     vg.add(stand);
 
-    const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.18, 0.8)), mats.hazard);
+    const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.24, 0.18, 0.82)), mats.hazard);
     trim.position.set(0, 0.12, -0.2);
     vg.add(trim);
 
-    // Pipe collar rising out of manifold
-    const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 1.35, 10)), mats.pipeWarm);
-    riser.position.set(0, 0.9, -0.62);
+    const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 1.55, 10)), mats.pipeWarm);
+    riser.position.set(0, 0.96, -0.60);
     vg.add(riser);
 
-    // Numeric dial gauge face
+    // Numeric dial gauge face (1..5 АТМ)
     const dCanvas = document.createElement('canvas');
     dCanvas.width = 128;
     dCanvas.height = 128;
@@ -5104,24 +5524,22 @@ export function buildFactoryScene(
     dialTex.colorSpace = THREE.SRGBColorSpace;
     signTextures.push(dialTex);
     const dialMat = trackMat(new THREE.MeshBasicMaterial({ map: dialTex, toneMapped: false }));
-    const dialMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.36, 20)), dialMat);
-    dialMesh.position.set(0, 1.92, 0.18);
+    const dialMesh = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.38, 22)), dialMat);
+    dialMesh.position.set(0, 1.96, 0.19);
     vg.add(dialMesh);
 
-    // Status LED bar above dial
     const ledMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x3b1a12,
-        emissive: new THREE.Color(v.value === v.target ? 0x52eb94 : 0xe64b36),
-        emissiveIntensity: 3.0,
+        emissive: new THREE.Color(v.value === v.target ? 0x52eb94 : 0xc49650),
+        emissiveIntensity: 2.6,
         roughness: 0.25,
       }),
     );
     const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.14, 0.12)), ledMat);
-    led.position.set(0, 2.42, 0.08);
+    led.position.set(0, 2.50, 0.08);
     vg.add(led);
 
-    // Interactive rotating red steel handwheel
     const wheel = new THREE.Group();
     wheel.position.set(0, 1.15, 0.26);
     const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.045, 8, 18)), valveRedMat);
@@ -5139,23 +5557,100 @@ export function buildFactoryScene(
     valveRigs.set(v.id, { id: v.id, wheel, ledMat, dialCtx, dialTex, targetAngle: 0, currentAngle: 0 });
   });
 
+  // RESET pressure lever stand (returns all valves to [1·1·1·1])
+  const puzzleResetLever = new THREE.Group();
+  {
+    const rg = new THREE.Group();
+    rg.position.set(map.puzzleReset.x, 0, map.puzzleReset.z);
+    rg.rotation.y = map.puzzleReset.rotY;
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 1.38, 0.54)), mats.steelDark);
+    ped.position.y = 0.69;
+    rg.add(ped);
+    const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 0.12, 0.62)), mats.hazard);
+    cap.position.y = 1.40;
+    rg.add(cap);
+    puzzleResetLever.position.set(0, 1.24, 0.28);
+    puzzleResetLever.rotation.x = -0.42;
+    const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.52, 8)), chromeMat);
+    arm.position.y = 0.24;
+    const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.075, 10, 8)), mats.hazard);
+    knob.position.y = 0.50;
+    puzzleResetLever.add(arm, knob);
+    rg.add(puzzleResetLever);
+    const lblTex = createWallSignTexture('СБРОС', '1·1·1·1', '#e6a84c');
+    signTextures.push(lblTex);
+    const lbl = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.72, 0.34)),
+      trackMat(new THREE.MeshBasicMaterial({ map: lblTex })),
+    );
+    lbl.position.set(0, 1.02, 0.28);
+    rg.add(lbl);
+    root.add(rg);
+    addGroundShadow(map.puzzleReset.x, map.puzzleReset.z, 1.2, 1.0);
+    addCollider(map.puzzleReset.x, map.puzzleReset.z, 0.44, 0.35);
+  }
+
+  // CONFIRM pressure test lever stand («ПУСК ПРЕССОВКИ»)
+  const puzzleConfirmLever = new THREE.Group();
+  const puzzleConfirmLedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2814,
+      emissive: new THREE.Color(0xd99b38),
+      emissiveIntensity: 2.8,
+      roughness: 0.25,
+    }),
+  );
+  {
+    const cg = new THREE.Group();
+    cg.position.set(map.puzzleConfirm.x, 0, map.puzzleConfirm.z);
+    cg.rotation.y = map.puzzleConfirm.rotY;
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 1.56, 0.58)), mats.steelDark);
+    ped.position.y = 0.78;
+    cg.add(ped);
+    const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.14, 0.10)), puzzleConfirmLedMat);
+    led.position.set(0, 1.66, 0.22);
+    cg.add(led);
+    puzzleConfirmLever.position.set(0, 1.26, 0.30);
+    puzzleConfirmLever.rotation.x = -0.52;
+    const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8)), chromeMat);
+    arm.position.y = 0.26;
+    const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 10, 8)), valveRedMat);
+    knob.position.y = 0.54;
+    puzzleConfirmLever.add(arm, knob);
+    cg.add(puzzleConfirmLever);
+    const lblTex = createWallSignTexture('ПРЕССОВКА', 'ПУСК', '#52eb94');
+    signTextures.push(lblTex);
+    const lbl = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.76, 0.34)),
+      trackMat(new THREE.MeshBasicMaterial({ map: lblTex })),
+    );
+    lbl.position.set(0, 0.96, 0.30);
+    cg.add(lbl);
+    root.add(cg);
+    addGroundShadow(map.puzzleConfirm.x, map.puzzleConfirm.z, 1.3, 1.1);
+    addRotCollider(map.puzzleConfirm.x, map.puzzleConfirm.z, 0.48, 0.36, map.puzzleConfirm.rotY);
+  }
+
   const updateValveDial = (id: string, value: number, matched: boolean) => {
     const rig = valveRigs.get(id);
     if (!rig) return;
     drawValveDial(rig.dialCtx, value, matched);
     rig.dialTex.needsUpdate = true;
-    rig.ledMat.emissive.setHex(matched ? 0x52eb94 : 0xe64b36);
+    rig.ledMat.emissive.setHex(matched ? 0x52eb94 : 0xe6a84c);
     rig.targetAngle += Math.PI * 0.5;
   };
 
-  // Armored Safe Cabinet housing the glowing «Приводной ключ-редуктор МП-13»
+  // Upgraded Armored Safe Cabinet housing the glowing «Приводной ключ-редуктор МП-13»
   const safeGroup = new THREE.Group();
   safeGroup.position.set(map.puzzleGear.x, 0, map.puzzleGear.z);
-  const safeBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 2.5, 1.1)), mats.steelDark);
-  safeBack.position.set(0, 1.25, -0.35);
+  const safeBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 2.58, 1.16)), mats.steelDark);
+  safeBack.position.set(0, 1.29, -0.34);
   safeGroup.add(safeBack);
-  const safePlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.9, 0.9)), mats.steelRusted);
-  safePlinth.position.set(0, 0.45, 0.05);
+  const safeFrameTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.98, 0.16, 1.28)), craneYellowMat);
+  safeFrameTop.position.set(0, 2.56, -0.30);
+  safeGroup.add(safeFrameTop);
+  const safePlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.74, 0.92, 0.94)), mats.steelRusted);
+  safePlinth.position.set(0, 0.46, 0.05);
   safeGroup.add(safePlinth);
   const puzzleSafeLedMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -5165,17 +5660,21 @@ export function buildFactoryScene(
       roughness: 0.25,
     }),
   );
-  const safeLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 0.16, 0.14)), puzzleSafeLedMat);
-  safeLed.position.set(0, 2.6, 0.22);
+  const safeLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.32, 0.16, 0.14)), puzzleSafeLedMat);
+  safeLed.position.set(0, 2.72, 0.22);
   safeGroup.add(safeLed);
 
-  // Sliding armored glass/steel front door covering the gear key until valves match 2·4·1
+  // Sliding armored front door with riveted locking wheel & sight grille covering the gear key
   const puzzleSafeDoor = new THREE.Group();
-  const sDoorSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.56, 1.56, 0.12)), mats.steelRusted);
+  const sDoorSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.62, 1.56, 0.14)), mats.steelRusted);
   sDoorSlab.position.set(0, 1.72, 0.44);
-  const sDoorBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.58, 0.22, 0.15)), mats.hazard);
-  sDoorBand.position.set(0, 1.18, 0.44);
-  puzzleSafeDoor.add(sDoorSlab, sDoorBand);
+  const sDoorBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.64, 0.22, 0.17)), mats.hazard);
+  sDoorBand.position.set(0, 1.16, 0.44);
+  const sDoorWheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.036, 8, 16)), brassMat);
+  sDoorWheel.position.set(0, 1.74, 0.54);
+  const sDoorBarH = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.04, 0.04)), brassMat);
+  sDoorBarH.position.set(0, 1.74, 0.54);
+  puzzleSafeDoor.add(sDoorSlab, sDoorBand, sDoorWheel, sDoorBarH);
   safeGroup.add(puzzleSafeDoor);
 
   // Glowing Brass/Steel Gear Key inside the safe
@@ -5288,8 +5787,658 @@ export function buildFactoryScene(
     root.add(mechSign);
   }
 
+  // --- Hidden Sector-0 Switch (tucked in SE corner of Узел КИПиА) ---
+  const secretSwitchGroup = new THREE.Group();
+  secretSwitchGroup.position.set(map.secretSwitch.x, 0, map.secretSwitch.z);
+  secretSwitchGroup.rotation.y = map.secretSwitch.rotY;
+
+  const swBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.92, 0.34)), mats.steelDark);
+  swBox.position.set(0, 1.42, 0.08);
+  secretSwitchGroup.add(swBox);
+  const swTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.74, 0.1, 0.38)), mats.hazard);
+  swTrim.position.set(0, 1.88, 0.09);
+  secretSwitchGroup.add(swTrim);
+  const swConduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1.45, 8)), mats.steelRusted);
+  swConduit.position.set(-0.22, 0.72, 0.04);
+  secretSwitchGroup.add(swConduit);
+  const swConduit2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 2.2, 8)), mats.steelRusted);
+  swConduit2.position.set(0.22, 2.95, 0.04);
+  secretSwitchGroup.add(swConduit2);
+
+  const secretSwitchLedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2a12,
+      emissive: new THREE.Color(0xd99038),
+      emissiveIntensity: 2.3,
+      roughness: 0.25,
+    }),
+  );
+  const swLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.09, 0.08)), secretSwitchLedMat);
+  swLed.position.set(0, 1.72, 0.25);
+  secretSwitchGroup.add(swLed);
+
+  const secretSwitchLever = new THREE.Group();
+  secretSwitchLever.position.set(0, 1.38, 0.22);
+  const swArm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.42, 8)), chromeMat);
+  swArm.position.set(0, 0.16, 0.12);
+  swArm.rotation.x = 0.55;
+  const swKnobMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xa62a22, roughness: 0.45, metalness: 0.15 }));
+  const swKnob = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.22, 10)), swKnobMat);
+  swKnob.rotation.z = Math.PI / 2;
+  swKnob.position.set(0, 0.31, 0.25);
+  secretSwitchLever.add(swArm, swKnob);
+  secretSwitchLever.rotation.x = -0.35;
+  secretSwitchGroup.add(secretSwitchLever);
+
+  const swSignTex = createWallSignTexture('АВАР. СЕК-0', 'ПЛОМБА СОРВАНА', '#d9a452');
+  signTextures.push(swSignTex);
+  const swSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: swSignTex,
+      roughness: 0.65,
+      metalness: 0.38,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: swSignTex,
+      emissiveIntensity: 0.1,
+    }),
+  );
+  const swSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.1, 0.38)), swSignMat);
+  swSign.position.set(0, 2.24, 0.02);
+  secretSwitchGroup.add(swSign);
+  root.add(secretSwitchGroup);
+
+  // --- СЕКТОР-0 · АРХИВ interior (desk, glowing Disk #0, CRT terminal, containment pods, cabinets) ---
+  const secretDiskMesh = new THREE.Group();
+  {
+    const diskCenter = map.secretDisk;
+    const cyanGlowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b8c9c,
+        emissive: new THREE.Color(0x52d4e8),
+        emissiveIntensity: 2.1,
+        roughness: 0.22,
+        metalness: 0.2,
+      }),
+    );
+    const vatGlassMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6ac8d6,
+        emissive: new THREE.Color(0x1f6470),
+        emissiveIntensity: 0.85,
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.12,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const vatLiquidMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x4cc4d4,
+        emissive: new THREE.Color(0x3baec2),
+        emissiveIntensity: 1.55,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.18,
+      }),
+    );
+
+    // Overhead archival plaque inside entrance
+    const secSignTex = createWallSignTexture('СЕКТОР-0 · АРХИВ', 'СОВЕРШЕННО СЕКРЕТНО · 1998', '#68b8c9');
+    signTextures.push(secSignTex);
+    const secSignMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: secSignTex,
+        roughness: 0.5,
+        metalness: 0.35,
+        emissive: new THREE.Color(0x88dce8),
+        emissiveMap: secSignTex,
+        emissiveIntensity: 0.18,
+      }),
+    );
+    const secSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.4, 1.0)), secSignMat);
+    secSign.position.set(35.5 * CELL_SIZE, 4.1, 23.62 * CELL_SIZE);
+    root.add(secSign);
+
+    // Central steel archival desk + glowing CRT terminal
+    const deskGroup = new THREE.Group();
+    deskGroup.position.set(diskCenter.x, 0, diskCenter.z);
+    const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.14, 1.35)), mats.steelDark);
+    deskTop.position.set(0, 0.88, 0);
+    deskTop.castShadow = !isSoftwareGl;
+    deskTop.receiveShadow = true;
+    deskGroup.add(deskTop);
+    for (const lx of [-1.48, 1.48]) {
+      const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.86, 1.15)), mats.steelRusted);
+      leg.position.set(lx, 0.43, 0);
+      deskGroup.add(leg);
+    }
+    const deskApron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.78, 0.46, 0.08)), mats.steelRusted);
+    deskApron.position.set(0, 0.58, 0.48);
+    deskGroup.add(deskApron);
+
+    // CRT Terminal on left side of desk
+    const crtBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.18, 0.62)), mats.steelDark);
+    crtBase.position.set(-0.92, 1.04, 0.08);
+    const crtBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.54, 0.54)), mats.steelRusted);
+    crtBody.position.set(-0.92, 1.38, 0.06);
+    const crtScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.48, 0.36)), cyanGlowMat);
+    crtScreen.position.set(-0.92, 1.39, -0.22);
+    crtScreen.rotation.y = Math.PI;
+    const crtKey = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.06, 0.24)), mats.steelDark);
+    crtKey.position.set(-0.92, 0.98, -0.36);
+    deskGroup.add(crtBase, crtBody, crtScreen, crtKey);
+
+    // Tape stack & dossier folder on right side
+    const stackBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.26, 0.46)), mats.woodDark);
+    stackBox.position.set(0.95, 1.08, 0.04);
+    const stackLabel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.05, 0.3)), mats.hazard);
+    stackLabel.position.set(0.95, 1.22, 0.04);
+    deskGroup.add(stackBox, stackLabel);
+
+    // Cradle for glowing «Архивный диск №0»
+    const cradle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 0.1, 16)), brassMat);
+    cradle.position.set(0, 1.0, -0.04);
+    deskGroup.add(cradle);
+
+    // Collectible rotating Disk #0
+    secretDiskMesh.position.set(0, 1.32, -0.04);
+    const diskPlatter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.045, 24)), chromeMat);
+    diskPlatter.rotation.x = Math.PI / 2;
+    const diskRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.29, 0.024, 8, 24)), cyanGlowMat);
+    const diskHub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.065, 12)), brassMat);
+    diskHub.rotation.x = Math.PI / 2;
+    const diskCase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.68, 0.06)), trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x0b2228,
+        emissive: new THREE.Color(0x2fa8bc),
+        emissiveIntensity: 0.7,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+      }),
+    ));
+    secretDiskMesh.add(diskPlatter, diskRim, diskHub, diskCase);
+    deskGroup.add(secretDiskMesh);
+
+    root.add(deskGroup);
+    addGroundShadow(diskCenter.x, diskCenter.z, 3.8, 1.9);
+    addCollider(diskCenter.x, diskCenter.z, 1.75, 0.72);
+
+    // Hazard border tape framing the archival desk
+    const tapeFloorMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x68b8c9,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    for (const [dx, dz, sx, sz] of [
+      [0, -1.85, 5.2, 0.14],
+      [0, 1.55, 5.2, 0.14],
+      [-2.6, -0.15, 0.14, 3.4],
+      [2.6, -0.15, 0.14, 3.4],
+    ] as Array<[number, number, number, number]>) {
+      const strip = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(sx, sz)), tapeFloorMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(diskCenter.x + dx, 0.02, diskCenter.z + dz);
+      root.add(strip);
+    }
+
+    // Twin «ОБРАЗЕЦ №13» containment pods flanking the desk
+    for (const side of [-1, 1]) {
+      const px = (side < 0 ? 32.8 : 38.2) * CELL_SIZE;
+      const pz = 28.8 * CELL_SIZE;
+      const pod = new THREE.Group();
+      pod.position.set(px, 0, pz);
+      const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.18, 1.28, 0.75, 16)), mats.steelDark);
+      base.position.y = 0.375;
+      const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.22, 1.15, 0.62, 16)), mats.steelRusted);
+      cap.position.y = 4.2;
+      const glass = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 3.15, 18, 1, true)), vatGlassMat);
+      glass.position.y = 2.32;
+      const liquid = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.84, 0.84, 2.35, 16)), vatLiquidMat);
+      liquid.position.y = 1.92;
+      const core = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 1.8, 10)), mats.steelDark);
+      core.position.y = 2.0;
+      core.rotation.z = side * 0.12;
+      pod.add(base, cap, glass, liquid, core);
+      for (let r = 0; r < 4; r++) {
+        const ang = (r / 4) * Math.PI * 2 + 0.4;
+        const rib = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 3.45, 6)), mats.steelRusted);
+        rib.position.set(Math.cos(ang) * 1.04, 2.36, Math.sin(ang) * 1.04);
+        pod.add(rib);
+      }
+      const podBand = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.06, 0.05, 8, 18)), mats.hazard);
+      podBand.rotation.x = Math.PI / 2;
+      podBand.position.y = 0.76;
+      pod.add(podBand);
+      root.add(pod);
+      addGroundShadow(px, pz, 2.8, 2.8);
+      addCollider(px, pz, 1.24, 1.24);
+    }
+
+    // Tall archival steel filing cabinets along West & East walls
+    for (const side of [-1, 1]) {
+      const fx = side < 0 ? 31.68 * CELL_SIZE : 39.32 * CELL_SIZE;
+      const rotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+      for (const fzCell of [25.2, 26.8]) {
+        const fz = fzCell * CELL_SIZE;
+        const cab = new THREE.Group();
+        cab.position.set(fx, 0, fz);
+        cab.rotation.y = rotY;
+        const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 2.35, 0.72)), mats.steelDark);
+        body.position.y = 1.175;
+        cab.add(body);
+        for (let dr = 0; dr < 4; dr++) {
+          const dy = 0.36 + dr * 0.54;
+          const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.08, 0.46, 0.04)), mats.steelRusted);
+          face.position.set(0, dy, 0.37);
+          const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.04, 0.06)), brassMat);
+          handle.position.set(0, dy + 0.08, 0.4);
+          cab.add(face, handle);
+        }
+        root.add(cab);
+        addCollider(fx, fz, 0.42, 0.68);
+      }
+    }
+
+    animatedLights.push({
+      x: diskCenter.x,
+      y: 1.9,
+      z: diskCenter.z,
+      color: 0x52d4e8,
+      distance: 6.8,
+      currentIntensity: 4.0,
+      currentColor: 0x52d4e8,
+      kind: 'moon_window',
+      baseIntensity: 4.0,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    });
+  }
+
+  // =========================================================================
+  // --- 9H. NEW SOVIET FACTORY ROOMS (9 authentic rooms across West & East) ---
+  // =========================================================================
+  {
+    const addRoomSign = (x: number, y: number, z: number, rotY: number, title: string, sub: string, color = '#d9b468') => {
+      const tex = createWallSignTexture(title, sub, color);
+      signTextures.push(tex);
+      const mat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.55,
+          metalness: 0.35,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: tex,
+          emissiveIntensity: 0.14,
+        }),
+      );
+      const mesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.0, 0.96)), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      root.add(mesh);
+    };
+
+    const monitorGlowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1e4a36,
+        emissive: new THREE.Color(0x52c484),
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      }),
+    );
+    const tileMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x7c8a86,
+        roughness: 0.45,
+        metalness: 0.08,
+      }),
+    );
+    const moltenMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe66824,
+        emissive: new THREE.Color(0xf05a1c),
+        emissiveIntensity: 2.8,
+        roughness: 0.32,
+      }),
+    );
+
+    // 1. КОМПРЕССОРНАЯ (-12..-3, 11..21): twin horizontal air receivers + manifold + gauges
+    addRoomSign(-2.55 * CELL_SIZE, 4.1, 16.5 * CELL_SIZE, -Math.PI / 2, 'КОМПРЕССОРНАЯ', 'ДАВЛЕНИЕ 8 АТМ');
+    for (const tz of [13.2, 18.8]) {
+      const tx = -9.6 * CELL_SIZE;
+      const pz = tz * CELL_SIZE;
+      const tg = new THREE.Group();
+      tg.position.set(tx, 0, pz);
+      const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.15, 1.15, 5.8, 16)), machineGreenMat);
+      tank.rotation.z = Math.PI / 2;
+      tank.position.y = 1.65;
+      const capL = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.15, 14, 10)), machineGreenMat);
+      capL.position.set(-2.9, 1.65, 0);
+      const capR = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(1.15, 14, 10)), machineGreenMat);
+      capR.position.set(2.9, 1.65, 0);
+      const band1 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.17, 0.06, 8, 18)), mats.hazard);
+      band1.rotation.y = Math.PI / 2;
+      band1.position.set(-1.6, 1.65, 0);
+      const band2 = band1.clone();
+      band2.position.x = 1.6;
+      const saddleL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 1.1, 1.9)), mats.steelDark);
+      saddleL.position.set(-1.7, 0.55, 0);
+      const saddleR = saddleL.clone();
+      saddleR.position.x = 1.7;
+      const motor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 1.25, 1.25)), mats.steelRusted);
+      motor.position.set(0, 3.05, 0);
+      const valve = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.04, 8, 14)), valveRedMat);
+      valve.position.set(2.1, 2.85, 0.45);
+      const gaugeStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.48, 8)), brassMat);
+      gaugeStem.position.set(2.55, 2.75, 0);
+      const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.08, 14)), chromeMat);
+      gauge.rotation.x = Math.PI / 2;
+      gauge.position.set(2.55, 3.02, 0.04);
+      tg.add(tank, capL, capR, band1, band2, saddleL, saddleR, motor, valve, gaugeStem, gauge);
+      root.add(tg);
+      addSuspensionRod(tx - 1.2, pz, 3.6, WALL_HEIGHT, 0.12);
+      addGroundShadow(tx, pz, 7.6, 2.8);
+      addCollider(tx, pz, 3.4, 1.28);
+    }
+    // Overhead steel header connecting both air receivers
+    const compHeader = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.16, 0.16, (18.8 - 13.2) * CELL_SIZE, 10)),
+      mats.steelRusted,
+    );
+    compHeader.rotation.x = Math.PI / 2;
+    compHeader.position.set(-9.6 * CELL_SIZE - 1.2, 4.15, 16.0 * CELL_SIZE);
+    root.add(compHeader);
+
+    // 2. ГАРАЖ И ПОГРУЗКА (-12..-3, 1..8): forklift + corrugated dock doors + safety bollards
+    addRoomSign(-2.55 * CELL_SIZE, 4.1, 7.0 * CELL_SIZE, -Math.PI / 2, 'ГАРАЖ И ПОГРУЗКА', 'УЧАСТОК №4');
+    const dockDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 4.8, 7.2)), mats.steelRusted);
+    dockDoor.position.set(-12.42 * CELL_SIZE, 2.4, 3.2 * CELL_SIZE);
+    root.add(dockDoor);
+    const dockBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.55, 7.1)), mats.hazard);
+    dockBand.position.set(-12.42 * CELL_SIZE, 0.55, 3.2 * CELL_SIZE);
+    root.add(dockBand);
+    for (const bz of [2.15, 4.25]) {
+      const bollard = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.18, 1.15, 10)), craneYellowMat);
+      bollard.position.set(-11.8 * CELL_SIZE, 0.575, bz * CELL_SIZE);
+      const bCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.17, 0.17, 0.18, 10)), mats.hazard);
+      bCap.position.set(-11.8 * CELL_SIZE, 1.05, bz * CELL_SIZE);
+      root.add(bollard, bCap);
+      addCollider(-11.8 * CELL_SIZE, bz * CELL_SIZE, 0.24, 0.24);
+    }
+    {
+      const fx = -7.8 * CELL_SIZE;
+      const fz = 6.4 * CELL_SIZE;
+      const fl = new THREE.Group();
+      fl.position.set(fx, 0, fz);
+      fl.rotation.y = 0.25;
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 1.05, 1.55)), craneYellowMat);
+      body.position.set(-0.2, 0.78, 0);
+      const cw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 1.35, 1.58)), mats.steelDark);
+      cw.position.set(-1.35, 0.92, 0);
+      for (const [wx, wz, r] of [[-1.0, -0.78, 0.34], [-1.0, 0.78, 0.34], [0.8, -0.78, 0.46], [0.8, 0.78, 0.46]]) {
+        const wh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(r, r, 0.28, 12)), mats.rubber);
+        wh.rotation.x = Math.PI / 2;
+        wh.position.set(wx, r, wz);
+        fl.add(wh);
+      }
+      for (const pz of [-0.62, 0.62]) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 1.35, 0.1)), mats.steelDark);
+        post.position.set(-0.95, 1.95, pz);
+        const postF = post.clone();
+        postF.position.x = 0.42;
+        const mast = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 2.95, 0.18)), mats.steelDark);
+        mast.position.set(1.22, 1.55, pz * 0.75);
+        const fork = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.45, 0.08, 0.16)), mats.steelRusted);
+        fork.position.set(1.98, 0.16, pz * 0.65);
+        fl.add(post, postF, mast, fork);
+      }
+      const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.52, 0.1, 1.36)), mats.steelDark);
+      roof.position.set(-0.26, 2.62, 0);
+      fl.add(body, cw, roof);
+      root.add(fl);
+      addGroundShadow(fx, fz, 4.4, 2.4);
+      addCollider(fx, fz, 1.95, 1.05);
+    }
+
+    // 3. ЛАБОРАТОРИЯ ОТК (-8..6, -8..-2): metrology benches + oscilloscope rack
+    addRoomSign(-1.0 * CELL_SIZE, 4.0, -8.45 * CELL_SIZE, 0, 'ЛАБОРАТОРИЯ ОТК', 'ПОВЕРКА И КОНТРОЛЬ', '#7ec4b0');
+    for (const bx of [-5.2, 2.2]) {
+      const wx = bx * CELL_SIZE;
+      const wz = -6.8 * CELL_SIZE;
+      const bench = new THREE.Group();
+      bench.position.set(wx, 0, wz);
+      const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 0.14, 1.4)), tileMat);
+      top.position.y = 0.92;
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.86, 1.15)), mats.steelDark);
+      base.position.y = 0.43;
+      const osc = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.68, 0.62)), machineGreenMat);
+      osc.position.set(-1.1, 1.32, 0.1);
+      const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.54, 0.36)), monitorGlowMat);
+      scr.position.set(-1.1, 1.34, 0.42);
+      const stand = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 0.62, 10)), brassMat);
+      stand.position.set(0.95, 1.28, 0);
+      bench.add(top, base, osc, scr, stand);
+      root.add(bench);
+      addGroundShadow(wx, wz, 4.6, 1.8);
+      addCollider(wx, wz, 2.15, 0.78);
+    }
+
+    // 4. РАЗДЕВАЛКА И ДУШЕВАЯ (11..22, -8..-2): wooden benches + tiled shower dividers
+    addRoomSign(16.5 * CELL_SIZE, 4.0, -8.45 * CELL_SIZE, 0, 'РАЗДЕВАЛКА · ДУШЕВАЯ', 'СМЕНА №1–3', '#889db8');
+    for (const bx of [13.5, 17.5]) {
+      const wx = bx * CELL_SIZE;
+      const wz = -5.6 * CELL_SIZE;
+      const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.12, 0.62)), mats.woodPlank);
+      seat.position.set(wx, 0.52, wz);
+      root.add(seat);
+      for (const dx of [-1.8, 1.8]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.5, 0.56)), mats.steelDark);
+        leg.position.set(wx + dx, 0.25, wz);
+        root.add(leg);
+      }
+      addCollider(wx, wz, 2.25, 0.4);
+    }
+    for (const sz of [-7.2, -5.2, -3.2]) {
+      const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 2.35, 0.16)), tileMat);
+      div.position.set(21.1 * CELL_SIZE, 1.175, sz * CELL_SIZE);
+      root.add(div);
+      addCollider(21.1 * CELL_SIZE, sz * CELL_SIZE, 1.32, 0.16);
+    }
+    // Shower riser pipes, brass showerheads & floor drain grates
+    for (const sz of [-6.2, -4.2]) {
+      const sx = 22.18 * CELL_SIZE;
+      const wz = sz * CELL_SIZE;
+      const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 2.25, 8)), chromeMat);
+      riser.position.set(sx, 1.125, wz);
+      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8)), chromeMat);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(sx - 0.18, 2.22, wz);
+      const head = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.14, 0.16, 12)), brassMat);
+      head.position.set(sx - 0.36, 2.1, wz);
+      const drain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 12)), mats.steelDark);
+      drain.position.set(sx - 0.65, 0.015, wz);
+      root.add(riser, arm, head, drain);
+    }
+
+    // 5. СТОЛОВАЯ №13 (24..34, -8..-2): dining tables + serving counter
+    addRoomSign(29.0 * CELL_SIZE, 4.0, -8.45 * CELL_SIZE, 0, 'СТОЛОВАЯ №13', 'ОБЕД 12:00–13:00', '#e0a96d');
+    for (const [tx, tz] of [[26.8, -5.6], [30.2, -5.6]] as Array<[number, number]>) {
+      const wx = tx * CELL_SIZE;
+      const wz = tz * CELL_SIZE;
+      const tbl = new THREE.Group();
+      tbl.position.set(wx, 0, wz);
+      const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.1, 1.45)), tileMat);
+      top.position.y = 0.8;
+      for (const lx of [-1.3, 1.3]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8)), mats.steelDark);
+        leg.position.set(lx, 0.4, 0);
+        tbl.add(leg);
+      }
+      for (const sx of [-0.95, 0.95]) {
+        for (const sz of [-1.05, 1.05]) {
+          const stool = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.2, 0.48, 10)), mats.woodDark);
+          stool.position.set(sx, 0.24, sz);
+          tbl.add(stool);
+        }
+      }
+      tbl.add(top);
+      root.add(tbl);
+      addGroundShadow(wx, wz, 3.6, 2.2);
+      addCollider(wx, wz, 1.65, 0.95);
+    }
+    const cntX = 32.8 * CELL_SIZE;
+    const cntZ = -7.3 * CELL_SIZE;
+    const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.08, 1.2)), mats.steelRusted);
+    counter.position.set(cntX, 0.54, cntZ);
+    const cntTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.5, 0.08, 1.34)), chromeMat);
+    cntTop.position.set(cntX, 1.12, cntZ);
+    root.add(counter, cntTop);
+    addCollider(cntX, cntZ, 2.25, 0.72);
+
+    // 6. ДИСПЕТЧЕРСКАЯ (-12..0, 24..30): foreman console
+    addRoomSign(-6.0 * CELL_SIZE, 4.0, 23.55 * CELL_SIZE, 0, 'ДИСПЕТЧЕРСКАЯ', 'НАЧАЛЬНИК СМЕНЫ', '#b2a6e0');
+    {
+      const dx = -6.2 * CELL_SIZE;
+      const dz = 28.4 * CELL_SIZE;
+      const desk = new THREE.Group();
+      desk.position.set(dx, 0, dz);
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 0.94, 1.6)), mats.steelDark);
+      body.position.y = 0.47;
+      for (const mx of [-1.4, 0.2, 1.6]) {
+        const mon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.65, 0.65)), mats.steelRusted);
+        mon.position.set(mx, 1.26, 0.15);
+        const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.68, 0.42)), monitorGlowMat);
+        scr.position.set(mx, 1.28, -0.18);
+        scr.rotation.y = Math.PI;
+        desk.add(mon, scr);
+      }
+      desk.add(body);
+      root.add(desk);
+      // Wall electrical schematic board behind foreman console
+      addRoomSign(dx, 2.65, 30.38 * CELL_SIZE, Math.PI, 'СХЕМА ПИТАНИЯ №13', 'СЕКЦИИ А–Е · 110 кВ', '#7cc4e0');
+      addGroundShadow(dx, dz, 5.6, 2.0);
+      addCollider(dx, dz, 2.65, 0.9);
+    }
+
+    // 7. ВЕНТИЛЯЦИОННАЯ (45..57, -7..-1): twin colossal intake turbine fans
+    addRoomSign(51.0 * CELL_SIZE, 4.1, -7.45 * CELL_SIZE, 0, 'ВЕНТИЛЯЦИОННАЯ №2', 'ПРИТОК · 380 В', '#7eb2de');
+    for (const fxCell of [48.2, 54.4]) {
+      const fx = fxCell * CELL_SIZE;
+      const fz = -6.8 * CELL_SIZE;
+      const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.1, 0.28, 10, 22)), mats.steelDark);
+      ring.position.set(fx, 2.8, fz);
+      const hub = new THREE.Group();
+      hub.position.set(fx, 2.8, fz + 0.1);
+      const boss = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.55, 12)), brassMat);
+      boss.rotation.x = Math.PI / 2;
+      hub.add(boss);
+      for (let b = 0; b < 6; b++) {
+        const blade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 1.85, 0.08)), mats.steelRusted);
+        const a = (b / 6) * Math.PI * 2;
+        blade.position.set(Math.cos(a) * 1.0, Math.sin(a) * 1.0, 0);
+        blade.rotation.z = a - Math.PI / 2;
+        blade.rotation.x = 0.28;
+        hub.add(blade);
+      }
+      fanBlades.push(hub);
+      root.add(ring, hub);
+      addCollider(fx, fz, 2.2, 0.9);
+    }
+
+    // 8. ЛИТЕЙНЫЙ ПРОЛЁТ (59..72, 2..11): molten crucible pit + overhead steel hoist ladle
+    addRoomSign(65.5 * CELL_SIZE, 4.3, 1.55 * CELL_SIZE, 0, 'ЛИТЕЙНЫЙ ПРОЛЁТ', 'ОПАСНО · 1420 °C', '#f08242');
+    {
+      const cx = 65.5 * CELL_SIZE;
+      const cz = 6.2 * CELL_SIZE;
+      const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.2, 3.6, 0.72, 20)), mats.steelDark);
+      rim.position.set(cx, 0.36, cz);
+      const molten = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.55, 2.55, 0.18, 20)), moltenMat);
+      molten.position.set(cx, 0.68, cz);
+      const haz = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.38, 0.14, 8, 24)), mats.hazard);
+      haz.rotation.x = Math.PI / 2;
+      haz.position.set(cx, 0.74, cz);
+      const ladleX = cx - 1.4;
+      const ladle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.15, 0.85, 1.9, 14)), mats.steelRusted);
+      ladle.position.set(ladleX, 4.15, cz);
+      ladle.rotation.z = 0.28;
+      const ladleGlow = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 0.14, 14)), moltenMat);
+      ladleGlow.position.set(ladleX + 0.24, 4.98, cz);
+      ladleGlow.rotation.z = 0.28;
+      // Overhead steel hoist beam & twin chains anchoring ladle solidly to ceiling!
+      const hoistBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.5, 0.38, 0.38)), craneYellowMat);
+      hoistBeam.position.set(cx, WALL_HEIGHT - 0.55, cz);
+      const trolley = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.42, 0.72)), mats.steelDark);
+      trolley.position.set(ladleX, WALL_HEIGHT - 0.88, cz);
+      for (const dz of [-0.36, 0.36]) {
+        addSuspensionRod(ladleX, cz + dz, 4.85, WALL_HEIGHT - 0.95, 0.045);
+      }
+      for (const bx of [-4.6, 4.6]) {
+        addSuspensionRod(cx + bx, cz, WALL_HEIGHT - 0.38, WALL_HEIGHT, 0.09);
+      }
+      root.add(rim, molten, haz, ladle, ladleGlow, hoistBeam, trolley);
+      addGroundShadow(cx, cz, 7.6, 7.6);
+      addCollider(cx, cz, 3.4, 3.4);
+    }
+
+    // 9. ИНСТРУМЕНТАЛЬНАЯ (59..71, 13..21): tall tool racks + issue counter
+    addRoomSign(68.5 * CELL_SIZE, 4.0, 12.55 * CELL_SIZE, 0, 'ИНСТРУМЕНТАЛЬНАЯ', 'ВЫДАЧА ОСНАСТКИ', '#86c496');
+    {
+      const scx = 60.4 * CELL_SIZE;
+      const scz = 14.5 * CELL_SIZE;
+      const scBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.05, 1.08, 3.2)), mats.steelDark);
+      scBody.position.set(scx, 0.54, scz);
+      const scTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.09, 3.35)), mats.woodPlank);
+      scTop.position.set(scx, 1.12, scz);
+      root.add(scBody, scTop);
+      addCollider(scx, scz, 0.65, 1.68);
+    }
+    for (const rxCell of [62.2, 66.8]) {
+      const rx = rxCell * CELL_SIZE;
+      const rz = 16.6 * CELL_SIZE;
+      const rack = new THREE.Group();
+      rack.position.set(rx, 0, rz);
+      for (const lx of [-1.8, 1.8]) {
+        for (const lz of [-0.45, 0.45]) {
+          const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 3.2, 0.12)), mats.steelDark);
+          post.position.set(lx, 1.6, lz);
+          rack.add(post);
+        }
+      }
+      for (let sh = 0; sh < 4; sh++) {
+        const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.08, 1.02)), mats.steelRusted);
+        shelf.position.y = 0.55 + sh * 0.78;
+        rack.add(shelf);
+        for (const bx of [-1.1, 0.1, 1.1]) {
+          const bin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.36, 0.76)), (sh + bx) > 0.5 ? mats.woodDark : machineGreenMat);
+          bin.position.set(bx, 0.77 + sh * 0.78, 0);
+          rack.add(bin);
+        }
+      }
+      root.add(rack);
+      addGroundShadow(rx, rz, 4.2, 1.4);
+      addCollider(rx, rz, 1.95, 0.62);
+    }
+  }
+
   // Subtle calm floor chevron guide inside puzzle_wing connecting valves -> safe -> mechanism
-  const guideMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xc49650, transparent: true, opacity: 0.28, depthWrite: false }));
+  const guideMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xc49650,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
   const pipeMark = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(24, 0.14)), guideMat);
   pipeMark.rotation.x = -Math.PI / 2;
   pipeMark.position.set(36.2 * CELL_SIZE, 0.025, 12.85 * CELL_SIZE);
@@ -5390,12 +6539,26 @@ export function buildFactoryScene(
   );
   const shaftGroup = new THREE.Group();
   shaftGroup.position.set(58.5 * CELL_SIZE, 0, 26.5 * CELL_SIZE);
-  // Dark abyss floor pit framing the final step downward
-  const abyssMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x020102 }));
+  // Dark abyss floor pit framing the final step downward with steel curbing
+  const abyssMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x020102,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
   const abyss = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(10.5, 6.2)), abyssMat);
   abyss.rotation.x = -Math.PI / 2;
-  abyss.position.set(4.5, 0.02, 0);
+  abyss.position.set(4.5, 0.024, 0);
   shaftGroup.add(abyss);
+  for (const cz of [-3.15, 3.15]) {
+    const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.6, 0.18, 0.22)), mats.hazard);
+    curb.position.set(4.5, 0.09, cz);
+    shaftGroup.add(curb);
+  }
+  const frontCurb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.16, 6.5)), mats.hazard);
+  frontCurb.position.set(-0.78, 0.08, 0);
+  shaftGroup.add(frontCurb);
   // Crimson emergency tunnel strips drawing Sanya into the depths
   for (const dz of [-3.3, 3.3]) {
     const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16, 0.18, 0.18)), descentBeaconMat);
@@ -5466,13 +6629,13 @@ export function buildFactoryScene(
       [0, 1],
       [0, -1],
     ];
-    for (let cz = 1; cz < map.height - 1; cz++) {
-      for (let cx = 1; cx < map.width - 1; cx++) {
+    for (let cz = minCz + 1; cz < maxCz; cz++) {
+      for (let cx = minCx + 1; cx < maxCx; cx++) {
         if (!map.isWallCell(cx, cz)) continue;
         for (const [dx, dz] of dirs) {
           const nx = cx + dx;
           const nz = cz + dz;
-          if (nx < 0 || nx >= map.width || nz < 0 || nz >= map.height) continue;
+          if (nx < minCx || nx > maxCx || nz < minCz || nz > maxCz) continue;
           if (map.isWallCell(nx, nz)) continue;
           if (dRand() > 0.24) continue;
 
@@ -5552,6 +6715,10 @@ export function buildFactoryScene(
     map.lockers.forEach((l) => keepClearPts.push({ x: l.x, z: l.z, r: 2.6 }));
     map.puzzleValves.forEach((v) => keepClearPts.push({ x: v.x, z: v.z, r: 2.3 }));
     map.puzzleClues.forEach((c) => keepClearPts.push({ x: c.x, z: c.z, r: 2.2 }));
+    keepClearPts.push({ x: map.puzzleReset.x, z: map.puzzleReset.z, r: 2.0 });
+    keepClearPts.push({ x: map.puzzleConfirm.x, z: map.puzzleConfirm.z, r: 2.0 });
+    keepClearPts.push({ x: map.secretSwitch.x, z: map.secretSwitch.z, r: 2.2 });
+    keepClearPts.push({ x: map.secretDisk.x, z: map.secretDisk.z, r: 4.2 });
     map.relays.forEach((r) => keepClearPts.push({ x: r.x, z: r.z, r: 2.5 }));
     map.trapParts.forEach((tp) => keepClearPts.push({ x: tp.x, z: tp.z, r: 2.2 }));
     map.blastDoors.forEach((d) => keepClearPts.push({ x: d.x, z: d.z, r: 4.6 }));
@@ -5894,45 +7061,32 @@ export function buildFactoryScene(
     addHazardBarrier(31.7, 17.5, 0.15);
     addDrumCluster(38.8, 13.8);
 
-    // Слесарный цех (fitters: x=43..56, z=2..10)
-    addPartsRack(44.2, 2.8, 0);
-    addPartsRack(49.2, 2.8, 0);
-    addPartsRack(54.2, 2.8, 0);
-    addControlCabinet(55.4, 5.2, -Math.PI / 2);
-    addControlCabinet(43.6, 6.2, Math.PI / 2);
-    addCargoCart(49.8, 6.1, -0.2);
-    addIBeamStack(54.2, 9.0, 0);
-    addPressureTank(44.0, 9.2, mats.pipeWarm);
-    addTireStack(55.2, 3.8, 3);
-    addDrumCluster(44.2, 4.4);
-    addDrumCluster(55.0, 7.2);
-    addHazardBarrier(51.8, 5.6, Math.PI / 2);
+    // Слесарный цех (organized perimeter racks, steel stock & control cabinets — no random tires!)
+    addPartsRack(45.2, 1.9, 0);
+    addPartsRack(48.8, 1.9, 0);
+    addPartsRack(52.2, 1.9, 0);
+    addControlCabinet(55.6, 5.8, -Math.PI / 2);
+    addControlCabinet(43.2, 6.4, Math.PI / 2);
+    addCargoCart(49.6, 6.3, 0.08);
+    addIBeamStack(54.4, 9.4, 0);
+    addPressureTank(43.4, 9.5, mats.pipeWarm);
 
-    // Токарный цех (lathe: x=43..56, z=12..21)
-    addPartsRack(44.5, 12.8, 0);
-    addPartsRack(51.5, 12.8, 0);
-    addControlCabinet(55.4, 14.5, -Math.PI / 2);
-    addControlCabinet(55.4, 17.8, -Math.PI / 2);
-    addIBeamStack(53.4, 19.6, 0);
-    addCargoCart(44.6, 19.4, 0.4);
-    addPressureTank(55.0, 20.0, oxygenBlueMat);
-    addDrumCluster(44.0, 17.8);
-    addDrumCluster(50.2, 19.9);
-    addTireStack(55.1, 13.0, 2);
+    // Токарный цех (aligned wall cabinets, bar-stock rack & chip carts along perimeter)
+    addPartsRack(44.8, 12.1, 0);
+    addPartsRack(49.4, 12.1, 0);
+    addControlCabinet(55.7, 16.4, -Math.PI / 2);
+    addIBeamStack(53.4, 21.0, 0);
+    addCargoCart(44.0, 16.5, 0.0);
+    addPressureTank(55.5, 20.8, oxygenBlueMat);
 
-    // Прессово-термический зал (press_hall: x=43..56, z=23..31 — perimeter ONLY, center wide open!)
-    addControlCabinet(43.8, 24.5, Math.PI / 2);
-    addControlCabinet(43.8, 29.0, Math.PI / 2);
-    addPressureTank(44.4, 30.2, propaneRedMat);
-    addPressureTank(55.2, 24.0, mats.pipeWarm);
-    addIBeamStack(47.2, 30.3, 0);
-    addPartsRack(52.0, 30.3, Math.PI);
-    addCargoCart(45.2, 23.9, 0.25);
-    addHazardBarrier(45.4, 26.8, Math.PI / 2);
-    addHazardBarrier(54.2, 28.8, -0.35);
-    addTireStack(55.2, 30.2, 3);
-    addDrumCluster(55.2, 29.0);
-    addDrumCluster(43.8, 26.8);
+    // Прессово-термический зал (symmetrical perimeter utility staging — chase arena wide open!)
+    addControlCabinet(43.4, 24.4, Math.PI / 2);
+    addControlCabinet(43.4, 29.4, Math.PI / 2);
+    addPressureTank(44.4, 30.8, propaneRedMat);
+    addPressureTank(55.4, 23.8, mats.pipeWarm);
+    addIBeamStack(47.2, 30.8, 0);
+    addPartsRack(52.2, 30.8, Math.PI);
+    addDrumCluster(55.3, 29.4);
 
     // Главный цех (main_hall flanks), Южная проходная (gate), Подстанция, Насосная, Котельная, РМЦ
     addControlCabinet(11.6, 11.4, Math.PI / 2);
@@ -6522,6 +7676,7 @@ export function buildFactoryScene(
     };
 
     const placeJerrycan = (wx: number, wz: number, ry: number, green: boolean, scale = 1.12) => {
+      if (!safeClear(wx, wz, 0.28 * scale, 0.28 * scale)) return;
       modelUpgradeHooks.push((pack) => {
         const asset = green ? pack.models.jerrycan_green : pack.models.jerrycan;
         if (!asset) return;
@@ -6534,6 +7689,7 @@ export function buildFactoryScene(
     };
 
     const placeToolCluster = (wx: number, wz: number, ry: number, withWrench = true) => {
+      if (!safeClear(wx, wz, 0.34, 0.34)) return;
       modelUpgradeHooks.push((pack) => {
         const tbAsset = pack.models.metal_toolbox;
         if (tbAsset) {
@@ -6865,31 +8021,20 @@ export function buildFactoryScene(
       placeToolCluster(vt2.x, vt2.z, 0.4, false);
     }
 
-    // 9. Слесарный цех (Fitters)
-    addGeneratorBay(46.0, 8.6, 0.05, 1.4);
-    addCrateStorageBay(46.8, 3.0, 0.16, 1.42, true, true);
-    addCrateStorageBay(52.6, 3.2, -0.2, 1.38, true, false);
-    {
-      const wp = map.cellToWorld(51.6, 8.1);
-      addWatchPost(wp.x, wp.z, 0.25, true);
-    }
+    // 9. Слесарный цех (Fitters — perimeter wall-flush bays away from workbench rows)
     addMaintenanceBay(43.2, 5.2, Math.PI / 2, true, true, 1);
+    addCrateStorageBay(55.0, 7.6, -Math.PI / 2, 1.32, true, false);
 
-    // 10. Токарный цех (Lathe Hall)
-    addGeneratorBay(54.2, 15.8, -Math.PI / 2, 1.42);
-    addCrateStorageBay(48.0, 13.2, 0.25, 1.36, true, true);
-    addMaintenanceBay(44.2, 13.8, Math.PI / 2, false, false, -1);
+    // 10. Токарный цех (Lathe Hall — clean perimeter support bays)
+    addMaintenanceBay(43.3, 14.2, Math.PI / 2, false, false, -1);
+    addGeneratorBay(54.8, 16.5, -Math.PI / 2, 1.32);
 
-    // 11. Прессово-термический зал (Press Hall)
-    addGeneratorBay(54.5, 24.9, -0.35, 1.44);
-    {
-      const wp = map.cellToWorld(45.8, 28.4);
-      addWatchPost(wp.x, wp.z, 0.9, true);
-    }
-    addCrateStorageBay(53.0, 29.8, -0.15, 1.44, true, true);
+    // 11. Прессово-термический зал (Press Hall — keep pressConsole & press lane 100% clear!)
+    addGeneratorBay(54.8, 24.8, -0.35, 1.38);
+    addCrateStorageBay(53.4, 30.2, -0.15, 1.38, true, true);
     addMaintenanceBay(55.7, 25.8, -Math.PI / 2, false, true, -1);
     {
-      const prTools = map.cellToWorld(49.8, 25.2);
+      const prTools = map.cellToWorld(48.0, 29.8);
       placeToolCluster(prTools.x, prTools.z, -0.35, true);
     }
 
@@ -7025,6 +8170,9 @@ export function buildFactoryScene(
     valveRigs,
     updateValveDial,
     clueLedMats,
+    puzzleResetLever,
+    puzzleConfirmLever,
+    puzzleConfirmLedMat,
     relayRigs,
     puzzleSafeDoor,
     puzzleSafeLedMat,
@@ -7032,6 +8180,9 @@ export function buildFactoryScene(
     puzzleMechGears,
     puzzleMechInsertedGear,
     puzzleMechStatusMat,
+    secretSwitchLever,
+    secretSwitchLedMat,
+    secretDiskMesh,
     descentBeaconMat,
     trapPartMeshes,
     installedPartMeshes,

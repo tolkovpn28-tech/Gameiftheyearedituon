@@ -28,6 +28,10 @@ function createCncScreenTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 4;
   ctx.strokeRect(6, 6, 244, 180);
 
+  // Subtle scanlines
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < 192; y += 4) ctx.fillRect(0, y, 256, 1);
+
   ctx.fillStyle = '#5effa8';
   ctx.font = 'bold 16px monospace';
   ctx.fillText('ОЦ-13 ЧПУ · ПР.04', 16, 28);
@@ -44,6 +48,7 @@ function createCncScreenTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -54,19 +59,114 @@ function createMachineLabelTexture(code: string, subtitle: string): THREE.Canvas
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#1b1f22';
   ctx.fillRect(0, 0, 256, 80);
-  ctx.strokeStyle = '#9aa199';
+  ctx.strokeStyle = '#a4aba2';
   ctx.lineWidth = 4;
   ctx.strokeRect(4, 4, 248, 72);
-  ctx.fillStyle = '#d9cfb8';
+  // Corner rivets
+  ctx.fillStyle = '#737974';
+  for (const [rx, ry] of [[14, 14], [242, 14], [14, 66], [242, 66]]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#dfd5be';
   ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(code, 128, 38);
-  ctx.fillStyle = '#b98f46';
+  ctx.fillStyle = '#c4964c';
   ctx.font = 'bold 14px monospace';
   ctx.fillText(subtitle, 128, 62);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
+}
+
+function addSpokedHandwheel(
+  ctx: MachineAssetContext,
+  parent: THREE.Group,
+  radius: number,
+  rimMat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  rotY = 0,
+): void {
+  const { trackGeo, chromeMat, rubberMat } = ctx;
+  const wg = new THREE.Group();
+  wg.position.set(x, y, z);
+  wg.rotation.y = rotY;
+
+  const rim = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(radius, radius * 0.13, 8, 20)),
+    rimMat,
+  );
+  wg.add(rim);
+
+  const hub = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(radius * 0.24, radius * 0.28, radius * 0.34, 10)),
+    chromeMat,
+  );
+  hub.rotation.x = Math.PI / 2;
+  wg.add(hub);
+
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.3;
+    const spoke = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(radius * 0.065, radius * 0.085, radius * 0.92, 6)),
+      rimMat,
+    );
+    spoke.position.set(Math.cos(a) * radius * 0.48, Math.sin(a) * radius * 0.48, 0);
+    spoke.rotation.z = a - Math.PI / 2;
+    wg.add(spoke);
+  }
+
+  // Revolving crank handle on rim
+  const handle = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(radius * 0.075, radius * 0.095, radius * 0.48, 8)),
+    rubberMat,
+  );
+  handle.rotation.x = Math.PI / 2;
+  handle.position.set(0, radius * 0.96, radius * 0.26);
+  wg.add(handle);
+
+  parent.add(wg);
+}
+
+function addNameplate(
+  ctx: MachineAssetContext,
+  parent: THREE.Group,
+  w: number,
+  h: number,
+  code: string,
+  subtitle: string,
+  x: number,
+  y: number,
+  z: number,
+): void {
+  const { trackGeo, trackMat, mats, signTextures } = ctx;
+  const tex = createMachineLabelTexture(code, subtitle);
+  signTextures.push(tex);
+  const frame = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(w + 0.06, h + 0.06, 0.04)),
+    mats.steelDark,
+  );
+  frame.position.set(x, y, z);
+  const face = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(w, h)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.46,
+        metalness: 0.36,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    ),
+  );
+  face.position.set(x, y, z + 0.024);
+  parent.add(frame, face);
 }
 
 /**
@@ -78,23 +178,24 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   hw: number;
   hd: number;
 } {
-  const { trackGeo, trackMat, mats, machineGreenMat, craneYellowMat, chromeMat, rubberMat, valveRedMat, isSoftwareGl } = ctx;
+  const { trackGeo, trackMat, mats, machineGreenMat, chromeMat, rubberMat, valveRedMat, copperMat, isSoftwareGl } = ctx;
   const g = new THREE.Group();
 
+  // Textured PBR cabinet enamel derived from wallConcrete/steel maps (no flat plastic boxes)
   const cabPaint = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x3b4846,
-      roughness: 0.62,
-      metalness: 0.38,
-    }),
+    (mats.machineGreen as THREE.MeshStandardMaterial).clone(),
   );
+  cabPaint.color.setHex(0x465652);
+  cabPaint.roughness = 0.72;
+  cabPaint.metalness = 0.36;
+
   const cabCream = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x7b7e76,
-      roughness: 0.68,
-      metalness: 0.25,
-    }),
+    (mats.wallConcrete as THREE.MeshStandardMaterial).clone(),
   );
+  cabCream.color.setHex(0x888c82);
+  cabCream.roughness = 0.76;
+  cabCream.metalness = 0.18;
+
   const innerLampMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x9de8ff,
@@ -103,14 +204,16 @@ export function buildCncCenter(ctx: MachineAssetContext): {
       roughness: 0.2,
     }),
   );
-  const beaconMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x3f2410,
-      emissive: new THREE.Color(0xff942e),
-      emissiveIntensity: 2.2,
-      roughness: 0.25,
-    }),
+  const stackRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b1412, emissive: new THREE.Color(0xff4234), emissiveIntensity: 1.4, roughness: 0.28 }),
   );
+  const stackAmberMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3f2410, emissive: new THREE.Color(0xff9d32), emissiveIntensity: 2.2, roughness: 0.26 }),
+  );
+  const stackGreenMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x162d20, emissive: new THREE.Color(0x3ad67e), emissiveIntensity: 0.35, roughness: 0.3 }),
+  );
+
   const screenTex = createCncScreenTexture();
   ctx.signTextures.push(screenTex);
   const screenMat = trackMat(
@@ -121,33 +224,34 @@ export function buildCncCenter(ctx: MachineAssetContext): {
       emissiveIntensity: 0.85,
       roughness: 0.28,
       metalness: 0.1,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     }),
-  );
-  const badgeTex = createMachineLabelTexture('ОЦ-13 ЧПУ', 'ОБРАБАТ. ЦЕНТР · 380В');
-  ctx.signTextures.push(badgeTex);
-  const badgeMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: badgeTex, roughness: 0.48, metalness: 0.38 }),
   );
   const windowGlass = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1b2d30,
-      roughness: 0.32,
+      roughness: 0.28,
       metalness: 0.18,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.38,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     }),
   );
 
-  // Vibration leveling feet
+  // Vibration leveling feet with steel base flange pads
   for (const fx of [-1.45, 0, 1.45]) {
     for (const fz of [-0.95, 0.95]) {
-      const foot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 10)), mats.steelDark);
-      foot.position.set(fx, 0.07, fz);
-      g.add(foot);
+      const pad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.2, 0.04, 12)), mats.steelDark);
+      pad.position.set(fx, 0.02, fz);
+      const foot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.1, 0.13, 0.12, 10)), mats.steelRusted);
+      foot.position.set(fx, 0.09, fz);
+      g.add(pad, foot);
     }
   }
 
-  // Heavy lower base casting + recessed coolant pan apron
+  // Heavy lower base casting + recessed coolant pan apron + front access hatches
   const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.45, 0.82, 2.22)), mats.steelDark);
   base.position.set(0, 0.52, 0);
   base.castShadow = !isSoftwareGl;
@@ -156,8 +260,15 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   const hazardSkirt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.52, 0.16, 2.28)), mats.hazard);
   hazardSkirt.position.set(0, 0.22, 0);
   g.add(hazardSkirt);
+  for (const hx of [-0.95, 0.95]) {
+    const hatch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.42, 0.06)), cabPaint);
+    hatch.position.set(hx, 0.56, 1.12);
+    const latch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.14, 0.04)), chromeMat);
+    latch.position.set(hx + (hx < 0 ? 0.36 : -0.36), 0.56, 1.16);
+    g.add(hatch, latch);
+  }
 
-  // Rear vertical column & side structural enclosure panels (hollow chamber in front for realistic depth!)
+  // Rear vertical column & side structural enclosure panels (hollow chamber in front for depth)
   const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 1.88, 0.72)), cabPaint);
   backWall.position.set(0, 1.86, -0.74);
   backWall.castShadow = !isSoftwareGl;
@@ -168,38 +279,71 @@ export function buildCncCenter(ctx: MachineAssetContext): {
     side.position.set(sx, 1.86, 0.34);
     side.castShadow = !isSoftwareGl;
     g.add(side);
+    // Louvered heat vents on exterior flanks
+    for (let lv = 0; lv < 4; lv++) {
+      const vent = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.07, 0.52)), mats.steelDark);
+      vent.position.set(sx + (sx < 0 ? -0.23 : 0.23), 1.48 + lv * 0.16, 0.34);
+      g.add(vent);
+    }
   }
   const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.48, 0.28, 2.26)), cabCream);
   roof.position.set(0, 2.74, 0.0);
   g.add(roof);
+  // Recessed sliding door rail header
+  const doorRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.68, 0.09, 0.16)), mats.steelDark);
+  doorRail.position.set(0, 2.58, 1.07);
+  const botRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.68, 0.08, 0.18)), mats.steelDark);
+  botRail.position.set(0, 0.96, 1.06);
+  g.add(doorRail, botRail);
 
-  // Illuminated interior machining chamber: steel bed, T-slot vise table, heavy spindle head & tool changer!
+  // Illuminated interior machining chamber: steel bed, T-slot vise table, coolant nozzle, spindle & tool changer
   const chamberBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 1.56, 0.08)), mats.steelRusted);
   chamberBack.position.set(0, 1.78, -0.36);
   g.add(chamberBack);
   const workTable = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.52, 0.18, 0.78)), chromeMat);
   workTable.position.set(0, 1.15, 0.12);
   g.add(workTable);
-  const workpiece = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.28, 0.44)), mats.steelDark);
-  workpiece.position.set(-0.08, 1.38, 0.12);
-  g.add(workpiece);
+  for (const tz of [-0.22, 0, 0.22]) {
+    const slot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.02, 0.05)), mats.steelDark);
+    slot.position.set(0, 1.242, 0.12 + tz);
+    g.add(slot);
+  }
+  // Machine vise holding workpiece
+  const viseBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.1, 0.5)), mats.steelDark);
+  viseBase.position.set(-0.08, 1.29, 0.12);
+  const workpiece = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.24, 0.32)), mats.steelRusted);
+  workpiece.position.set(-0.08, 1.44, 0.12);
+  g.add(viseBase, workpiece);
+
   const spindleBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.2, 0.62, 16)), machineGreenMat);
   spindleBody.position.set(0, 2.15, 0.1);
   g.add(spindleBody);
-  const spindleNose = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.055, 0.34, 12)), chromeMat);
-  spindleNose.position.set(0, 1.72, 0.1);
-  g.add(spindleNose);
-  // Tool-changer carousel drum tucked upper-left inside chamber
-  const tcDrum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.16, 14)), mats.steelDark);
+  const spindleCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 14)), mats.steelDark);
+  spindleCollar.position.set(0, 1.84, 0.1);
+  const spindleNose = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.045, 0.3, 12)), chromeMat);
+  spindleNose.position.set(0, 1.68, 0.1);
+  const coolantPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 8)), copperMat);
+  coolantPipe.position.set(0.24, 1.72, 0.14);
+  coolantPipe.rotation.z = 0.52;
+  g.add(spindleCollar, spindleNose, coolantPipe);
+
+  // Tool-changer carousel drum with visible tool holders upper-left inside chamber
+  const tcDrum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.16, 16)), mats.steelDark);
   tcDrum.rotation.x = Math.PI / 2;
   tcDrum.position.set(-0.78, 2.18, -0.18);
   g.add(tcDrum);
-  // Overhead interior chamber lamp strip
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const holder = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.024, 0.16, 8)), chromeMat);
+    holder.position.set(-0.78 + Math.cos(a) * 0.34, 2.18 + Math.sin(a) * 0.34, -0.14);
+    holder.rotation.z = a - Math.PI / 2;
+    g.add(holder);
+  }
   const chamberLamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.06, 0.12)), innerLampMat);
   chamberLamp.position.set(0, 2.52, 0.18);
   g.add(chamberLamp);
 
-  // Twin sliding framed safety doors (one slightly ajar for eerie lived-in look!)
+  // Twin sliding framed safety doors (one slightly ajar for eerie lived-in look)
   for (const [dx, offsetZ, isOpen] of [[-0.62, 1.04, false], [0.58, 1.09, true]] as const) {
     const dg = new THREE.Group();
     dg.position.set(dx + (isOpen ? 0.28 : 0), 1.82, offsetZ);
@@ -218,51 +362,71 @@ export function buildCncCenter(ctx: MachineAssetContext): {
     g.add(dg);
   }
 
-  // Nameplate badge above doors
-  const badge = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.18, 0.36)), badgeMat);
-  badge.position.set(0, 2.75, 1.14);
-  g.add(badge);
+  // Solid 3D framed nameplate badge above doors
+  addNameplate(ctx, g, 1.18, 0.36, 'ОЦ-13 ЧПУ', 'ОБРАБАТ. ЦЕНТР · 380В', 0, 2.75, 1.14);
 
-  // Cantilevered swivel CNC control pendant with CRT screen & E-stop button
+  // Cantilevered swivel CNC control pendant with CRT screen, bezel, keypad, cable conduit & E-stop button
   const armBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.52, 8)), mats.steelDark);
   armBase.position.set(1.58, 2.52, 0.78);
   const armBoom = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.45, 0.09, 0.12)), mats.steelDark);
   armBoom.position.set(1.78, 2.28, 0.96);
+  const conduitCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(1.52, 2.55, 0.62),
+    new THREE.Vector3(1.78, 2.52, 0.88),
+    new THREE.Vector3(1.92, 2.12, 1.0),
+  ]);
+  const conduit = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(conduitCurve, 12, 0.024, 8, false)), rubberMat);
+
   const pendant = new THREE.Group();
   pendant.position.set(1.92, 1.62, 1.04);
   pendant.rotation.y = -0.34;
   const pBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.96, 0.34)), cabCream);
+  const pBezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.44, 0.04)), mats.steelDark);
+  pBezel.position.set(0, 0.2, 0.165);
   const pScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.52, 0.38)), screenMat);
-  pScreen.position.set(0, 0.2, 0.175);
+  pScreen.position.set(0, 0.2, 0.19);
   const pKeys = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.32, 0.04)), mats.steelDark);
   pKeys.position.set(0, -0.22, 0.17);
-  const eStop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10)), valveRedMat);
+  const eStopCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.025, 12)), mats.hazard);
+  eStopCollar.rotation.x = Math.PI / 2;
+  eStopCollar.position.set(0.2, -0.38, 0.18);
+  const eStop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.048, 0.048, 0.06, 12)), valveRedMat);
   eStop.rotation.x = Math.PI / 2;
-  eStop.position.set(0.2, -0.38, 0.195);
-  const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 10)), rubberMat);
+  eStop.position.set(0.2, -0.38, 0.205);
+  const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.05, 10)), rubberMat);
   dial.rotation.x = Math.PI / 2;
-  dial.position.set(-0.18, -0.38, 0.19);
-  pendant.add(pBox, pScreen, pKeys, eStop, dial);
-  g.add(armBase, armBoom, pendant);
+  dial.position.set(-0.18, -0.38, 0.195);
+  pendant.add(pBox, pBezel, pScreen, pKeys, eStopCollar, eStop, dial);
+  g.add(armBase, armBoom, conduit, pendant);
 
-  // Side chip-auger conveyor chute sticking out right-rear
+  // Side chip-auger conveyor chute sticking out left-rear with slotted grate
   const chipChute = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.42, 0.56)), mats.steelRusted);
   chipChute.position.set(-1.95, 0.62, -0.22);
   chipChute.rotation.z = -0.28;
   const chipBin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.52, 0.68)), mats.steelDark);
   chipBin.position.set(-2.12, 0.26, -0.22);
-  g.add(chipChute, chipBin);
+  const binRim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.06, 0.74)), mats.steelRusted);
+  binRim.position.set(-2.12, 0.52, -0.22);
+  g.add(chipChute, chipBin, binRim);
 
-  // Roof oil-mist extractor tower + orange warning beacon pole
-  const mistTower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.34, 0.38, 0.85, 14)), machineGreenMat);
+  // Roof oil-mist extractor tower + 3-tier industrial stack light beacon
+  const mistTower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.34, 0.38, 0.85, 16)), machineGreenMat);
   mistTower.position.set(-0.92, 3.25, -0.58);
+  const mistCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.4, 0.36, 0.08, 16)), mats.steelDark);
+  mistCap.position.set(-0.92, 3.68, -0.58);
   const mistDuct = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.48, 10)), mats.steelDark);
-  mistDuct.position.set(-0.92, 3.85, -0.58);
-  const beaconPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.58, 8)), chromeMat);
-  beaconPole.position.set(1.22, 3.12, 0.2);
-  const beaconCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.22, 10)), beaconMat);
-  beaconCap.position.set(1.22, 3.45, 0.2);
-  g.add(mistTower, mistDuct, beaconPole, beaconCap);
+  mistDuct.position.set(-0.92, 3.9, -0.58);
+  const beaconPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.48, 8)), chromeMat);
+  beaconPole.position.set(1.22, 3.06, 0.2);
+  const segG = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.12, 12)), stackGreenMat);
+  segG.position.set(1.22, 3.35, 0.2);
+  const segA = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.12, 12)), stackAmberMat);
+  segA.position.set(1.22, 3.48, 0.2);
+  const segR = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.072, 0.072, 0.12, 12)), stackRedMat);
+  segR.position.set(1.22, 3.61, 0.2);
+  const stackCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.078, 0.078, 0.04, 12)), mats.steelDark);
+  stackCap.position.set(1.22, 3.69, 0.2);
+  g.add(mistTower, mistCap, mistDuct, beaconPole, segG, segA, segR, stackCap);
 
   return { group: g, hw: 2.02, hd: 1.24 };
 }
@@ -275,31 +439,41 @@ export function buildVerticalMill(ctx: MachineAssetContext): {
   hw: number;
   hd: number;
 } {
-  const { trackGeo, trackMat, mats, machineGreenMat, craneYellowMat, chromeMat, brassMat, valveRedMat, isSoftwareGl } = ctx;
+  const { trackGeo, mats, machineGreenMat, craneYellowMat, chromeMat, brassMat, valveRedMat, rubberMat, copperMat, isSoftwareGl } = ctx;
   const g = new THREE.Group();
 
+  // Heavy base pan + coolant trough rim + bolt pads
   const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.28, 2.05)), mats.steelDark);
   base.position.set(0, 0.14, 0);
   base.receiveShadow = true;
   g.add(base);
+  const baseLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.07, 2.13)), mats.steelRusted);
+  baseLip.position.set(0, 0.26, 0);
+  g.add(baseLip);
 
-  // Heavy tapered vertical cast column
+  // Heavy tapered vertical cast column + machined front dovetail ways
   const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 2.25, 1.05)), machineGreenMat);
   col.position.set(0, 1.38, -0.45);
   col.castShadow = !isSoftwareGl;
   g.add(col);
-  // Side gearbox selector dials & speed chart plate
-  const dialFace = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 14)), ctx.gaugeFaceMat);
+  for (const wx of [-0.34, 0.34]) {
+    const way = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 1.62, 0.08)), chromeMat);
+    way.position.set(wx, 1.25, 0.09);
+    g.add(way);
+  }
+
+  // Side gearbox selector dials & speed lever cluster
+  const dialFace = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 16)), ctx.gaugeFaceMat);
   dialFace.rotation.z = Math.PI / 2;
   dialFace.position.set(0.55, 1.65, -0.35);
   const lever = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.36, 0.05)), chromeMat);
   lever.position.set(0.62, 1.72, -0.2);
   lever.rotation.x = 0.45;
-  const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 8, 8)), valveRedMat);
+  const knob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 10, 8)), valveRedMat);
   knob.position.set(0.62, 1.88, -0.12);
   g.add(dialFace, lever, knob);
 
-  // Massive overhanging ram head
+  // Massive overhanging ram head + turret ring + cooling-finned spindle motor
   const ram = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.56, 1.88)), machineGreenMat);
   ram.position.set(0, 2.38, 0.14);
   ram.castShadow = !isSoftwareGl;
@@ -307,18 +481,32 @@ export function buildVerticalMill(ctx: MachineAssetContext): {
   const head = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.72, 0.76)), mats.steelDark);
   head.position.set(0, 2.12, 0.85);
   g.add(head);
-  const spindleMotor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 14)), mats.steelRusted);
+  const spindleMotor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 16)), mats.steelRusted);
   spindleMotor.position.set(0, 2.75, 0.52);
-  g.add(spindleMotor);
-  const quill = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.11, 0.44, 12)), chromeMat);
-  quill.position.set(0, 1.62, 0.85);
-  const cutter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.22, 10)), brassMat);
-  cutter.position.set(0, 1.32, 0.85);
-  g.add(quill, cutter);
+  const motorCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.28, 0.09, 16)), mats.steelDark);
+  motorCap.position.set(0, 3.04, 0.52);
+  g.add(spindleMotor, motorCap);
 
-  // Heavy elevating knee bracket & vertical jack screw
-  const screw = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.75, 10)), chromeMat);
+  const quillCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.09, 14)), mats.steelDark);
+  quillCollar.position.set(0, 1.78, 0.85);
+  const quill = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.125, 0.105, 0.38, 14)), chromeMat);
+  quill.position.set(0, 1.58, 0.85);
+  const cutter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 12)), brassMat);
+  cutter.position.set(0, 1.32, 0.85);
+  // Flexible coolant nozzle tube next to cutter
+  const cCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.34, 1.84, 0.82),
+    new THREE.Vector3(-0.32, 1.56, 0.92),
+    new THREE.Vector3(-0.16, 1.36, 0.88),
+  ]);
+  const coolantTube = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(cCurve, 10, 0.018, 6, false)), copperMat);
+  g.add(quillCollar, quill, cutter, coolantTube);
+
+  // Heavy elevating knee bracket, telescoping jack screw & accordion rubber way guard
+  const screw = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.75, 12)), chromeMat);
   screw.position.set(0, 0.52, 0.48);
+  const bellows = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.115, 0.135, 0.34, 12)), rubberMat);
+  bellows.position.set(0, 0.42, 0.48);
   const knee = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.62, 0.96)), machineGreenMat);
   knee.position.set(0, 0.78, 0.36);
   const saddle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.14, 0.66)), mats.steelDark);
@@ -326,41 +514,44 @@ export function buildVerticalMill(ctx: MachineAssetContext): {
   // Long machined steel T-slot worktable
   const table = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.15, 0.14, 0.52)), chromeMat);
   table.position.set(0, 1.24, 0.62);
-  g.add(screw, knee, saddle, table);
-
-  // Twin spoked cast-iron handwheels
-  for (const hx of [-1.18, 1.18]) {
-    const hw = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.16, 0.025, 8, 14)), craneYellowMat);
-    hw.rotation.y = Math.PI / 2;
-    hw.position.set(hx, 1.22, 0.62);
-    g.add(hw);
+  g.add(screw, bellows, knee, saddle, table);
+  for (const tz of [-0.14, 0.14]) {
+    const tSlot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.12, 0.02, 0.04)), mats.steelDark);
+    tSlot.position.set(0, 1.312, 0.62 + tz);
+    g.add(tSlot);
   }
-  const frontWheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.19, 0.028, 8, 14)), valveRedMat);
-  frontWheel.position.set(0, 0.98, 0.98);
-  g.add(frontWheel);
 
-  // Rear electrical control cabinet
+  // Real spoked cast-iron handwheels with revolving crank handles
+  addSpokedHandwheel(ctx, g, 0.165, craneYellowMat, -1.18, 1.22, 0.62, -Math.PI / 2);
+  addSpokedHandwheel(ctx, g, 0.165, craneYellowMat, 1.18, 1.22, 0.62, Math.PI / 2);
+  addSpokedHandwheel(ctx, g, 0.195, valveRedMat, 0, 0.98, 0.98, 0);
+
+  // Rear electrical control cabinet with door handle
   const elec = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 1.48, 0.42)), mats.steelRusted);
   elec.position.set(-0.72, 1.12, -0.78);
-  g.add(elec);
+  const elecHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.22, 0.05)), chromeMat);
+  elecHandle.position.set(-0.46, 1.22, -0.55);
+  g.add(elec, elecHandle);
 
-  // Articulated halogen work lamp
+  // Articulated halogen work lamp with glowing reflector bulb
   const lampPost = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 6)), mats.steelDark);
   lampPost.position.set(0.55, 1.92, 0.42);
   lampPost.rotation.z = -0.35;
-  const lampShade = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.14, 0.18, 10)), craneYellowMat);
+  const lampShadeMat = ctx.trackMat(
+    (craneYellowMat as THREE.MeshStandardMaterial).clone(),
+  );
+  lampShadeMat.side = THREE.DoubleSide;
+  const lampShade = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.14, 0.18, 12, 1, true)), lampShadeMat);
   lampShade.position.set(0.42, 1.66, 0.68);
   lampShade.rotation.x = 0.5;
-  g.add(lampPost, lampShade);
-
-  const badgeTex = createMachineLabelTexture('6Р13', 'ФРЕЗЕРНЫЙ СТАНОК');
-  ctx.signTextures.push(badgeTex);
-  const badge = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(0.68, 0.22)),
-    trackMat(new THREE.MeshStandardMaterial({ map: badgeTex, roughness: 0.48, metalness: 0.35 })),
+  const lampBulb = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.045, 8, 8)),
+    ctx.trackMat(new THREE.MeshBasicMaterial({ color: 0xffdf9a })),
   );
-  badge.position.set(0, 2.38, 1.09);
-  g.add(badge);
+  lampBulb.position.set(0.42, 1.62, 0.72);
+  g.add(lampPost, lampShade, lampBulb);
+
+  addNameplate(ctx, g, 0.68, 0.22, '6Р13', 'ФРЕЗЕРНЫЙ СТАНОК', 0, 2.38, 1.09);
 
   return { group: g, hw: 1.22, hd: 1.06 };
 }
@@ -373,7 +564,7 @@ export function buildSurfaceGrinder(ctx: MachineAssetContext): {
   hw: number;
   hd: number;
 } {
-  const { trackGeo, trackMat, mats, machineGreenMat, craneYellowMat, chromeMat, rubberMat, isSoftwareGl } = ctx;
+  const { trackGeo, trackMat, mats, machineGreenMat, craneYellowMat, chromeMat, rubberMat, copperMat, isSoftwareGl } = ctx;
   const g = new THREE.Group();
 
   const bed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.95, 0.92, 1.24)), machineGreenMat);
@@ -385,50 +576,80 @@ export function buildSurfaceGrinder(ctx: MachineAssetContext): {
   basePad.position.y = 0.08;
   g.add(basePad);
 
-  // Reciprocating precision worktable + magnetic chuck
+  // Reciprocating precision worktable + magnetic chuck with pole lines & clamped workpiece
   const slideTable = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.45, 0.16, 0.72)), mats.steelRusted);
   slideTable.position.set(0, 1.02, 0.14);
   const chuck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.14, 0.52)), chromeMat);
   chuck.position.set(0, 1.18, 0.14);
-  const part = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.12, 0.28)), mats.steelDark);
+  for (let i = -2; i <= 2; i++) {
+    const pole = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.03, 0.015, 0.48)), mats.steelDark);
+    pole.position.set(i * 0.22, 1.252, 0.14);
+    g.add(pole);
+  }
+  const part = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.12, 0.28)), mats.steelDark);
   part.position.set(0, 1.31, 0.14);
   g.add(slideTable, chuck, part);
 
-  // Rear grinding column & hooded abrasive wheel
+  // Rear grinding column + open-front curved half-hood guard clearly showing the abrasive wheel!
   const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 1.65, 0.72)), mats.steelDark);
   col.position.set(0, 1.35, -0.42);
-  g.add(col);
+  const spindleBoss = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.24, 0.52, 14)), machineGreenMat);
+  spindleBoss.rotation.x = Math.PI / 2;
+  spindleBoss.position.set(0, 1.56, -0.1);
+  g.add(col, spindleBoss);
+
+  const hoodMat = trackMat((craneYellowMat as THREE.MeshStandardMaterial).clone());
+  hoodMat.side = THREE.DoubleSide;
   const wheelGuard = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 0.24, 18)),
-    craneYellowMat,
+    trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 0.26, 22, 1, true, Math.PI * 0.35, Math.PI * 1.18)),
+    hoodMat,
   );
   wheelGuard.rotation.z = Math.PI / 2;
   wheelGuard.position.set(0, 1.56, 0.12);
   g.add(wheelGuard);
+  // Inner rear cheek shield & front spark deflector tongue
+  const cheek = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 0.03, 20)), mats.steelDark);
+  cheek.rotation.z = Math.PI / 2;
+  cheek.position.set(-0.13, 1.56, 0.12);
+  const sparkGuard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.16, 0.04)), craneYellowMat);
+  sparkGuard.position.set(0, 1.46, 0.58);
+  sparkGuard.rotation.x = 0.35;
+  g.add(cheek, sparkGuard);
+
+  // Exposed abrasive grinding stone + steel flange nut
   const wheelStone = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.16, 18)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x706c64, roughness: 0.94, metalness: 0.06 })),
+    trackGeo(new THREE.CylinderGeometry(0.37, 0.37, 0.16, 24)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x7c766b, roughness: 0.94, metalness: 0.05 })),
   );
   wheelStone.rotation.z = Math.PI / 2;
-  wheelStone.position.set(0.08, 1.56, 0.12);
-  g.add(wheelStone);
+  wheelStone.position.set(0, 1.56, 0.12);
+  const flange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 14)), chromeMat);
+  flange.rotation.z = Math.PI / 2;
+  flange.position.set(0.02, 1.56, 0.12);
+  g.add(wheelStone, flange);
 
-  // Front hydraulic apron & dual handwheels
+  // Front hydraulic apron & real spoked handwheels
   const apron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.58, 0.36)), mats.steelDark);
   apron.position.set(0, 0.56, 0.74);
   g.add(apron);
-  for (const hx of [-0.46, 0.46]) {
-    const hw = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.18, 0.025, 8, 14)), chromeMat);
-    hw.position.set(hx, 0.56, 0.95);
-    g.add(hw);
-  }
+  addSpokedHandwheel(ctx, g, 0.18, chromeMat, -0.46, 0.56, 0.96, 0);
+  addSpokedHandwheel(ctx, g, 0.18, chromeMat, 0.46, 0.56, 0.96, 0);
 
-  // Side coolant filtration tank with rubber hose
+  // Side coolant filtration tank with pump motor & flexible ribbed hose to wheel guard
   const tank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.72, 0.88)), mats.pipeCool);
   tank.position.set(1.88, 0.36, -0.15);
   const pumpMotor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.36, 12)), rubberMat);
   pumpMotor.position.set(1.88, 0.88, -0.15);
-  g.add(tank, pumpMotor);
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(1.88, 1.04, -0.15),
+    new THREE.Vector3(1.38, 1.48, -0.12),
+    new THREE.Vector3(0.45, 1.88, 0.1),
+    new THREE.Vector3(0.08, 1.72, 0.38),
+  ]);
+  const coolantHose = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hoseCurve, 14, 0.028, 8, false)), copperMat);
+  g.add(tank, pumpMotor, coolantHose);
+
+  addNameplate(ctx, g, 0.68, 0.2, '3Л722', 'ПЛОСКОШЛИФ. СТАНОК', 0, 0.76, 0.94);
 
   return { group: g, hw: 1.88, hd: 0.86 };
 }
@@ -441,10 +662,10 @@ export function buildHydraulicShear(ctx: MachineAssetContext): {
   hw: number;
   hd: number;
 } {
-  const { trackGeo, trackMat, mats, machineGreenMat, craneYellowMat, chromeMat, copperMat, gaugeFaceMat, isSoftwareGl } = ctx;
+  const { trackGeo, mats, machineGreenMat, craneYellowMat, chromeMat, copperMat, rubberMat, gaugeFaceMat, isSoftwareGl } = ctx;
   const g = new THREE.Group();
 
-  // Heavy twin steel C-frame side uprights
+  // Heavy twin steel C-frame side uprights + anchor pads
   for (const sx of [-1.45, 1.45]) {
     const upright = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.52, 2.55, 1.18)), machineGreenMat);
     upright.position.set(sx, 1.275, -0.08);
@@ -462,46 +683,56 @@ export function buildHydraulicShear(ctx: MachineAssetContext): {
   crownBeam.position.set(0, 2.24, -0.06);
   g.add(lowerBed, crownBeam);
 
-  // Moving upper hydraulic blade beam in hazard yellow/black stripes
+  // Moving upper hydraulic blade beam in hazard yellow/black stripes + protective finger guard bar
   const ramBlade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.68, 0.56, 0.28)), mats.hazard);
   ramBlade.position.set(0, 1.48, 0.28);
-  g.add(ramBlade);
   const steelKnife = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.64, 0.14, 0.08)), chromeMat);
   steelKnife.position.set(0, 1.16, 0.34);
-  g.add(steelKnife);
+  const fingerGuard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.74, 0.12, 0.05)), craneYellowMat);
+  fingerGuard.position.set(0, 0.98, 0.46);
+  g.add(ramBlade, steelKnife, fingerGuard);
 
-  // Twin vertical hydraulic rams towering above the crown
+  // Coaxially aligned twin vertical hydraulic rams + chrome gland collars + mounting flanges
   for (const cx of [-0.95, 0.95]) {
-    const cyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.82, 16)), mats.steelDark);
-    cyl.position.set(cx, 2.68, -0.04);
-    const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.95, 12)), chromeMat);
-    rod.position.set(cx, 2.04, 0.18);
-    g.add(cyl, rod);
+    const cyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.88, 16)), mats.steelDark);
+    cyl.position.set(cx, 2.86, 0.26);
+    const topFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 16)), mats.steelRusted);
+    topFlange.position.set(cx, 3.3, 0.26);
+    const gland = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.12, 16)), mats.steelRusted);
+    gland.position.set(cx, 2.42, 0.26);
+    const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 14)), chromeMat);
+    rod.position.set(cx, 2.04, 0.26);
+    g.add(cyl, topFlange, gland, rod);
   }
-  const oilManifold = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 2.2, 8)), copperMat);
+  const oilManifold = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 2.15, 10)), copperMat);
   oilManifold.rotation.z = Math.PI / 2;
-  oilManifold.position.set(0, 2.75, -0.25);
+  oilManifold.position.set(0, 2.98, 0.0);
   g.add(oilManifold);
 
-  // Front sheet-metal support extension arms
+  // Front sheet-metal support extension arms + foot pedal treadle bar
   for (const ax of [-1.05, 0, 1.05]) {
     const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.12, 0.86)), craneYellowMat);
     arm.position.set(ax, 0.86, 0.72);
     g.add(arm);
   }
+  const pedalBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 0.06, 0.16)), rubberMat);
+  pedalBar.position.set(0, 0.14, 0.62);
+  pedalBar.rotation.x = 0.22;
+  g.add(pedalBar);
 
-  // Hydraulic oil power pack mounted to right side
-  const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12)), gaugeFaceMat);
+  // Rear hydraulic oil power pack + gauge bezel
+  const hydTank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.65, 0.56)), mats.steelDark);
+  hydTank.position.set(1.15, 0.92, -0.78);
+  const gaugeBezel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.165, 0.165, 0.06, 16)), mats.steelDark);
+  gaugeBezel.rotation.x = Math.PI / 2;
+  gaugeBezel.position.set(1.45, 1.85, 0.51);
+  const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 16)), gaugeFaceMat);
   gauge.rotation.x = Math.PI / 2;
-  gauge.position.set(1.45, 1.85, 0.54);
-  const badgeTex = createMachineLabelTexture('НГ-13', 'ГИЛЬОТИНА · 250 ТОНН');
-  ctx.signTextures.push(badgeTex);
-  const badge = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(1.12, 0.34)),
-    trackMat(new THREE.MeshStandardMaterial({ map: badgeTex, roughness: 0.5, metalness: 0.35 })),
-  );
-  badge.position.set(0, 2.26, 0.45);
-  g.add(gauge, badge);
+  gauge.position.set(1.45, 1.85, 0.53);
+  g.add(hydTank, gaugeBezel, gauge);
+
+  // Solid 3D nameplate badge
+  addNameplate(ctx, g, 1.12, 0.34, 'НГ-13', 'ГИЛЬОТИНА · 250 ТОНН', 0, 2.26, 0.45);
 
   return { group: g, hw: 1.84, hd: 0.92 };
 }

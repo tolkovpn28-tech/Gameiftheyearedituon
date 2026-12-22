@@ -154,8 +154,8 @@ export function GameHud({
       )}
 
       {/* Top row: quiet unboxed typography without left accent bars */}
-      <div className="relative z-20 flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1 max-w-[65vw] sm:max-w-lg" style={{ textShadow: shadowText }}>
+      <div className={`relative z-20 flex items-start justify-between ${isTouch ? 'gap-2' : 'gap-4'}`}>
+        <div className={`flex flex-col gap-0.5 ${isTouch ? 'max-w-[58vw]' : 'max-w-[65vw] sm:max-w-lg'}`} style={{ textShadow: shadowText }}>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
             {!settings.minimalHud && (
               <>
@@ -277,7 +277,7 @@ export function GameHud({
             </span>
           )}
           {isTouch && (
-            <div className="flex flex-col gap-1.5 min-w-[78px]" style={{ textShadow: shadowText }}>
+            <div className="flex flex-col gap-1 min-w-[82px]" style={{ textShadow: shadowText }}>
               <div className="flex items-center gap-1.5">
                 <Flashlight className="w-3 h-3 text-[#c49650] shrink-0" />
                 <div className="h-[2px] flex-1 bg-white/18 overflow-hidden">
@@ -307,6 +307,9 @@ export function GameHud({
                 <span className="text-[10px] font-mono-num text-[#8f969c] w-6 text-right">
                   {Math.round(hud.stamina)}
                 </span>
+              </div>
+              <div className="text-[9px] font-mono-num text-[#9ca3a8] text-right leading-none pt-0.5">
+                Зап. {hud.notesRead}/{hud.notesTotal}
               </div>
             </div>
           )}
@@ -352,7 +355,7 @@ export function GameHud({
           </div>
         )}
 
-        {hud.interactionPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
+        {hud.interactionPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && !isTouch && (
           <button
             type="button"
             onClick={onInteract}
@@ -417,7 +420,7 @@ export function GameHud({
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
           {hud.subtitle && (
             <div
-              className={`max-w-xl px-5 py-1.5 text-center ${isTouch ? 'mb-20' : 'mb-1'}`}
+              className={`max-w-xl px-4 sm:px-5 py-1.5 text-center ${isTouch ? 'mb-28 max-w-[66vw]' : 'mb-1'}`}
               style={{
                 background: 'linear-gradient(to right, transparent, rgba(7,9,11,0.72) 18%, rgba(7,9,11,0.72) 82%, transparent)',
                 borderBottom: hud.subtitle.urgent

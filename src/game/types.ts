@@ -26,10 +26,20 @@ export type ZoneId =
   | 'pump'
   | 'substation'
   | 'storage'
+  | 'compressor'
+  | 'garage'
+  | 'otk_lab'
+  | 'locker_room'
+  | 'canteen'
+  | 'dispatch'
   | 'lathe'
   | 'fitters'
+  | 'foundry'
+  | 'tool_crib'
+  | 'vent_hall'
   | 'press_hall'
   | 'puzzle_wing'
+  | 'secret_archive'
   | 'descent_tunnel'
   | 'corridor';
 
@@ -91,7 +101,7 @@ export interface LockerDef extends WorldPropDef {
 }
 
 export interface FuseDef extends WorldPropDef {
-  code: 'К-1' | 'Р-2' | 'Н-3';
+  code: 'К-1' | 'Р-2' | 'Н-3' | 'П-4' | 'Г-5' | 'Л-6';
   label: string;
   zoneName: string;
   collected: boolean;
@@ -158,6 +168,7 @@ export interface LightFixtureDef {
   distance: number;
   flickerSpeed: number;
   flickerSeed: number;
+  flicker?: boolean;
   rotY?: number;
 }
 
@@ -203,6 +214,8 @@ export interface RadarBlip {
     | 'puzzle_mech'
     | 'relay'
     | 'code_plaque'
+    | 'secret_switch'
+    | 'secret_disk'
     | 'descent';
 }
 
@@ -243,9 +256,13 @@ export interface MapSnapshot {
   notes: Array<{ x: number; z: number; read: boolean }>;
   steamValves: Array<{ x: number; z: number; cooldown: number }>;
   puzzleValves: Array<{ x: number; z: number; value: number; target: number }>;
-  puzzleClues: Array<{ x: number; z: number; valveRoman: 'I' | 'II' | 'III'; found: boolean }>;
+  puzzleClues: Array<{ x: number; z: number; valveRoman: 'I' | 'II' | 'III' | 'IV'; found: boolean }>;
   puzzleGear: { x: number; z: number; collected: boolean };
   puzzleMech: { x: number; z: number };
+  secretDoorOpen?: boolean;
+  secretDiskCollected?: boolean;
+  secretSwitch?: { x: number; z: number; activated: boolean };
+  secretDisk?: { x: number; z: number; collected: boolean };
   lockers: Array<{ x: number; z: number }>;
   blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
   routeCells: GridPoint[];
@@ -294,6 +311,9 @@ export interface GameHudState {
   puzzleSolved: boolean;
   puzzleGearCollected: boolean;
   eastUnlocked: boolean;
+  secretDoorOpen?: boolean;
+  secretDiskCollected?: boolean;
+  secretEnding?: boolean;
   relaysActive: number;
   relaysTotal: number;
   relayCodes: Array<{ code: string; zoneName: string; active: boolean }>;

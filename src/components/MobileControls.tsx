@@ -15,6 +15,26 @@ interface MobileControlsProps {
   onShout: () => void;
 }
 
+const MAX_RADIUS = 48;
+const DEADZONE = 0.08;
+
+function pulseHaptic(ms = 10) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported vibration API
+  }
+}
+
+function shortPromptLabel(prompt: string | null): string {
+  if (!prompt) return 'Действие';
+  const cleaned = prompt.replace(/^\[E\]\s*/i, '').trim();
+  if (cleaned.length <= 20) return cleaned;
+  return `${cleaned.slice(0, 19).trimEnd()}…`;
+}
+
 export function MobileControls({
   hud,
   onMove,
@@ -30,6 +50,7 @@ export function MobileControls({
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [joyActive, setJoyActive] = useState(false);
+  const [joyCenter, setJoyCenter] = useState<{ x: number; y: number } | null>(null);
   const [sprintLocked, setSprintLocked] = useState(false);
 
   const joyTouchId = useRef<number | null>(null);
@@ -57,6 +78,7 @@ export function MobileControls({
       lookTouchId.current = null;
       setKnob({ x: 0, y: 0 });
       setJoyActive(false);
+      setJoyCenter(null);
       onMove(0, 0);
       if (hud.hiding || hud.phase !== 'playing') {
         setSprintLocked(false);
@@ -67,9 +89,6 @@ export function MobileControls({
   }, [hud.phase, hud.hiding, hud.activeNote, hud.mapExpanded]);
 
   if (!isTouchDevice || hud.phase !== 'playing' || hud.activeNote || hud.mapExpanded) return null;
-
-  const MAX_RADIUS = 42;
-  const DEADZONE = 0.12;
 
   const applyJoystickVector = (rawDx: number, rawDy: number) => {
     let dx = rawDx;
@@ -86,23 +105,32 @@ export function MobileControls({
       onMove(0, 0);
       return;
     }
-    const scaled = (normDist - DEADZONE) / (1 - DEADZONE);
+    const linear = (normDist - DEADZONE) / (1 - DEADZONE);
+    // Gentle quadratic-blended precision curve near center for quiet creeping
+    const scaled = linear * (0.45 + 0.55 * linear);
     const nx = dist > 0.001 ? (rawDx / dist) * scaled : 0;
     const ny = dist > 0.001 ? (rawDy / dist) * scaled : 0;
     onMove(nx, -ny);
   };
 
   const handleJoyStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     if (joyTouchId.current !== null) return;
     const t = e.changedTouches[0];
-    const rect = e.currentTarget.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // Clamp floating joystick center inside safe visible margins
+    const cx = Math.max(76, Math.min(vw * 0.36, t.clientX));
+    const cy = Math.max(vh * 0.48, Math.min(vh - 76, t.clientY));
     joyTouchId.current = t.identifier;
-    joyOrigin.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    joyOrigin.current = { x: cx, y: cy };
+    setJoyCenter({ x: cx, y: cy });
     setJoyActive(true);
-    applyJoystickVector(t.clientX - joyOrigin.current.x, t.clientY - joyOrigin.current.y);
+    applyJoystickVector(t.clientX - cx, t.clientY - cy);
   };
 
   const handleJoyMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     if (joyTouchId.current === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
@@ -112,10 +140,12 @@ export function MobileControls({
   };
 
   const handleJoyEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     for (let i = 0; i < e.changedTouches.length; i++) {
       if (e.changedTouches[i].identifier === joyTouchId.current) {
         joyTouchId.current = null;
         setJoyActive(false);
+        setJoyCenter(null);
         setKnob({ x: 0, y: 0 });
         onMove(0, 0);
       }
@@ -137,7 +167,10 @@ export function MobileControls({
       const dx = t.clientX - lookLast.current.x;
       const dy = t.clientY - lookLast.current.y;
       lookLast.current = { x: t.clientX, y: t.clientY };
-      onLook(dx * 1.15, dy * 1.05);
+      // Mild velocity acceleration: slow drags stay accurate, quick swipes execute fast 180° turns
+      const speed = Math.hypot(dx, dy);
+      const accel = Math.min(2.15, 1.0 + Math.max(0, speed - 3) * 0.048);
+      onLook(dx * 1.18 * accel, dy * 0.92 * Math.min(1.5, accel));
     }
   };
 
@@ -149,8 +182,13 @@ export function MobileControls({
     }
   };
 
+  const swallowMove = (e: React.TouchEvent<HTMLElement>) => {
+    e.stopPropagation();
+  };
+
   const toggleSprint = (e: React.TouchEvent<HTMLButtonElement>) => {
     e.stopPropagation();
+    pulseHaptic(10);
     const next = !sprintLocked;
     setSprintLocked(next);
     onSprint(next);
@@ -158,6 +196,7 @@ export function MobileControls({
 
   const handleCrouchTap = (e: React.TouchEvent<HTMLButtonElement>) => {
     e.stopPropagation();
+    pulseHaptic(8);
     if (!hud.crouching && sprintLocked) {
       setSprintLocked(false);
       onSprint(false);
@@ -165,127 +204,170 @@ export function MobileControls({
     onCrouch();
   };
 
+  const canInteract = !hud.hiding && Boolean(hud.interactionPrompt);
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-25 touch-none select-none">
-      {/* Right-side swipe-to-look area (never blocks top HUD or left joystick) */}
+    <div
+      className="pointer-events-none fixed inset-0 z-25 touch-none select-none"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {/* Generous right-side swipe-to-look area */}
       <div
-        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[34%] touch-none"
+        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[32%] touch-none"
         onTouchStart={handleLookStart}
         onTouchMove={handleLookMove}
         onTouchEnd={handleLookEnd}
         onTouchCancel={handleLookEnd}
       />
 
-      {/* Ergonomic left virtual movement joystick */}
+      {/* Forgiving dynamic left-thumb floating joystick zone */}
       {!hud.hiding && (
         <div
-          className="pointer-events-auto absolute flex items-center justify-center rounded-full touch-none"
-          style={{
-            left: 'max(1rem, env(safe-area-inset-left))',
-            bottom: 'max(1rem, env(safe-area-inset-bottom))',
-            width: '7rem',
-            height: '7rem',
-            backgroundColor: joyActive ? 'rgba(10, 14, 18, 0.56)' : 'rgba(6, 9, 12, 0.36)',
-            border: joyActive
-              ? '1.5px solid rgba(209, 163, 90, 0.72)'
-              : '1px solid rgba(209, 163, 90, 0.34)',
-            boxShadow: joyActive ? '0 0 22px rgba(209, 163, 90, 0.16)' : 'none',
-          }}
+          className="pointer-events-auto absolute left-0 bottom-0 w-[40%] h-[58%] touch-none"
           onTouchStart={handleJoyStart}
           onTouchMove={handleJoyMove}
           onTouchEnd={handleJoyEnd}
           onTouchCancel={handleJoyEnd}
         >
-          {/* Subtle inner crosshair guides */}
-          <div className="pointer-events-none absolute inset-4 rounded-full border border-white/10" />
+          {/* Floating active ring OR quiet resting anchor */}
           <div
-            className="pointer-events-none w-11 h-11 rounded-full transition-transform duration-0"
-            style={{
-              backgroundColor: joyActive ? 'rgba(209, 163, 90, 0.85)' : 'rgba(209, 163, 90, 0.58)',
-              border: '1.5px solid rgba(242, 237, 227, 0.72)',
-              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)',
-              transform: `translate(${knob.x}px, ${knob.y}px)`,
-            }}
-          />
+            className="pointer-events-none flex items-center justify-center rounded-full"
+            style={
+              joyActive && joyCenter
+                ? {
+                    position: 'fixed',
+                    left: `${joyCenter.x}px`,
+                    top: `${joyCenter.y}px`,
+                    width: '7.6rem',
+                    height: '7.6rem',
+                    transform: 'translate(-50%, -50%)',
+                    backgroundColor: 'rgba(10, 14, 18, 0.56)',
+                    border: '1.5px solid rgba(209, 163, 90, 0.78)',
+                    boxShadow: '0 0 24px rgba(209, 163, 90, 0.18)',
+                  }
+                : {
+                    position: 'absolute',
+                    left: 'max(1.1rem, env(safe-area-inset-left))',
+                    bottom: 'max(1.1rem, env(safe-area-inset-bottom))',
+                    width: '7.2rem',
+                    height: '7.2rem',
+                    backgroundColor: 'rgba(6, 9, 12, 0.28)',
+                    border: '1px solid rgba(209, 163, 90, 0.28)',
+                  }
+            }
+          >
+            <div className="pointer-events-none absolute inset-4 rounded-full border border-white/10" />
+            <div
+              className="pointer-events-none w-12 h-12 rounded-full"
+              style={{
+                backgroundColor: joyActive ? 'rgba(209, 163, 90, 0.88)' : 'rgba(209, 163, 90, 0.44)',
+                border: '1.5px solid rgba(242, 237, 227, 0.72)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.5)',
+                transform: `translate(${knob.x}px, ${knob.y}px)`,
+              }}
+            />
+          </div>
         </div>
       )}
 
-      {/* Right thumb action cluster with safe-area padding */}
+      {/* Right thumb ergonomic action cluster with safe-area padding */}
       <div
         className="pointer-events-auto absolute flex flex-col items-end gap-2.5 touch-none"
         style={{
-          right: 'max(0.9rem, env(safe-area-inset-right))',
-          bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          right: 'max(0.85rem, env(safe-area-inset-right))',
+          bottom: 'max(0.9rem, env(safe-area-inset-bottom))',
         }}
+        onTouchMove={swallowMove}
       >
-        {/* Prominent Interact Button whenever player faces an interactive object */}
-        {!hud.hiding && hud.interactionPrompt && (
+        {/* Persistent Interact button when not hiding (no layout jump!) */}
+        {!hud.hiding && (
           <button
             type="button"
+            disabled={!canInteract}
             onTouchStart={(e) => {
               e.stopPropagation();
+              if (!canInteract) return;
+              pulseHaptic(14);
               onInteract();
             }}
-            className="px-4 h-12 rounded-full flex items-center gap-2 text-xs font-semibold text-[#0b0e12] bg-[#d1a35a] border border-[#f5dfa9] active:scale-95 shadow-[0_6px_22px_rgba(209,163,90,0.45)] touch-none"
+            onTouchMove={swallowMove}
+            className="px-4 min-h-[50px] min-w-[138px] max-w-[210px] rounded-full flex items-center justify-center gap-2 text-xs font-semibold transition-opacity active:scale-95 touch-none"
+            style={{
+              backgroundColor: canInteract ? '#d1a35a' : 'rgba(8, 11, 15, 0.34)',
+              color: canInteract ? '#0b0e12' : 'rgba(230, 221, 208, 0.38)',
+              border: canInteract
+                ? '1.5px solid #f5dfa9'
+                : '1px solid rgba(209, 163, 90, 0.2)',
+              boxShadow: canInteract ? '0 6px 22px rgba(209,163,90,0.42)' : 'none',
+              opacity: canInteract ? 1 : 0.65,
+            }}
             aria-label="Действие"
           >
-            <Hand className="w-4.5 h-4.5" />
-            <span>Взять / Действ.</span>
+            <Hand className="w-4.5 h-4.5 shrink-0" />
+            <span className="truncate">{shortPromptLabel(hud.interactionPrompt)}</span>
           </button>
         )}
 
         {hud.hiding ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onTouchStart={(e) => {
                 e.stopPropagation();
+                pulseHaptic(12);
                 onInteract();
               }}
-              className="px-5 h-12 rounded-full flex items-center gap-2 border text-xs font-semibold text-[#0b0e12] bg-[#d1a35a] border-[#f2d49a] active:scale-95 shadow-lg touch-none"
+              onTouchMove={swallowMove}
+              className="px-5 h-13 rounded-full flex items-center gap-2 border text-xs font-semibold text-[#0b0e12] bg-[#d1a35a] border-[#f2d49a] active:scale-95 shadow-lg touch-none"
               aria-label="Выйти из шкафа"
             >
-              <Hand className="w-4 h-4" />
+              <Hand className="w-4.5 h-4.5" />
               <span>Выйти</span>
             </button>
             <button
               type="button"
               onTouchStart={(e) => {
                 e.stopPropagation();
+                pulseHaptic(10);
                 onHoldBreath(true);
               }}
+              onTouchMove={swallowMove}
               onTouchEnd={(e) => {
                 e.stopPropagation();
                 onHoldBreath(false);
               }}
               onTouchCancel={() => onHoldBreath(false)}
-              className="px-5 h-12 rounded-full flex items-center gap-2 border text-xs font-semibold text-[#ece7dc] active:scale-95 touch-none"
+              className="px-5 h-13 rounded-full flex items-center gap-2 border text-xs font-semibold text-[#ece7dc] active:scale-95 touch-none"
               style={{
-                backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.34)' : 'rgba(184, 42, 34, 0.8)',
+                backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.36)' : 'rgba(184, 42, 34, 0.84)',
                 borderColor: hud.holdingBreath ? '#74e2a0' : '#ef6351',
               }}
             >
-              <Wind className="w-4 h-4" />
+              <Wind className="w-4.5 h-4.5" />
               <span>Дыхание</span>
             </button>
           </div>
         ) : (
-          <div className="flex flex-col items-end gap-2">
-            {/* Upper compact utility row: Bolt + Shout */}
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col items-end gap-2.5">
+            {/* Upper utility row: Bolt + Shout */}
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onTouchStart={(e) => {
                   e.stopPropagation();
+                  if (hud.bolts <= 0) return;
+                  pulseHaptic(10);
                   onThrowBolt();
                 }}
+                onTouchMove={swallowMove}
                 disabled={hud.bolts <= 0}
-                className="relative w-11 h-11 rounded-full flex items-center justify-center border border-[#d1a35a]/50 text-[#e6be72] active:scale-95 disabled:opacity-35 touch-none"
-                style={{ backgroundColor: 'rgba(6, 9, 12, 0.62)' }}
+                className="relative w-12 h-12 rounded-full flex flex-col items-center justify-center border border-[#d1a35a]/52 text-[#e6be72] active:scale-95 disabled:opacity-35 touch-none"
+                style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
                 aria-label="Бросить болт"
               >
                 <Target className="w-4.5 h-4.5" />
-                <span className="absolute -top-1 -right-0.5 text-[9px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/55 rounded-full w-4 h-4 flex items-center justify-center">
+                <span className="text-[8px] font-mono-num leading-none mt-0.5">Болт</span>
+                <span className="absolute -top-1 -right-0.5 text-[10px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/60 rounded-full w-4.5 h-4.5 flex items-center justify-center">
                   {hud.bolts}
                 </span>
               </button>
@@ -293,65 +375,72 @@ export function MobileControls({
                 type="button"
                 onTouchStart={(e) => {
                   e.stopPropagation();
+                  pulseHaptic(10);
                   onShout();
                 }}
-                className="w-11 h-11 rounded-full flex items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 touch-none"
-                style={{ backgroundColor: 'rgba(6, 9, 12, 0.62)' }}
+                onTouchMove={swallowMove}
+                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 touch-none"
+                style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
                 aria-label="Крик"
               >
                 <Volume2 className="w-4.5 h-4.5" />
+                <span className="text-[8px] font-mono-num leading-none mt-0.5">Крик</span>
               </button>
             </div>
 
-            {/* Lower primary thumb row: Flashlight + Crouch + Sprint TOGGLE */}
-            <div className="flex items-center gap-2">
+            {/* Lower primary thumb row: larger 56px targets */}
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onTouchStart={(e) => {
                   e.stopPropagation();
+                  pulseHaptic(8);
                   onFlashlight();
                 }}
-                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                onTouchMove={swallowMove}
+                className="w-14 h-14 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
                 style={{
-                  backgroundColor: hud.flashlightOn ? 'rgba(209, 163, 90, 0.34)' : 'rgba(6, 9, 12, 0.62)',
+                  backgroundColor: hud.flashlightOn ? 'rgba(209, 163, 90, 0.36)' : 'rgba(6, 9, 12, 0.66)',
                   borderColor: hud.flashlightOn ? '#e6be72' : 'rgba(209, 163, 90, 0.42)',
                   color: hud.flashlightOn ? '#f5e4be' : '#cfd6dc',
                 }}
                 aria-label="Фонарик"
               >
-                <Flashlight className="w-4.5 h-4.5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">Свет</span>
+                <Flashlight className="w-5 h-5" />
+                <span className="text-[9px] font-mono-num leading-none mt-0.5">Свет</span>
               </button>
               <button
                 type="button"
                 onTouchStart={handleCrouchTap}
-                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                onTouchMove={swallowMove}
+                className="w-14 h-14 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
                 style={{
-                  backgroundColor: hud.crouching ? 'rgba(116, 226, 160, 0.3)' : 'rgba(6, 9, 12, 0.62)',
-                  borderColor: hud.crouching ? '#74e2a0' : 'rgba(255,255,255,0.24)',
+                  backgroundColor: hud.crouching ? 'rgba(116, 226, 160, 0.32)' : 'rgba(6, 9, 12, 0.66)',
+                  borderColor: hud.crouching ? '#74e2a0' : 'rgba(255,255,255,0.28)',
                   color: hud.crouching ? '#b8f5cf' : '#ece7dc',
                 }}
                 aria-label="Присесть"
               >
-                <PersonStanding className="w-4.5 h-4.5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">Тихо</span>
+                <PersonStanding className="w-5 h-5" />
+                <span className="text-[9px] font-mono-num leading-none mt-0.5">Тихо</span>
               </button>
               <button
                 type="button"
                 onTouchStart={toggleSprint}
-                className="w-13 h-13 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                onTouchMove={swallowMove}
+                className="w-14 h-14 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
                 style={{
                   backgroundColor:
-                    sprintLocked || hud.sprinting ? 'rgba(209, 163, 90, 0.42)' : 'rgba(6, 9, 12, 0.64)',
+                    sprintLocked || hud.sprinting ? 'rgba(209, 163, 90, 0.44)' : 'rgba(6, 9, 12, 0.68)',
                   borderColor:
-                    sprintLocked || hud.sprinting ? '#f5d48a' : 'rgba(209, 163, 90, 0.5)',
+                    sprintLocked || hud.sprinting ? '#f5d48a' : 'rgba(209, 163, 90, 0.52)',
                   color: sprintLocked || hud.sprinting ? '#fff2cf' : '#d1a35a',
-                  boxShadow: sprintLocked ? '0 0 16px rgba(209, 163, 90, 0.35)' : 'none',
+                  boxShadow: sprintLocked ? '0 0 18px rgba(209, 163, 90, 0.4)' : 'none',
                 }}
                 aria-label="Бег (переключатель)"
               >
                 <Zap className="w-5 h-5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">
+                <span className="text-[9px] font-mono-num leading-none mt-0.5">
                   {sprintLocked ? 'Бег!' : 'Бег'}
                 </span>
               </button>

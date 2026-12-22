@@ -523,9 +523,17 @@ export function createPlayerBody(): PlayerBodyRig {
   const bezel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.044, 0.0055, 8, 22)), rubberMat);
   bezel.position.z = -0.195;
   flGroup.add(bezel);
+  const dishReflectorMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdce4ea,
+      metalness: 0.94,
+      roughness: 0.14,
+      side: THREE.DoubleSide,
+    }),
+  );
   const reflectorDish = new THREE.Mesh(
     tGeo(new THREE.ConeGeometry(0.039, 0.036, 20, 1, true)),
-    chromeMat,
+    dishReflectorMat,
   );
   reflectorDish.rotation.x = -Math.PI / 2;
   reflectorDish.position.z = -0.175;
@@ -1088,9 +1096,10 @@ export function createPlayerBody(): PlayerBodyRig {
     const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.028 : 0.014) * moveFactor;
 
     if (sanyaRigCtrl) {
-      // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam
-      const crouchDrop = crouchAmount * 0.44;
-      sanyaAnchor.position.set(0, 0, 0.085 + crouchAmount * 0.08);
+      // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam.
+      // Match camera crouch drop (PLAYER_EYE_STAND 1.72 - PLAYER_EYE_CROUCH 1.05 = 0.67m) so hands stay naturally lowered!
+      const crouchDrop = crouchAmount * 0.67;
+      sanyaAnchor.position.set(0, 0, 0.085 + crouchAmount * 0.11);
 
       // Clamp IK vertical follow so arms always look natural even when looking straight down or up
       const pitchFollow = THREE.MathUtils.clamp(pitch, -0.58, 0.65);
@@ -1161,8 +1170,8 @@ export function createPlayerBody(): PlayerBodyRig {
       _armIK.leftFingersDirRoot = _leftFingersDir;
       _armIK.leftPalmNormalRoot = _leftPalmNormal;
 
-      _rightPole.set(0.42, 1.12 - crouchDrop * 0.65, 0.08);
-      _leftPole.set(-0.42, 1.12 - crouchDrop * 0.65, 0.08);
+      _rightPole.set(0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
+      _leftPole.set(-0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
       _armIK.rightGripCurl = throwing ? 1.08 : 0.94;
@@ -1272,11 +1281,11 @@ export function createPlayerBody(): PlayerBodyRig {
       rightHandRig.visible = flashlightDeploy > 0.02;
       rightHandRig.position.set(
         0.245 + bobX + flHideEase * 0.14 + throwDip * 0.075,
-        -0.24 + breathY - bobY - (sprinting ? 0.035 : 0) - flHideEase * 0.34 - throwDip * 0.09,
-        -0.41 + flHideEase * 0.16,
+        -0.24 + breathY - bobY - (sprinting ? 0.035 : 0) - crouchAmount * 0.065 - flHideEase * 0.34 - throwDip * 0.09,
+        -0.41 + crouchAmount * 0.04 + flHideEase * 0.16,
       );
       rightHandRig.rotation.set(
-        (sprinting ? -0.2 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor - flHideEase * 0.92 - throwDip * 0.25,
+        (sprinting ? -0.2 : 0) - crouchAmount * 0.07 + Math.sin(bobPhase) * 0.028 * moveFactor - flHideEase * 0.92 - throwDip * 0.25,
         bobX * 1.25 - flHideEase * 0.42,
         -flHideEase * 0.38,
       );
@@ -1284,11 +1293,11 @@ export function createPlayerBody(): PlayerBodyRig {
       leftRadarRig.visible = radarDeploy > 0.02;
       leftRadarRig.position.set(
         -0.275 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04,
-        -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0) - radHideEase * 0.36 - throwDip * 0.05,
-        -0.43 + radHideEase * 0.18,
+        -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0) - crouchAmount * 0.07 - radHideEase * 0.36 - throwDip * 0.05,
+        -0.43 + crouchAmount * 0.04 + radHideEase * 0.18,
       );
       leftRadarRig.rotation.set(
-        -0.26 - (sprinting ? 0.22 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
+        -0.26 - (sprinting ? 0.22 : 0) - crouchAmount * 0.06 + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
         0.42 - bobX * 0.8 + radHideEase * 0.48,
         -0.08 + radHideEase * 0.34,
       );

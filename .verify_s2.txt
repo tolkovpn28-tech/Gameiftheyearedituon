@@ -1,0 +1,20 @@
+### Page
+- Page URL: http://localhost:3000/
+- Page Title: Завод 13: Смена — ДЕНИС: ПОСЛЕДНЯЯ СМЕНА
+### Snapshot
+```yaml
+- generic [ref=e39]:
+  - generic [ref=e40]:
+    - heading "Пауза" [level=2] [ref=e41]
+    - generic [ref=e42]:
+      - generic [ref=e43]: Главный цех
+      - generic [aria-hidden] [ref=e44]: ·
+      - generic [ref=e45]: 00:00
+      - generic [aria-hidden] [ref=e46]: ·
+      - generic [ref=e47]: Стандарт
+  - button "Продолжить" [ref=e48] [cursor=pointer]
+  - button "Сохранить смену" [ref=e49] [cursor=pointer]
+  - button "Настройки" [ref=e50] [cursor=pointer]
+  - button "Начать сначала" [ref=e51] [cursor=pointer]
+  - button "В главное меню" [ref=e52] [cursor=pointer]
+```

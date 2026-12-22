@@ -158,6 +158,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       color: 0xd2a832,
       roughness: 0.42,
       metalness: 0.18,
+      side: THREE.DoubleSide,
     }),
   );
   const leatherMat = tMat(
@@ -174,6 +175,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       color: 0x121113,
       roughness: 0.86,
       metalness: 0.08,
+      side: THREE.DoubleSide,
     }),
   );
   const skinMat = tMat(
@@ -708,6 +710,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       bumpScale: 0.04,
       roughness: 0.72,
       metalness: 0.68,
+      side: THREE.DoubleSide,
     }),
   );
   const shPlate = new THREE.Mesh(

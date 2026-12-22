@@ -33,14 +33,41 @@ export type ZoneId =
   | 'descent_tunnel'
   | 'corridor';
 
+export type GameDifficulty = 'easy' | 'normal' | 'nightmare';
+
+export type CrouchMode = 'toggle' | 'hold';
+
+export type SprintMode = 'hold' | 'toggle';
+
 export interface GameSettings {
   quality: GraphicsQuality;
   volume: number;
+  ambienceVolume: number;
   sensitivity: number;
+  invertY: boolean;
+  crouchMode: CrouchMode;
+  sprintMode: SprintMode;
+  dynamicFov: boolean;
   fov: number;
+  brightness: number;
+  renderScale: number;
+  shadowsEnabled: boolean;
+  bloomEnabled: boolean;
+  filmGrain: number;
+  vignette: number;
+  fisheye: boolean;
+  headBob: number;
+  cameraShake: boolean;
+  showFps: boolean;
+  showCrosshair: boolean;
+  showKeyHints: boolean;
+  minimalHud: boolean;
   voiceEnabled: boolean;
   subtitlesEnabled: boolean;
-  difficulty: 'normal' | 'nightmare';
+  radarPingEnabled: boolean;
+  heartbeatEnabled: boolean;
+  vibrationEnabled: boolean;
+  difficulty: GameDifficulty;
 }
 
 export interface GridPoint {
@@ -310,7 +337,8 @@ export interface GameHudState {
   jumpscareFlash: number;
   jumpscareSlap: number;
   shiftBadges: Array<{ id: string; title: string; detail: string }>;
-  difficulty: 'normal' | 'nightmare';
+  difficulty: GameDifficulty;
+  fps: number;
   lensFog: number;
   isSoftwareGl: boolean;
 }

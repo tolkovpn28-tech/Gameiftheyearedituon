@@ -270,7 +270,10 @@ export class HorrorAudioEngine {
   private lastFlashlightClickMs = 0;
 
   private volume = 0.72;
+  private ambienceVolume = 1.0;
   private voiceEnabled = true;
+  private radarPingEnabled = true;
+  private heartbeatEnabled = true;
   private initialized = false;
   private disposed = false;
   private preloadStarted = false;
@@ -749,6 +752,18 @@ export class HorrorAudioEngine {
     }
   }
 
+  public setAmbienceVolume(v: number) {
+    this.ambienceVolume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  }
+
+  public setRadarPingEnabled(enabled: boolean) {
+    this.radarPingEnabled = enabled;
+  }
+
+  public setHeartbeatEnabled(enabled: boolean) {
+    this.heartbeatEnabled = enabled;
+  }
+
   public setVoiceEnabled(enabled: boolean) {
     this.voiceEnabled = enabled;
     if (!enabled) {
@@ -1092,78 +1107,79 @@ export class HorrorAudioEngine {
 
     // Real ElevenLabs looping beds — balanced lower and gently ducked during speech!
     const speechDuck = this.activeVoiceSource || this.activeTapeSource ? 0.52 : 1.0;
+    const ambScale = this.ambienceVolume;
 
     const menuLoop = this.loops.get('ambMenu');
     if (menuLoop) {
-      menuLoop.gain.gain.setTargetAtTime(inMenu ? 0.38 : 0.0, now, 0.65);
+      menuLoop.gain.gain.setTargetAtTime((inMenu ? 0.38 : 0.0) * ambScale, now, 0.65);
     }
 
     const darkLoop = this.loops.get('ambDark');
     if (darkLoop) {
       const darkTarget = playing
-        ? (powerRestored ? 0.18 + danger * 0.15 : 0.34 + danger * 0.18) * speechDuck
+        ? (powerRestored ? 0.18 + danger * 0.15 : 0.34 + danger * 0.18) * speechDuck * ambScale
         : inMenu
-        ? 0.1
-        : 0.2 * speechDuck;
+        ? 0.1 * ambScale
+        : 0.2 * speechDuck * ambScale;
       darkLoop.gain.gain.setTargetAtTime(darkTarget, now, 0.35);
     }
 
     const indLoop = this.loops.get('ambIndustrial');
     if (indLoop) {
       const indTarget = playing
-        ? (powerRestored ? 0.32 + danger * 0.14 : 0.07 + danger * 0.12) * speechDuck
+        ? (powerRestored ? 0.32 + danger * 0.14 : 0.07 + danger * 0.12) * speechDuck * ambScale
         : inMenu
         ? 0.0
-        : (powerRestored ? 0.14 : 0.05) * speechDuck;
+        : (powerRestored ? 0.14 : 0.05) * speechDuck * ambScale;
       indLoop.gain.gain.setTargetAtTime(indTarget, now, 0.4);
     }
 
     const sirenLoop = this.loops.get('siren');
     if (sirenLoop) {
-      const sirenTarget = (powerRestored && playing ? 0.2 : powerRestored ? 0.08 : 0.0) * speechDuck;
+      const sirenTarget = (powerRestored && playing ? 0.2 : powerRestored ? 0.08 : 0.0) * speechDuck * ambScale;
       sirenLoop.gain.gain.setTargetAtTime(sirenTarget, now, 0.3);
     }
 
     // Smoothly fade procedural fallbacks down once real samples are streaming
     const droneTarget = hasDarkSample
       ? 0.0
-      : playing
-      ? 0.14 + danger * 0.16
-      : inMenu
-      ? 0.095
-      : 0.07;
+      : (playing
+        ? 0.14 + danger * 0.16
+        : inMenu
+        ? 0.095
+        : 0.07) * ambScale;
     this.droneGain.gain.setTargetAtTime(droneTarget, now, 0.4);
 
     if (this.rumbleGain) {
       const rumbleTarget =
         hasDarkSample || hasIndSample
           ? 0.0
-          : playing
-          ? 0.12 + danger * 0.08
-          : inMenu
-          ? 0.085
-          : 0.06;
+          : (playing
+            ? 0.12 + danger * 0.08
+            : inMenu
+            ? 0.085
+            : 0.06) * ambScale;
       this.rumbleGain.gain.setTargetAtTime(rumbleTarget, now, 0.4);
     }
 
     if (this.menuPadGain) {
-      this.menuPadGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.22 : 0.0, now, 0.65);
+      this.menuPadGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.22 * ambScale : 0.0, now, 0.65);
     }
     if (this.menuWindGain) {
-      this.menuWindGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.16 : 0.0, now, 0.55);
+      this.menuWindGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.16 * ambScale : 0.0, now, 0.55);
     }
 
     if (powerRestored && playing && !hasSirenSample) {
       const wail = Math.sin(time * 2.4) * 0.5 + 0.5;
       this.sirenOsc.frequency.setTargetAtTime(320 + wail * 320, now, 0.05);
-      const pulse = Math.sin(time * 1.35) > -0.2 ? 0.085 : 0.015;
+      const pulse = (Math.sin(time * 1.35) > -0.2 ? 0.085 : 0.015) * ambScale;
       this.sirenGain.gain.setTargetAtTime(pulse, now, 0.08);
     } else {
       this.sirenGain.gain.setTargetAtTime(0, now, 0.2);
     }
 
     // Dynamic distance-based heavy heartbeat
-    if (playing && danger > 0.2) {
+    if (this.heartbeatEnabled && playing && danger > 0.2) {
       const interval = Math.max(0.36, 1.08 - danger * 0.7);
       if (time - this.lastHeartbeat >= interval) {
         this.lastHeartbeat = time;
@@ -1273,7 +1289,7 @@ export class HorrorAudioEngine {
   }
 
   public maybePlayRadarPing(time: number, hasThreat: boolean, danger: number) {
-    if (!this.ctx || !this.masterGain) return;
+    if (!this.radarPingEnabled || !this.ctx || !this.masterGain) return;
     const interval = hasThreat ? Math.max(0.6, 1.85 - danger * 1.15) : 3.1;
     if (time - this.lastPing < interval) return;
     this.lastPing = time;

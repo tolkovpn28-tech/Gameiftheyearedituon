@@ -86,16 +86,39 @@ const INITIAL_HUD: GameHudState = {
   jumpscareSlap: 0,
   shiftBadges: [],
   difficulty: 'normal',
+  fps: 0,
   lensFog: 0,
   isSoftwareGl: false,
 };
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
 
 function loadInitialSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
       const parsed = { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<GameSettings>) };
-      parsed.fov = Math.min(90, Math.max(65, Number.isFinite(parsed.fov) ? parsed.fov : 72));
+      parsed.fov = clampNum(parsed.fov, 60, 100, DEFAULT_SETTINGS.fov);
+      parsed.volume = clampNum(parsed.volume, 0, 1, DEFAULT_SETTINGS.volume);
+      parsed.ambienceVolume = clampNum(parsed.ambienceVolume, 0, 1, DEFAULT_SETTINGS.ambienceVolume);
+      parsed.sensitivity = clampNum(parsed.sensitivity, 0.3, 2.5, DEFAULT_SETTINGS.sensitivity);
+      parsed.brightness = clampNum(parsed.brightness, 0.7, 1.6, DEFAULT_SETTINGS.brightness);
+      parsed.renderScale = clampNum(parsed.renderScale, 0.5, 1.25, DEFAULT_SETTINGS.renderScale);
+      parsed.filmGrain = clampNum(parsed.filmGrain, 0, 1, DEFAULT_SETTINGS.filmGrain);
+      parsed.vignette = clampNum(parsed.vignette, 0, 1, DEFAULT_SETTINGS.vignette);
+      parsed.headBob = clampNum(parsed.headBob, 0, 1.5, DEFAULT_SETTINGS.headBob);
+      if (parsed.difficulty !== 'easy' && parsed.difficulty !== 'normal' && parsed.difficulty !== 'nightmare') {
+        parsed.difficulty = 'normal';
+      }
+      if (parsed.crouchMode !== 'toggle' && parsed.crouchMode !== 'hold') {
+        parsed.crouchMode = 'toggle';
+      }
+      if (parsed.sprintMode !== 'hold' && parsed.sprintMode !== 'toggle') {
+        parsed.sprintMode = 'hold';
+      }
       return parsed;
     }
   } catch {
@@ -255,6 +278,7 @@ export default function App() {
       {/* Gameplay HUD & Cutscene overlay */}
       <GameHud
         hud={hud}
+        settings={settings}
         onPause={() => engineRef.current?.pauseGame()}
         onCloseNote={() => engineRef.current?.closeNote()}
         onSkipCutscene={() => engineRef.current?.skipCutscene()}

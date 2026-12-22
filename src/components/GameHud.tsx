@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Flashlight, Pause, Volume2 } from 'lucide-react';
-import type { GameHudState } from '../game/types';
+import type { GameHudState, GameSettings } from '../game/types';
 
 interface GameHudProps {
   hud: GameHudState;
+  settings: GameSettings;
   onPause: () => void;
   onCloseNote: () => void;
   onSkipCutscene: () => void;
@@ -44,6 +45,7 @@ function useIsTouchDevice(): boolean {
 
 export function GameHud({
   hud,
+  settings,
   onPause,
   onCloseNote,
   onSkipCutscene,
@@ -155,18 +157,26 @@ export function GameHud({
       <div className="relative z-20 flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1 max-w-[65vw] sm:max-w-lg" style={{ textShadow: shadowText }}>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
-            <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
-              REC
-            </span>
-            <span aria-hidden="true">·</span>
+            {!settings.minimalHud && (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
+                  REC
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span className="text-[#e6ddd0] font-medium truncate">{hud.zoneName}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
-            {hud.objectiveDistance !== null && hud.objectiveDistance > 3 && (
+            {!settings.minimalHud && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono-num text-[#c49650]">{hud.objectiveDistance} м</span>
+                <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
+                {hud.objectiveDistance !== null && hud.objectiveDistance > 3 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono-num text-[#c49650]">{hud.objectiveDistance} м</span>
+                  </>
+                )}
               </>
             )}
             {hud.denisForm === 'monster' && !hud.denisKilled && (
@@ -184,7 +194,7 @@ export function GameHud({
           </div>
 
           {/* Unboxed typographic progress checklist */}
-          {!hud.powerRestored && (
+          {!settings.minimalHud && !hud.powerRestored && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#9ca3a8] pt-0.5">
               {hud.fuseCodes.map((fc) => (
                 <span
@@ -201,7 +211,7 @@ export function GameHud({
             </div>
           )}
 
-          {hud.puzzleEntered && !hud.eastUnlocked && (
+          {!settings.minimalHud && hud.puzzleEntered && !hud.eastUnlocked && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#9ca3a8] pt-0.5">
               <span className={hud.cluesFound >= hud.cluesTotal ? 'text-[#69b88a] line-through opacity-75' : 'text-[#c49650]'}>
                 Таблички {hud.cluesFound}/{hud.cluesTotal}
@@ -217,7 +227,7 @@ export function GameHud({
             </div>
           )}
 
-          {hud.eastUnlocked && !hud.denisKilled && hud.relaysActive < hud.relaysTotal && (
+          {!settings.minimalHud && hud.eastUnlocked && !hud.denisKilled && hud.relaysActive < hud.relaysTotal && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#9ca3a8] pt-0.5">
               {hud.relayCodes.map((rc) => (
                 <span
@@ -232,7 +242,7 @@ export function GameHud({
             </div>
           )}
 
-          {hud.eastUnlocked && !hud.denisKilled && hud.relaysActive >= hud.relaysTotal && !hud.trapArmed && hud.bossPhase === 0 && (
+          {!settings.minimalHud && hud.eastUnlocked && !hud.denisKilled && hud.relaysActive >= hud.relaysTotal && !hud.trapArmed && hud.bossPhase === 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#9ca3a8] pt-0.5">
               {hud.trapPartCodes.map((tc) => (
                 <span
@@ -247,7 +257,7 @@ export function GameHud({
             </div>
           )}
 
-          {hud.eastUnlocked && !hud.denisKilled && (hud.bossPhase >= 1 || hud.trapArmed) && (
+          {!settings.minimalHud && hud.eastUnlocked && !hud.denisKilled && (hud.bossPhase >= 1 || hud.trapArmed) && (
             <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-mono-num text-[#d4493b] pt-0.5">
               <span>{hud.bossPhase === 0 ? 'Разряд 1/2' : 'Финальный разряд 2/2'}</span>
               <span aria-hidden="true">·</span>
@@ -258,6 +268,14 @@ export function GameHud({
 
         {/* Top right: minimal functional controls */}
         <div className="flex items-center gap-3 shrink-0">
+          {settings.showFps && (
+            <span
+              className="text-[11px] font-mono-num text-[#69b88a] tracking-wide whitespace-nowrap shrink-0"
+              style={{ textShadow: shadowText }}
+            >
+              {hud.fps} FPS
+            </span>
+          )}
           {isTouch && (
             <div className="flex flex-col gap-1.5 min-w-[78px]" style={{ textShadow: shadowText }}>
               <div className="flex items-center gap-1.5">
@@ -321,7 +339,7 @@ export function GameHud({
 
       {/* Center reticle & clean interaction prompt */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">
-        {!hud.activeNote && !hud.hiding && !hud.mapExpanded && (
+        {!hud.activeNote && !hud.hiding && !hud.mapExpanded && (settings.showCrosshair || Boolean(hud.interactionPrompt)) && (
           <div className="relative flex items-center justify-center">
             {hud.interactionPrompt && (
               <div className="absolute w-6 h-6 rounded-full border border-[#c49650]/85 interact-ring" />
@@ -427,7 +445,7 @@ export function GameHud({
             </div>
           )}
 
-          {!isTouch && (
+          {!isTouch && settings.showKeyHints && (
             <div
               className="hidden lg:flex items-center gap-2.5 text-[11px] text-[#8f969c]/80"
               style={{ textShadow: shadowText }}

@@ -1,5 +1,26 @@
 import { useState } from 'react';
-import type { GameHudState, GameSettings, GraphicsQuality } from '../game/types';
+import { DEFAULT_SETTINGS } from '../game/constants';
+import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality } from '../game/types';
+
+type SettingsTab = 'game' | 'controls' | 'graphics' | 'audio';
+
+const DIFFICULTY_META: Record<GameDifficulty, { label: string; desc: string; activeCls: string }> = {
+  easy: {
+    label: 'Лёгкая',
+    desc: 'Денис медленнее (−24%) и хуже слышит (−28%). Батарея держится дольше, выносливость восстанавливается быстрее, чуть светлее в цехах.',
+    activeCls: 'bg-[#69b88a] text-[#090b0d]',
+  },
+  normal: {
+    label: 'Стандарт',
+    desc: 'Баланс по умолчанию: классический темп погонь, расход фонаря и видимость.',
+    activeCls: 'bg-[#e6ddd0] text-[#0b0e11]',
+  },
+  nightmare: {
+    label: 'Кошмар',
+    desc: 'Денис быстрее (+14%) и дальше видит/слышит (+18%). Фонарь садится быстрее (+28%), выносливость тает активнее.',
+    activeCls: 'bg-[#b83228] text-[#f2ead9]',
+  },
+};
 
 interface GameScreensProps {
   hud: GameHudState;
@@ -31,6 +52,7 @@ export function GameScreens({
   onUpdateSettings,
 }: GameScreensProps) {
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('game');
   const [savedToast, setSavedToast] = useState(false);
 
   const handleSaveClick = () => {
@@ -40,141 +62,435 @@ export function GameScreens({
     }
   };
 
-  const renderSettingsPanel = () => (
-    <div
-      className="flex flex-col gap-5 w-full max-w-md max-h-[82vh] overflow-y-auto p-6 sm:p-8 border border-[#e6ddd0]/15"
-      style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
-    >
-      <div className="flex items-center justify-between pb-3 border-b border-[#e6ddd0]/12">
-        <h2 className="font-display text-2xl text-[#e6ddd0]">Настройки</h2>
-        <button
-          type="button"
-          onClick={() => setShowSettings(false)}
-          className="text-xs text-[#c49650] hover:text-[#e6ddd0] cursor-pointer whitespace-nowrap shrink-0"
-        >
-          Готово
-        </button>
+  const renderToggleRow = (
+    label: string,
+    hint: string | null,
+    enabled: boolean,
+    onToggle: () => void,
+    onText = 'Вкл',
+    offText = 'Выкл',
+  ) => (
+    <div className="flex items-center justify-between gap-4 py-1">
+      <div className="flex flex-col min-w-0">
+        <span className="text-xs text-[#e6ddd0]">{label}</span>
+        {hint && <span className="text-[11px] text-[#7f878e] leading-snug">{hint}</span>}
       </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-xs text-[#8f969c]">Качество графики</span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => onUpdateSettings({ ...settings, quality: q })}
-              className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                settings.quality === q
-                  ? 'bg-[#e6ddd0] text-[#0b0e11]'
-                  : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
-              }`}
-            >
-              {q === 'low' ? 'Низкое' : q === 'medium' ? 'Среднее' : 'Высокое'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-xs text-[#8f969c]">Сложность смены</span>
-        <div className="grid grid-cols-2 gap-1.5">
-          {(['normal', 'nightmare'] as const).map((diff) => (
-            <button
-              key={diff}
-              type="button"
-              onClick={() => onUpdateSettings({ ...settings, difficulty: diff })}
-              className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                settings.difficulty === diff
-                  ? diff === 'nightmare'
-                    ? 'bg-[#b83228] text-[#f2ead9]'
-                    : 'bg-[#e6ddd0] text-[#0b0e11]'
-                  : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
-              }`}
-            >
-              {diff === 'normal' ? 'Стандарт' : 'Ночной кошмар'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <label className="flex flex-col gap-2">
-        <div className="flex justify-between text-xs">
-          <span className="text-[#8f969c]">Громкость</span>
-          <span className="font-mono-num text-[#e6ddd0]">{Math.round(settings.volume * 100)}%</span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={settings.volume}
-          onChange={(e) => onUpdateSettings({ ...settings, volume: Number(e.target.value) })}
-          className="steel-slider w-full"
-        />
-      </label>
-
-      <label className="flex flex-col gap-2">
-        <div className="flex justify-between text-xs">
-          <span className="text-[#8f969c]">Чувствительность мыши</span>
-          <span className="font-mono-num text-[#e6ddd0]">{settings.sensitivity.toFixed(1)}×</span>
-        </div>
-        <input
-          type="range"
-          min={0.4}
-          max={2.0}
-          step={0.1}
-          value={settings.sensitivity}
-          onChange={(e) => onUpdateSettings({ ...settings, sensitivity: Number(e.target.value) })}
-          className="steel-slider w-full"
-        />
-      </label>
-
-      <label className="flex flex-col gap-2">
-        <div className="flex justify-between text-xs">
-          <span className="text-[#8f969c]">Угол обзора (FOV)</span>
-          <span className="font-mono-num text-[#e6ddd0]">{Math.round(settings.fov)}°</span>
-        </div>
-        <input
-          type="range"
-          min={65}
-          max={90}
-          step={1}
-          value={settings.fov}
-          onChange={(e) => onUpdateSettings({ ...settings, fov: Number(e.target.value) })}
-          className="steel-slider w-full"
-        />
-      </label>
-
-      <div className="flex flex-col gap-3 pt-2 border-t border-[#e6ddd0]/10">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-[#e6ddd0]">Озвучка реплик</span>
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled })}
-            className={`text-xs font-medium cursor-pointer transition-colors ${
-              settings.voiceEnabled ? 'text-[#69b88a]' : 'text-[#8f969c]'
-            }`}
-          >
-            {settings.voiceEnabled ? 'Включена' : 'Выключена'}
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-[#e6ddd0]">Субтитры</span>
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ ...settings, subtitlesEnabled: !settings.subtitlesEnabled })}
-            className={`text-xs font-medium cursor-pointer transition-colors ${
-              settings.subtitlesEnabled ? 'text-[#69b88a]' : 'text-[#8f969c]'
-            }`}
-          >
-            {settings.subtitlesEnabled ? 'Включены' : 'Выключены'}
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={onToggle}
+        className={`px-3 py-1 text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+          enabled
+            ? 'border-[#69b88a]/65 bg-[#69b88a]/15 text-[#69b88a]'
+            : 'border-[#e6ddd0]/15 bg-[#161a1e] text-[#8f969c] hover:text-[#e6ddd0]'
+        }`}
+      >
+        {enabled ? onText : offText}
+      </button>
     </div>
   );
+
+  const renderSliderRow = (
+    label: string,
+    valueText: string,
+    min: number,
+    max: number,
+    step: number,
+    value: number,
+    onChange: (v: number) => void,
+  ) => (
+    <label className="flex flex-col gap-1.5">
+      <div className="flex justify-between text-xs">
+        <span className="text-[#c7cbcf]">{label}</span>
+        <span className="font-mono-num text-[#e6ddd0]">{valueText}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="steel-slider w-full"
+      />
+    </label>
+  );
+
+  const renderSettingsPanel = () => {
+    const tabs: Array<{ id: SettingsTab; label: string }> = [
+      { id: 'game', label: 'Игра' },
+      { id: 'controls', label: 'Управление' },
+      { id: 'graphics', label: 'Графика' },
+      { id: 'audio', label: 'Звук' },
+    ];
+    const diffInfo = DIFFICULTY_META[settings.difficulty] ?? DIFFICULTY_META.normal;
+
+    return (
+      <div
+        className="flex flex-col w-full max-w-lg max-h-[84vh] border border-[#e6ddd0]/15 shadow-2xl"
+        style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-[#e6ddd0]/12 shrink-0">
+          <div className="flex items-baseline gap-3">
+            <h2 className="font-display text-2xl text-[#e6ddd0]">Настройки</h2>
+            <span className="text-[11px] font-mono-num text-[#8f969c] hidden sm:inline">
+              {diffInfo.label}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSettings(false)}
+            className="text-xs text-[#c49650] hover:text-[#e6ddd0] cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Готово
+          </button>
+        </div>
+
+        {/* Tab strip */}
+        <div className="grid grid-cols-4 border-b border-[#e6ddd0]/10 px-2 shrink-0">
+          {tabs.map((tab) => {
+            const active = settingsTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSettingsTab(tab.id)}
+                className={`py-2.5 text-xs font-medium transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'border-[#c49650] text-[#e6ddd0]'
+                    : 'border-transparent text-[#8f969c] hover:text-[#c7cbcf]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab content */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-4">
+          {settingsTab === 'game' && (
+            <>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs text-[#8f969c]">Сложность смены</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['easy', 'normal', 'nightmare'] as GameDifficulty[]).map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, difficulty: diff })}
+                      className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        settings.difficulty === diff
+                          ? DIFFICULTY_META[diff].activeCls
+                          : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+                      }`}
+                    >
+                      {DIFFICULTY_META[diff].label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[#8f969c] leading-relaxed">{diffInfo.desc}</p>
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-3 border-t border-[#e6ddd0]/10">
+                <span className="text-xs text-[#8f969c]">Интерфейс и комфорт</span>
+                {renderToggleRow(
+                  'Показывать FPS',
+                  'Счётчик кадров в правом верхнем углу',
+                  settings.showFps,
+                  () => onUpdateSettings({ ...settings, showFps: !settings.showFps }),
+                )}
+                {renderToggleRow(
+                  'Прицел в центре',
+                  'Точка фокуса (подсказка взаимодействия остаётся)',
+                  settings.showCrosshair,
+                  () => onUpdateSettings({ ...settings, showCrosshair: !settings.showCrosshair }),
+                )}
+                {renderToggleRow(
+                  'Подсказки клавиш',
+                  'Нижняя строка с кнопками на ПК',
+                  settings.showKeyHints,
+                  () => onUpdateSettings({ ...settings, showKeyHints: !settings.showKeyHints }),
+                )}
+                {renderToggleRow(
+                  'Минимальный HUD',
+                  'Скрывает REC, таймер, дистанцию и чек-лист сверху',
+                  settings.minimalHud,
+                  () => onUpdateSettings({ ...settings, minimalHud: !settings.minimalHud }),
+                )}
+                {renderToggleRow(
+                  'Вибрация',
+                  'Отклик устройства при скримере (телефон)',
+                  settings.vibrationEnabled,
+                  () => onUpdateSettings({ ...settings, vibrationEnabled: !settings.vibrationEnabled }),
+                )}
+              </div>
+            </>
+          )}
+
+          {settingsTab === 'controls' && (
+            <>
+              {renderSliderRow(
+                'Чувствительность мыши',
+                `${settings.sensitivity.toFixed(1)}×`,
+                0.3,
+                2.5,
+                0.1,
+                settings.sensitivity,
+                (v) => onUpdateSettings({ ...settings, sensitivity: v }),
+              )}
+
+              <div className="flex flex-col gap-2 pt-2 border-t border-[#e6ddd0]/10">
+                <span className="text-xs text-[#8f969c]">Режим приседания (C)</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    { id: 'toggle', label: 'Переключение' },
+                    { id: 'hold', label: 'Удержание' },
+                  ] as const).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, crouchMode: m.id })}
+                      className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        settings.crouchMode === m.id
+                          ? 'bg-[#e6ddd0] text-[#0b0e11]'
+                          : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-xs text-[#8f969c]">Режим бега (Shift)</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    { id: 'hold', label: 'Удержание' },
+                    { id: 'toggle', label: 'Переключение' },
+                  ] as const).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, sprintMode: m.id })}
+                      className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        settings.sprintMode === m.id
+                          ? 'bg-[#e6ddd0] text-[#0b0e11]'
+                          : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3 pt-3 border-t border-[#e6ddd0]/10">
+                {renderSliderRow(
+                  'Покачивание камеры',
+                  `${Math.round(settings.headBob * 100)}%`,
+                  0,
+                  1.5,
+                  0.05,
+                  settings.headBob,
+                  (v) => onUpdateSettings({ ...settings, headBob: v }),
+                )}
+                {renderToggleRow(
+                  'Инверсия мыши (Y)',
+                  'Обратное направление взгляда вверх/вниз',
+                  settings.invertY,
+                  () => onUpdateSettings({ ...settings, invertY: !settings.invertY }),
+                )}
+                {renderToggleRow(
+                  'Тряска камеры',
+                  'Толчки при броске болта и ударах',
+                  settings.cameraShake,
+                  () => onUpdateSettings({ ...settings, cameraShake: !settings.cameraShake }),
+                )}
+                {renderToggleRow(
+                  'Динамический FOV',
+                  'Увеличение обзора при беге и сужение в шкафу',
+                  settings.dynamicFov,
+                  () => onUpdateSettings({ ...settings, dynamicFov: !settings.dynamicFov }),
+                )}
+              </div>
+            </>
+          )}
+
+          {settingsTab === 'graphics' && (
+            <>
+              <div className="flex flex-col gap-2">
+                <span className="text-xs text-[#8f969c]">Качество графики</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, quality: q })}
+                      className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        settings.quality === q
+                          ? 'bg-[#e6ddd0] text-[#0b0e11]'
+                          : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+                      }`}
+                    >
+                      {q === 'low' ? 'Низкое' : q === 'medium' ? 'Среднее' : 'Высокое'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {renderSliderRow(
+                'Масштаб рендера',
+                `${Math.round(settings.renderScale * 100)}%`,
+                0.5,
+                1.25,
+                0.05,
+                settings.renderScale,
+                (v) => onUpdateSettings({ ...settings, renderScale: v }),
+              )}
+
+              {renderSliderRow(
+                'Угол обзора (FOV)',
+                `${Math.round(settings.fov)}°`,
+                60,
+                100,
+                1,
+                settings.fov,
+                (v) => onUpdateSettings({ ...settings, fov: v }),
+              )}
+
+              {renderSliderRow(
+                'Яркость (экспозиция)',
+                `${Math.round(settings.brightness * 100)}%`,
+                0.7,
+                1.6,
+                0.05,
+                settings.brightness,
+                (v) => onUpdateSettings({ ...settings, brightness: v }),
+              )}
+
+              {renderSliderRow(
+                'Виньетка',
+                `${Math.round(settings.vignette * 100)}%`,
+                0,
+                1,
+                0.05,
+                settings.vignette,
+                (v) => onUpdateSettings({ ...settings, vignette: v }),
+              )}
+
+              {renderSliderRow(
+                'Зерно плёнки',
+                `${Math.round(settings.filmGrain * 100)}%`,
+                0,
+                1,
+                0.05,
+                settings.filmGrain,
+                (v) => onUpdateSettings({ ...settings, filmGrain: v }),
+              )}
+
+              <div className="flex flex-col gap-2.5 pt-2 border-t border-[#e6ddd0]/10">
+                {renderToggleRow(
+                  'Динамические тени',
+                  'Тени от фонаря (снижает FPS на слабых устройствах)',
+                  settings.shadowsEnabled,
+                  () => onUpdateSettings({ ...settings, shadowsEnabled: !settings.shadowsEnabled }),
+                )}
+                {renderToggleRow(
+                  'Свечение (Bloom)',
+                  settings.quality === 'high' && !hud.isSoftwareGl
+                    ? 'Мягкий ореол ламп и дуг (только на ПК)'
+                    : 'Работает на высоком качестве (ПК)',
+                  settings.bloomEnabled,
+                  () => onUpdateSettings({ ...settings, bloomEnabled: !settings.bloomEnabled }),
+                )}
+                {renderToggleRow(
+                  'Объектив «рыбий глаз»',
+                  'Лёгкое искажение краёв как на старой камере',
+                  settings.fisheye,
+                  () => onUpdateSettings({ ...settings, fisheye: !settings.fisheye }),
+                )}
+              </div>
+            </>
+          )}
+
+          {settingsTab === 'audio' && (
+            <>
+              {renderSliderRow(
+                'Общая громкость',
+                `${Math.round(settings.volume * 100)}%`,
+                0,
+                1,
+                0.05,
+                settings.volume,
+                (v) => onUpdateSettings({ ...settings, volume: v }),
+              )}
+
+              {renderSliderRow(
+                'Фоновый эмбиент и сирена',
+                `${Math.round(settings.ambienceVolume * 100)}%`,
+                0,
+                1,
+                0.05,
+                settings.ambienceVolume,
+                (v) => onUpdateSettings({ ...settings, ambienceVolume: v }),
+              )}
+
+              <div className="flex flex-col gap-2.5 pt-2 border-t border-[#e6ddd0]/10">
+                {renderToggleRow(
+                  'Озвучка реплик',
+                  'Голоса персонажей и аудиокассет',
+                  settings.voiceEnabled,
+                  () => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled }),
+                  'Включена',
+                  'Выключена',
+                )}
+                {renderToggleRow(
+                  'Субтитры',
+                  'Текст реплик и уведомлений внизу экрана',
+                  settings.subtitlesEnabled,
+                  () => onUpdateSettings({ ...settings, subtitlesEnabled: !settings.subtitlesEnabled }),
+                  'Включены',
+                  'Выключены',
+                )}
+                {renderToggleRow(
+                  'Сигнал радара МД-13',
+                  'Звуковой пинг при сканировании',
+                  settings.radarPingEnabled,
+                  () => onUpdateSettings({ ...settings, radarPingEnabled: !settings.radarPingEnabled }),
+                )}
+                {renderToggleRow(
+                  'Сердцебиение и дыхание',
+                  'Звуки стресса при приближении угрозы',
+                  settings.heartbeatEnabled,
+                  () => onUpdateSettings({ ...settings, heartbeatEnabled: !settings.heartbeatEnabled }),
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-t border-[#e6ddd0]/12 shrink-0">
+          <button
+            type="button"
+            onClick={() => onUpdateSettings({ ...DEFAULT_SETTINGS })}
+            className="text-xs text-[#8f969c] hover:text-[#e6ddd0] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Сбросить по умолчанию
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSettings(false)}
+            className="px-4 py-1.5 text-xs font-medium bg-[#e6ddd0] text-[#0b0e11] hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Применить
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Main menu: clean asymmetric Soviet-industrial editorial composition over live 3D scene
   if (hud.phase === 'menu') {
@@ -269,6 +585,18 @@ export function GameScreens({
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-[#8f969c] border-t border-[#e6ddd0]/12">
               <span className="font-mono-num">Записки {hud.notesRead}/{hud.notesTotal}</span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={
+                  settings.difficulty === 'easy'
+                    ? 'text-[#69b88a]'
+                    : settings.difficulty === 'nightmare'
+                    ? 'text-[#d4493b]'
+                    : 'text-[#c7cbcf]'
+                }
+              >
+                {DIFFICULTY_META[settings.difficulty]?.label ?? 'Стандарт'}
+              </span>
               {hud.bestTimeSeconds !== null && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -297,10 +625,22 @@ export function GameScreens({
           >
             <div className="pb-4 mb-1 border-b border-[#e6ddd0]/12">
               <h2 className="font-display text-3xl text-[#e6ddd0]">Пауза</h2>
-              <div className="flex items-center gap-2 text-xs text-[#8f969c] mt-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#8f969c] mt-1">
                 <span>{hud.zoneName}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    settings.difficulty === 'easy'
+                      ? 'text-[#69b88a]'
+                      : settings.difficulty === 'nightmare'
+                      ? 'text-[#d4493b]'
+                      : 'text-[#c7cbcf]'
+                  }
+                >
+                  {DIFFICULTY_META[settings.difficulty]?.label ?? 'Стандарт'}
+                </span>
               </div>
             </div>
 

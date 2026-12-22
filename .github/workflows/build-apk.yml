@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -47,6 +47,12 @@ jobs:
 
       - name: Build production web bundle
         run: npm run build
+
+      - name: Trim unused screenshots & duplicate textures from Android bundle
+        run: |
+          rm -rf dist/src/assets
+          rm -f dist/assets/aistudio/Screenshot_* dist/assets/aistudio/file_*
+          du -sh dist
 
       - name: Install Capacitor CLI & Android platform
         run: npm install --no-audit --no-fund --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
@@ -176,13 +182,42 @@ jobs:
           done
           exit 1
 
-      - name: Copy APK to friendly filename
+      - name: Copy & verify APK integrity
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk Factory13-Shift.apk
+          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_SRC"
+          cp "$APK_SRC" Factory13-Shift.apk
+          unzip -t Factory13-Shift.apk > /dev/null
+          SIZE="$(ls -lh Factory13-Shift.apk | awk '{print $5}')"
+          SHA="$(sha256sum Factory13-Shift.apk | awk '{print $1}')"
+          echo "$SHA  Factory13-Shift.apk" > Factory13-Shift.apk.sha256
+          echo "Verified Factory13-Shift.apk ($SIZE, SHA-256: $SHA)"
+          {
+            echo "### Factory13-Shift.apk"
+            echo "- Размер: **$SIZE**"
+            echo "- SHA-256: \`$SHA\`"
+            echo "- Проверка целостности ZIP/APK: **OK**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish direct APK to GitHub Release (no ZIP wrapper)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view apk-latest > /dev/null 2>&1; then
+            gh release upload apk-latest Factory13-Shift.apk Factory13-Shift.apk.sha256 --clobber
+          else
+            gh release create apk-latest Factory13-Shift.apk Factory13-Shift.apk.sha256 \
+              --title "Завод 13: Смена — Latest APK" \
+              --notes "Прямой файл Factory13-Shift.apk без ZIP-архива (обновляется автоматически после сборки)." \
+              --prerelease
+          fi
 
       - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Factory13-Shift-APK
           path: Factory13-Shift.apk
+          compression-level: 0
+          if-no-files-found: error
           retention-days: 30

@@ -42,8 +42,8 @@ export function createIndustrialEnvironment(renderer: THREE.WebGLRenderer): {
 
   // Overhead cool teal-cyan fluorescent strip bays (signature Alien: Isolation specular ribbons)
   const stripGeo = track(new THREE.BoxGeometry(10, 0.28, 1.15));
-  const coolStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.55, 4.15, 4.65) }));
-  const warmStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(5.1, 2.75, 1.12) }));
+  const coolStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 1.55, 1.75) }));
+  const warmStripMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.05, 0.45) }));
 
   for (const [x, z, rotY, isWarm] of [
     [-7.5, -6, 0, false],
@@ -61,9 +61,9 @@ export function createIndustrialEnvironment(renderer: THREE.WebGLRenderer): {
     envScene.add(m);
   }
 
-  // Fiery molten blast-furnace horizon glow on the North-East flank (rich amber reflections on wet floors!)
+  // Fiery molten blast-furnace horizon glow on the North-East flank (moody amber reflections without blinding glare)
   const furnaceGeo = track(new THREE.PlaneGeometry(16, 7.6));
-  const furnaceMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(6.2, 1.85, 0.42) }));
+  const furnaceMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.72, 0.22) }));
   const furnaceGlow = new THREE.Mesh(furnaceGeo, furnaceMat);
   furnaceGlow.position.set(17.5, 2.4, -4);
   furnaceGlow.rotation.y = -Math.PI / 2;
@@ -71,7 +71,7 @@ export function createIndustrialEnvironment(renderer: THREE.WebGLRenderer): {
 
   // Subtle crimson emergency beacon glint on the South-West wall
   const redGeo = track(new THREE.SphereGeometry(1.4, 10, 8));
-  const redMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.9, 0.34, 0.24) }));
+  const redMat = trackM(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.16, 0.12) }));
   const redBeacon = new THREE.Mesh(redGeo, redMat);
   redBeacon.position.set(-16, 4.5, 9);
   envScene.add(redBeacon);

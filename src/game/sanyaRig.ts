@@ -16,12 +16,14 @@ export type SanyaBoneKey =
   | 'leftHand'
   | 'leftHandIndex1'
   | 'leftHandIndex2'
+  | 'leftHandIndex3'
   | 'rightShoulder'
   | 'rightArm'
   | 'rightForeArm'
   | 'rightHand'
   | 'rightHandIndex1'
   | 'rightHandIndex2'
+  | 'rightHandIndex3'
   | 'leftUpLeg'
   | 'leftLeg'
   | 'leftFoot'
@@ -73,10 +75,14 @@ export interface SanyaArmIKTargets {
   rightWristRoot?: THREE.Vector3 | null;
   rightElbowPoleRoot?: THREE.Vector3;
   rightGripCurl?: number;
+  rightFingersDirRoot?: THREE.Vector3;
+  rightPalmNormalRoot?: THREE.Vector3;
   /** Desired left wrist position in player-root local space. */
   leftWristRoot?: THREE.Vector3 | null;
   leftElbowPoleRoot?: THREE.Vector3;
   leftGripCurl?: number;
+  leftFingersDirRoot?: THREE.Vector3;
+  leftPalmNormalRoot?: THREE.Vector3;
 }
 
 /**
@@ -114,6 +120,8 @@ export function normalizeBoneKey(rawName: string): SanyaBoneKey | null {
       return 'leftHandIndex1';
     case 'lefthandindex2':
       return 'leftHandIndex2';
+    case 'lefthandindex3':
+      return 'leftHandIndex3';
     case 'rightshoulder':
       return 'rightShoulder';
     case 'rightarm':
@@ -126,6 +134,8 @@ export function normalizeBoneKey(rawName: string): SanyaBoneKey | null {
       return 'rightHandIndex1';
     case 'righthandindex2':
       return 'rightHandIndex2';
+    case 'righthandindex3':
+      return 'rightHandIndex3';
     case 'leftupleg':
       return 'leftUpLeg';
     case 'leftleg':
@@ -277,6 +287,12 @@ const _parentWQInv = new THREE.Quaternion();
 const _boneWQ = new THREE.Quaternion();
 const _deltaWQ = new THREE.Quaternion();
 const _newBoneWQ = new THREE.Quaternion();
+const _qLocal = new THREE.Quaternion();
+const _basisX = new THREE.Vector3();
+const _basisY = new THREE.Vector3();
+const _basisZ = new THREE.Vector3();
+const _basisMat = new THREE.Matrix4();
+const _rootWQ = new THREE.Quaternion();
 const _defaultPoleR = new THREE.Vector3(0.42, 1.12, 0.06);
 const _defaultPoleL = new THREE.Vector3(-0.42, 1.12, 0.06);
 
@@ -420,18 +436,62 @@ export function createSanyaRigController(modelRoot: THREE.Object3D): SanyaRigCon
     entry.bone.quaternion.copy(_qTemp2);
   };
 
+  const applyBoneLocalEuler = (
+    key: SanyaBoneKey,
+    rx: number,
+    ry: number,
+    rz: number,
+  ) => {
+    const entry = bones[key];
+    if (!entry) return;
+    _eulerModel.set(rx, ry, rz, 'XYZ');
+    _qLocal.setFromEuler(_eulerModel);
+    entry.bone.quaternion.copy(entry.restLocalQ).multiply(_qLocal);
+  };
+
+  const orientHandInRootFrame = (
+    hand: THREE.Bone,
+    fingersDirRoot: THREE.Vector3,
+    palmNormalRoot: THREE.Vector3,
+    rootObj: THREE.Object3D,
+  ) => {
+    rootObj.getWorldQuaternion(_rootWQ);
+    // Billy's hand bones use local +Y along fingers, local +Z out of palm, local +X = Y x Z
+    _basisY.copy(fingersDirRoot).normalize().applyQuaternion(_rootWQ);
+    _basisZ.copy(palmNormalRoot).normalize().applyQuaternion(_rootWQ);
+    _basisX.crossVectors(_basisY, _basisZ);
+    if (_basisX.lengthSq() < 1e-6) return;
+    _basisX.normalize();
+    _basisZ.crossVectors(_basisX, _basisY).normalize();
+    _basisMat.makeBasis(_basisX, _basisY, _basisZ);
+    _newBoneWQ.setFromRotationMatrix(_basisMat);
+
+    if (hand.parent) {
+      hand.parent.updateMatrixWorld(true);
+      hand.parent.getWorldQuaternion(_parentWQ);
+      _parentWQInv.copy(_parentWQ).invert();
+      hand.quaternion.copy(_parentWQInv).multiply(_newBoneWQ);
+    } else {
+      hand.quaternion.copy(_newBoneWQ);
+    }
+    hand.updateMatrixWorld(true);
+  };
+
   const solveSideArmIK = (
     side: 'left' | 'right',
     targetRootLocal: THREE.Vector3,
     poleRootLocal: THREE.Vector3,
     gripCurl: number,
     rootObj: THREE.Object3D,
+    fingersDirRoot?: THREE.Vector3,
+    palmNormalRoot?: THREE.Vector3,
   ) => {
     const upperKey: SanyaBoneKey = side === 'right' ? 'rightArm' : 'leftArm';
     const foreKey: SanyaBoneKey = side === 'right' ? 'rightForeArm' : 'leftForeArm';
     const handKey: SanyaBoneKey = side === 'right' ? 'rightHand' : 'leftHand';
     const idx1Key: SanyaBoneKey = side === 'right' ? 'rightHandIndex1' : 'leftHandIndex1';
     const idx2Key: SanyaBoneKey = side === 'right' ? 'rightHandIndex2' : 'leftHandIndex2';
+    const idx3Key: SanyaBoneKey = side === 'right' ? 'rightHandIndex3' : 'leftHandIndex3';
 
     const upper = bones[upperKey]?.bone;
     const fore = bones[foreKey]?.bone;
@@ -455,12 +515,19 @@ export function createSanyaRigController(modelRoot: THREE.Object3D): SanyaRigCon
     aimBoneTowardWorldPoint(upper, fore, _elbowWorld);
     aimBoneTowardWorldPoint(fore, hand, _tWorld);
 
-    // Subtle palm/finger curl wrapping naturally around held flashlight or radar casing
+    if (fingersDirRoot && palmNormalRoot) {
+      orientHandInRootFrame(hand, fingersDirRoot, palmNormalRoot, rootObj);
+    }
+
+    // Curl fingers around bone-local +X axis so +Y (fingertips) bends directly INTO +Z (palm)!
     if (bones[idx1Key]) {
-      applyBoneModelEuler(idx1Key, gripCurl, 0, 0);
+      applyBoneLocalEuler(idx1Key, gripCurl * 0.72, 0, 0);
     }
     if (bones[idx2Key]) {
-      applyBoneModelEuler(idx2Key, gripCurl * 0.7, 0, 0);
+      applyBoneLocalEuler(idx2Key, gripCurl * 1.02, 0, 0);
+    }
+    if (bones[idx3Key]) {
+      applyBoneLocalEuler(idx3Key, gripCurl * 0.85, 0, 0);
     }
     hand.updateMatrixWorld(true);
   };
@@ -482,10 +549,14 @@ export function createSanyaRigController(modelRoot: THREE.Object3D): SanyaRigCon
     applyBoneModelEuler('leftForeArm', pose.leftForeArmX, 0, 0);
     applyBoneModelEuler('rightArm', pose.rightArmX, 0, pose.rightArmZ, 'XZY');
     applyBoneModelEuler('rightForeArm', pose.rightForeArmX, 0, 0);
+    if (bones.leftHand) bones.leftHand.bone.quaternion.copy(bones.leftHand.restLocalQ);
+    if (bones.rightHand) bones.rightHand.bone.quaternion.copy(bones.rightHand.restLocalQ);
     if (bones.leftHandIndex1) bones.leftHandIndex1.bone.quaternion.copy(bones.leftHandIndex1.restLocalQ);
     if (bones.leftHandIndex2) bones.leftHandIndex2.bone.quaternion.copy(bones.leftHandIndex2.restLocalQ);
+    if (bones.leftHandIndex3) bones.leftHandIndex3.bone.quaternion.copy(bones.leftHandIndex3.restLocalQ);
     if (bones.rightHandIndex1) bones.rightHandIndex1.bone.quaternion.copy(bones.rightHandIndex1.restLocalQ);
     if (bones.rightHandIndex2) bones.rightHandIndex2.bone.quaternion.copy(bones.rightHandIndex2.restLocalQ);
+    if (bones.rightHandIndex3) bones.rightHandIndex3.bone.quaternion.copy(bones.rightHandIndex3.restLocalQ);
 
     // Legs & knees
     applyBoneModelEuler('leftUpLeg', pose.leftUpLegX, 0, 0);
@@ -520,6 +591,8 @@ export function createSanyaRigController(modelRoot: THREE.Object3D): SanyaRigCon
           armIK.rightElbowPoleRoot ?? _defaultPoleR,
           armIK.rightGripCurl ?? 0.65,
           rootObj,
+          armIK.rightFingersDirRoot,
+          armIK.rightPalmNormalRoot,
         );
       }
       if (armIK.leftWristRoot) {
@@ -529,6 +602,8 @@ export function createSanyaRigController(modelRoot: THREE.Object3D): SanyaRigCon
           armIK.leftElbowPoleRoot ?? _defaultPoleL,
           armIK.leftGripCurl ?? 0.45,
           rootObj,
+          armIK.leftFingersDirRoot,
+          armIK.leftPalmNormalRoot,
         );
       }
     }

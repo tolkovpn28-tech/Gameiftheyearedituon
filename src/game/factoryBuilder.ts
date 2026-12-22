@@ -4414,7 +4414,7 @@ export function buildFactoryScene(
     pd.rotation.z = rotY;
     pd.scale.set(sx, sz, 1);
     pd.position.set(p.x, 0.012, p.z);
-    pd.receiveShadow = true;
+    pd.receiveShadow = false;
     root.add(pd);
 
     if (hasDrip) {

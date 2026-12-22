@@ -323,7 +323,18 @@ export function createPlayerBody(): PlayerBodyRig {
   const _rightPole = new THREE.Vector3();
   const _leftPole = new THREE.Vector3();
   const _handWorld = new THREE.Vector3();
+  const _handWorldQ = new THREE.Quaternion();
+  const _rootWorldQInv = new THREE.Quaternion();
+  const _handLocalQ = new THREE.Quaternion();
+  const _handAxisY = new THREE.Vector3();
+  const _handAxisZ = new THREE.Vector3();
+  const _handAxisX = new THREE.Vector3();
   const _propLocal = new THREE.Vector3();
+  const _propOffset = new THREE.Vector3();
+  const _rightFingersDir = new THREE.Vector3();
+  const _rightPalmNormal = new THREE.Vector3();
+  const _leftFingersDir = new THREE.Vector3();
+  const _leftPalmNormal = new THREE.Vector3();
   const _armIK: SanyaArmIKTargets = {};
 
   // --- TORSO (starts below collarbone so nothing clips the camera when looking forward) ---
@@ -1084,40 +1095,40 @@ export function createPlayerBody(): PlayerBodyRig {
       // Clamp IK vertical follow so arms always look natural even when looking straight down or up
       const pitchFollow = THREE.MathUtils.clamp(pitch, -0.58, 0.65);
 
-      // Right wrist IK target: clearly visible lower-right hand holding Soviet flashlight, or whips during bolt throw
+      // Right wrist IK target: lower-right palm cradling Soviet flashlight barrel, or whips during bolt throw
       if (throwing) {
         if (throwProgress < 0.32) {
           const e = 1 - Math.pow(1 - throwProgress / 0.32, 2);
           _rightWristTarget.set(
-            THREE.MathUtils.lerp(0.24, 0.27, e),
-            THREE.MathUtils.lerp(1.50, 1.61, e) - crouchDrop,
-            THREE.MathUtils.lerp(-0.26, -0.11, e),
+            THREE.MathUtils.lerp(0.25, 0.28, e),
+            THREE.MathUtils.lerp(1.485, 1.60, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.27, -0.12, e),
           );
           heldBolt.visible = true;
         } else if (throwProgress < 0.5) {
           const k = (throwProgress - 0.32) / 0.18;
           const e = k * k * (3 - 2 * k);
           _rightWristTarget.set(
-            THREE.MathUtils.lerp(0.27, 0.08, e),
-            THREE.MathUtils.lerp(1.61, 1.55, e) - crouchDrop,
-            THREE.MathUtils.lerp(-0.11, -0.29, e),
+            THREE.MathUtils.lerp(0.28, 0.08, e),
+            THREE.MathUtils.lerp(1.60, 1.54, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.12, -0.30, e),
           );
           heldBolt.visible = k < 0.38;
         } else {
           const e = (throwProgress - 0.5) / 0.5;
           _rightWristTarget.set(
-            THREE.MathUtils.lerp(0.08, 0.24, e),
-            THREE.MathUtils.lerp(1.55, 1.50, e) - crouchDrop,
-            THREE.MathUtils.lerp(-0.29, -0.26, e),
+            THREE.MathUtils.lerp(0.08, 0.25, e),
+            THREE.MathUtils.lerp(1.54, 1.485, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.30, -0.27, e),
           );
           heldBolt.visible = false;
         }
         _armIK.rightWristRoot = _rightWristTarget;
       } else if (flashlightDeploy > 0.03) {
         _rightWristTarget.set(
-          0.24 + bobX + flHideEase * 0.06,
-          1.50 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
-          -0.26 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          0.25 + bobX + flHideEase * 0.06,
+          1.485 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
+          -0.27 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.rightWristRoot = _rightWristTarget;
         heldBolt.visible = false;
@@ -1126,24 +1137,36 @@ export function createPlayerBody(): PlayerBodyRig {
         heldBolt.visible = false;
       }
 
-      // Left wrist IK target: raises CRT «МД-13» radar naturally in lower-left view
+      // Right hand orientation: classic handshake fist wrapping tightly around forward-pointing flashlight barrel
+      _rightFingersDir.set(-0.24, 0.14 + pitchFollow * 0.32, -0.96).normalize();
+      _rightPalmNormal.set(-0.96, 0.08, 0.26).normalize();
+      _armIK.rightFingersDirRoot = _rightFingersDir;
+      _armIK.rightPalmNormalRoot = _rightPalmNormal;
+
+      // Left wrist IK target: raises CRT «МД-13» radar flat in front of left palm facing the player
       if (radarDeploy > 0.03) {
         _leftWristTarget.set(
-          -0.18 + bobX * 0.7 - radHideEase * 0.06,
-          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
-          -0.25 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          -0.20 + bobX * 0.7 - radHideEase * 0.06,
+          1.475 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
+          -0.27 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
         _armIK.leftWristRoot = null;
       }
 
+      // Left hand orientation: palm flat against the back of the «МД-13» casing, fingers up, thumb gripping left bumper
+      _leftFingersDir.set(0.08, 0.94, -0.32 - pitchFollow * 0.25).normalize();
+      _leftPalmNormal.set(0.32, 0.28, 0.90).normalize();
+      _armIK.leftFingersDirRoot = _leftFingersDir;
+      _armIK.leftPalmNormalRoot = _leftPalmNormal;
+
       _rightPole.set(0.42, 1.12 - crouchDrop * 0.65, 0.08);
       _leftPole.set(-0.42, 1.12 - crouchDrop * 0.65, 0.08);
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
-      _armIK.rightGripCurl = throwing ? 0.82 : 0.78;
-      _armIK.leftGripCurl = 0.8;
+      _armIK.rightGripCurl = throwing ? 1.08 : 0.94;
+      _armIK.leftGripCurl = 0.54;
 
       // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
       sanyaRigCtrl.applyPose(
@@ -1159,41 +1182,78 @@ export function createPlayerBody(): PlayerBodyRig {
         _armIK,
       );
 
-      // Update world matrices once so live hand positions are 100% current on this exact frame!
+      // Update world matrices once so live hand positions & quaternions are 100% current on this exact frame!
       root.updateMatrixWorld(true);
+      root.getWorldQuaternion(_rootWorldQInv).invert();
 
-      // Seat heavy Soviet flashlight snugly along Billy's inner right palm/thumb crease (zero clipping!)
+      // Seat heavy Soviet flashlight barrel dead-center inside Billy's curled right palm cavity
       flGroup.visible = !throwing && flashlightDeploy > 0.03;
-      if (flGroup.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
+      if (
+        flGroup.visible &&
+        sanyaRigCtrl.getHandWorldPosition('right', _handWorld) &&
+        sanyaRigCtrl.getHandWorldQuaternion('right', _handWorldQ)
+      ) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        flGroup.position.set(_propLocal.x - 0.074, _propLocal.y + 0.024, _propLocal.z - 0.108);
+        _handLocalQ.copy(_rootWorldQInv).multiply(_handWorldQ);
+        _handAxisX.set(1, 0, 0).applyQuaternion(_handLocalQ);
+        _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
+        _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
+        flGroup.position
+          .copy(_propLocal)
+          .addScaledVector(_handAxisY, 0.082)
+          .addScaledVector(_handAxisZ, 0.044)
+          .addScaledVector(_handAxisX, 0.006);
         flGroup.rotation.set(
           THREE.MathUtils.clamp(pitch * 0.45, -0.34, 0.38) + (sprinting ? -0.14 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor,
-          0.11 + bobX * 0.9,
-          0.06,
+          0.14 + bobX * 0.9,
+          0.04,
         );
       }
 
-      // Rest live Soviet CRT radar «МД-13» cleanly on top of Billy's left palm/fingers (zero clipping!)
+      // Rest live Soviet CRT radar «МД-13» flush against Billy's left palm center (zero gap or wrist clipping!)
       radarPropGroup.visible = radarDeploy > 0.03;
-      if (radarPropGroup.visible && sanyaRigCtrl.getHandWorldPosition('left', _handWorld)) {
+      if (
+        radarPropGroup.visible &&
+        sanyaRigCtrl.getHandWorldPosition('left', _handWorld) &&
+        sanyaRigCtrl.getHandWorldQuaternion('left', _handWorldQ)
+      ) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        radarPropGroup.scale.setScalar(0.74);
-        radarPropGroup.position.set(_propLocal.x + 0.040, _propLocal.y + 0.130, _propLocal.z - 0.080);
+        _handLocalQ.copy(_rootWorldQInv).multiply(_handWorldQ);
+        _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
+        _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
+        const rScale = 0.74;
+        radarPropGroup.scale.setScalar(rScale);
         radarPropGroup.rotation.set(
-          -0.20 + THREE.MathUtils.clamp(pitch * 0.35, -0.22, 0.22) - (sprinting ? 0.12 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
+          -0.22 + THREE.MathUtils.clamp(pitch * 0.35, -0.22, 0.22) - (sprinting ? 0.12 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
           0.32 - bobX * 0.75,
           -0.04,
         );
+        // Offset by radarBody's local center (0.015, 0.015, -0.015) so the casing backplate sits flush on the palm!
+        _propOffset.set(0.015 * rScale, 0.015 * rScale, -0.015 * rScale).applyEuler(radarPropGroup.rotation);
+        radarPropGroup.position
+          .copy(_propLocal)
+          .addScaledVector(_handAxisY, 0.072)
+          .addScaledVector(_handAxisZ, 0.034)
+          .sub(_propOffset);
       }
 
-      // Position thrown M24 hex bolt at Billy's right fingertips during throw animation
-      if (heldBolt.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
+      // Position thrown M24 hex bolt inside Billy's curled right fingertips during throw animation
+      if (
+        heldBolt.visible &&
+        sanyaRigCtrl.getHandWorldPosition('right', _handWorld) &&
+        sanyaRigCtrl.getHandWorldQuaternion('right', _handWorldQ)
+      ) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        heldBolt.position.set(_propLocal.x - 0.038, _propLocal.y + 0.056, _propLocal.z - 0.115);
+        _handLocalQ.copy(_rootWorldQInv).multiply(_handWorldQ);
+        _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
+        _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
+        heldBolt.position
+          .copy(_propLocal)
+          .addScaledVector(_handAxisY, 0.095)
+          .addScaledVector(_handAxisZ, 0.036);
         heldBolt.rotation.set(Math.PI * 0.38, time * 1.4, -0.55);
       }
     } else {

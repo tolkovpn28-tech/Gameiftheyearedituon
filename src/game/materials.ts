@@ -34,9 +34,9 @@ import {
 } from './textures';
 
 export interface FactoryMaterialLibrary {
-  floor: THREE.MeshPhysicalMaterial;
-  wetAsphalt: THREE.MeshPhysicalMaterial;
-  puddleDecal: THREE.MeshPhysicalMaterial;
+  floor: THREE.MeshStandardMaterial;
+  wetAsphalt: THREE.MeshStandardMaterial;
+  puddleDecal: THREE.MeshStandardMaterial;
   wallTeal: THREE.MeshStandardMaterial;
   wallConcrete: THREE.MeshStandardMaterial;
   wallBrick: THREE.MeshStandardMaterial;
@@ -125,11 +125,11 @@ function injectWorldPosVertex(shader: THREE.WebGLProgramParametersWithUniforms) 
 }
 
 /**
- * Adds world-space macro wetness, oil grime & puddle variation to concrete floors.
- * Breaks up tiling completely: dry chalky concrete stays rough (0.90), while organic
- * damp puddles drop to near-mirror sheen reflecting sodium, teal & furnace PMREM lights!
+ * Adds lightweight world-space macro wetness, oil grime & puddle variation to concrete floors.
+ * Uses 3 fast single-octave noise lookups (no clearcoat/iridescence double-BRDF cost!) so
+ * damp puddles show calm atmospheric reflections instead of blinding sun-like specular spikes.
  */
-function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddleThreshold = 0.58) {
+function applyWetFloorShader(mat: THREE.MeshStandardMaterial, key: string, puddleThreshold = 0.58) {
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uPuddleThresh = { value: puddleThreshold };
@@ -148,34 +148,25 @@ function applyWetFloorShader(mat: THREE.MeshPhysicalMaterial, key: string, puddl
         '#include <color_fragment>',
         /* glsl */ `
         #include <color_fragment>
-        float indMacro = fnFbm2(vIndWorldPos.xz * 0.085);
-        float indMicro = fnFbm2(vIndWorldPos.xz * 0.42 + 19.3);
-        float indPuddleMask = smoothstep(uPuddleThresh, uPuddleThresh + 0.14, indMacro * 0.72 + indMicro * 0.28);
+        float indMacro = fnNoise2(vIndWorldPos.xz * 0.085);
+        float indMid = fnNoise2(vIndWorldPos.xz * 0.19 + 4.1);
+        float indMicro = fnNoise2(vIndWorldPos.xz * 0.48 + 19.3);
+        float indPuddleMask = smoothstep(uPuddleThresh, uPuddleThresh + 0.16, indMacro * 0.62 + indMid * 0.24 + indMicro * 0.14);
         // Subtle grime & oil tonal darkening breaks up repeated floor slabs
-        float indDirt = mix(0.68, 1.12, fnFbm2(vIndWorldPos.xz * 0.16 + 4.1));
+        float indDirt = mix(0.72, 1.10, indMid);
         diffuseColor.rgb *= indDirt;
-        // Wet water darkens concrete albedo physically (lower diffuse scatter when wet!)
-        diffuseColor.rgb *= mix(1.0, 0.38, indPuddleMask);
-        // Subtle cold petrol oil sheen hue inside deep puddles
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 1.04, 1.12), indPuddleMask * 0.62);
+        // Wet water darkens concrete albedo physically (lower diffuse scatter when wet)
+        diffuseColor.rgb *= mix(1.0, 0.44, indPuddleMask);
+        // Subtle cold petrol oil tint inside damp puddles
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 1.02, 1.08), indPuddleMask * 0.55);
         `,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Dry aggregate stays richly matte while organic puddles become silky dark mirrors
-        roughnessFactor = mix(max(roughnessFactor, 0.78), 0.11, indPuddleMask);
-        `,
-      )
-      .replace(
-        '#include <lights_physical_fragment>',
-        /* glsl */ `
-        #include <lights_physical_fragment>
-        #ifdef USE_CLEARCOAT
-          material.clearcoat = saturate(mix(0.0, 0.92, indPuddleMask));
-          material.clearcoatRoughness = clamp(mix(0.86, 0.065, indPuddleMask) + geometryRoughness * 0.4, 0.06, 1.0);
-        #endif
+        // Dry concrete stays matte; damp puddles stay smooth enough for moody glow without harsh sun glare
+        roughnessFactor = mix(max(roughnessFactor, 0.84), 0.30, indPuddleMask);
         `,
       );
   };
@@ -348,49 +339,39 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     albedoGain: 0.98,
   });
 
-  // Concrete floor: smooth poured Soviet concrete slabs + calm glossy puddle clearcoat sheen
-  const floor = new THREE.MeshPhysicalMaterial({
+  // Concrete floor: smooth poured Soviet concrete slabs with calm damp sheen (fast MeshStandardMaterial!)
+  const floor = new THREE.MeshStandardMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.36, 0.36),
     roughnessMap: floorTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.05,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.24,
-    envMapIntensity: 1.18,
+    metalness: 0.04,
+    envMapIntensity: 0.55,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v7', 0.52);
+  applyWetFloorShader(floor, 'ind_wet_floor_v8', 0.54);
 
   // Rain-slick cracked exterior asphalt road
-  const wetAsphalt = new THREE.MeshPhysicalMaterial({
+  const wetAsphalt = new THREE.MeshStandardMaterial({
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
-    normalScale: new THREE.Vector2(0.48, 0.48),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: asphaltTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.06,
-    clearcoat: 0.46,
-    clearcoatRoughness: 0.25,
-    envMapIntensity: 1.15,
+    metalness: 0.04,
+    envMapIntensity: 0.52,
   });
-  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v6', 0.54);
+  applyWetFloorShader(wetAsphalt, 'ind_wet_asphalt_v7', 0.56);
 
-  // Smooth standing oil/water puddle decal with calm sheen (no harsh mirror aliasing)
-  const puddleDecal = new THREE.MeshPhysicalMaterial({
-    color: 0x0b151b,
+  // Standing oil/water puddle decal: calm dark wet sheen (no clearcoat/iridescence GPU stall or blinding glare!)
+  const puddleDecal = new THREE.MeshStandardMaterial({
+    color: 0x0c161c,
     alphaMap: puddleDecalTex,
     transparent: true,
-    opacity: 0.78,
-    roughness: 0.09,
-    metalness: 0.34,
-    clearcoat: 0.90,
-    clearcoatRoughness: 0.07,
-    iridescence: 0.42,
-    iridescenceIOR: 1.36,
-    iridescenceThicknessMinimum: 200,
-    iridescenceThicknessMaximum: 480,
-    envMapIntensity: 2.0,
+    opacity: 0.72,
+    roughness: 0.28,
+    metalness: 0.14,
+    envMapIntensity: 0.42,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,

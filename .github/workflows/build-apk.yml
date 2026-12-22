@@ -123,11 +123,58 @@ jobs:
                               target.write_bytes(src_icon.read_bytes())
           PYEOF
 
+      - name: Cache Gradle packages & wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-cap7-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle', 'capacitor.config.json') }}
+          restore-keys: |
+            gradle-cap7-${{ runner.os }}-
+
+      - name: Configure Gradle Maven Central mirror (avoid HTTP 429)
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" << 'EOF'
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+          def rewriteRepo = { repo ->
+              if (repo instanceof MavenArtifactRepository) {
+                  def u = repo.url.toString()
+                  if (u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2')) {
+                      repo.url = new URI(mirrorUrl)
+                  }
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.all(rewriteRepo)
+              settings.dependencyResolutionManagement.repositories.all(rewriteRepo)
+          }
+
+          gradle.allprojects { proj ->
+              proj.buildscript.repositories.all(rewriteRepo)
+              proj.repositories.all(rewriteRepo)
+          }
+          EOF
+
       - name: Make Gradle wrapper executable & assemble debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          for attempt in 1 2 3; do
+            echo "Gradle assembleDebug attempt $attempt/3..."
+            if ./gradlew assembleDebug --no-daemon --stacktrace --max-workers=2; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ]; then
+              echo "Removing mirror init script for final fallback attempt..."
+              rm -f "$HOME/.gradle/init.d/maven-mirror.gradle"
+            fi
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Copy APK to friendly filename
         run: |

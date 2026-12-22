@@ -777,6 +777,77 @@ export function createPlayerBody(): PlayerBodyRig {
   let flashlightDeploy = 1;
   let radarDeploy = 1;
 
+  const buildStaticRadarBg = (powerOn: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext('2d')!;
+    const cx = 128;
+    const cy = 128;
+    const outerR = 108;
+
+    g.fillStyle = '#020f09';
+    g.fillRect(0, 0, 256, 256);
+    const bgGrad = g.createRadialGradient(cx, cy, 8, cx, cy, 126);
+    bgGrad.addColorStop(0, powerOn ? 'rgba(34, 124, 78, 0.28)' : 'rgba(20, 96, 56, 0.26)');
+    bgGrad.addColorStop(0.68, 'rgba(4, 30, 17, 0.42)');
+    bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
+    g.fillStyle = bgGrad;
+    g.fillRect(0, 0, 256, 256);
+
+    g.strokeStyle = 'rgba(84, 228, 142, 0.22)';
+    g.lineWidth = 1.2;
+    for (const r of [36, 72]) {
+      g.setLineDash([4, 4]);
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.setLineDash([]);
+    g.strokeStyle = 'rgba(98, 240, 156, 0.38)';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.arc(cx, cy, outerR, 0, Math.PI * 2);
+    g.stroke();
+
+    g.strokeStyle = 'rgba(84, 228, 142, 0.16)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(cx, cy - outerR); g.lineTo(cx, cy + outerR);
+    g.moveTo(cx - outerR, cy); g.lineTo(cx + outerR, cy);
+    g.stroke();
+
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const major = deg % 90 === 0;
+      const mid = deg % 45 === 0;
+      const inner = major ? outerR - 9 : mid ? outerR - 6 : outerR - 3.5;
+      g.strokeStyle = major ? 'rgba(130, 252, 178, 0.65)' : 'rgba(90, 225, 145, 0.28)';
+      g.lineWidth = major ? 1.8 : 1.0;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      g.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+      g.stroke();
+    }
+    return c;
+  };
+  const staticRadarBgNormal = buildStaticRadarBg(false);
+  const staticRadarBgPower = buildStaticRadarBg(true);
+
+  const staticRadarOverlay = document.createElement('canvas');
+  staticRadarOverlay.width = 256;
+  staticRadarOverlay.height = 256;
+  {
+    const g = staticRadarOverlay.getContext('2d')!;
+    g.strokeStyle = 'rgba(210, 255, 230, 0.08)';
+    g.lineWidth = 10;
+    g.beginPath();
+    g.arc(128, 128, 90, -Math.PI * 0.85, -Math.PI * 0.58);
+    g.stroke();
+    g.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    for (let y = 0; y < 256; y += 4) g.fillRect(0, y, 256, 1.4);
+  }
+
   let lastRadarDrawTime = -1;
   const drawRadarScreen = (time: number, feed?: PlayerRadarFeed) => {
     const ctx = radarCtx;
@@ -789,61 +860,14 @@ export function createPlayerBody(): PlayerBodyRig {
     const cy = 128;
     const outerR = 108;
 
-    // Deep P39 CRT phosphor dark glass background
-    ctx.fillStyle = '#020f09';
-    ctx.fillRect(0, 0, 256, 256);
-    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 126);
-    bgGrad.addColorStop(0, powerOn ? 'rgba(34, 124, 78, 0.28)' : 'rgba(20, 96, 56, 0.26)');
-    bgGrad.addColorStop(0.68, 'rgba(4, 30, 17, 0.42)');
-    bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Subtle concentric range rings (15м / 30м / 45м) & fine crosshair axes
-    ctx.save();
-    ctx.strokeStyle = 'rgba(84, 228, 142, 0.22)';
-    ctx.lineWidth = 1.2;
-    for (const r of [36, 72]) {
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    ctx.strokeStyle = 'rgba(98, 240, 156, 0.38)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(84, 228, 142, 0.16)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - outerR); ctx.lineTo(cx, cy + outerR);
-    ctx.moveTo(cx - outerR, cy); ctx.lineTo(cx + outerR, cy);
-    ctx.stroke();
-
-    // Fine outer compass/azimuth degree tick marks (every 15°, bold at 45°/90°)
-    for (let deg = 0; deg < 360; deg += 15) {
-      const a = (deg * Math.PI) / 180;
-      const major = deg % 90 === 0;
-      const mid = deg % 45 === 0;
-      const inner = major ? outerR - 9 : mid ? outerR - 6 : outerR - 3.5;
-      ctx.strokeStyle = major ? 'rgba(130, 252, 178, 0.65)' : 'rgba(90, 225, 145, 0.28)';
-      ctx.lineWidth = major ? 1.8 : 1.0;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
-      ctx.stroke();
-    }
-    ctx.restore();
+    ctx.drawImage(powerOn ? staticRadarBgPower : staticRadarBgNormal, 0, 0);
 
     // Smooth layered real-radar phosphor persistence trail (~1.55 rad exponential afterglow)
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(sweep - Math.PI * 0.5);
     const trailArc = 1.55;
-    const slices = 22;
+    const slices = 14;
     for (let i = 0; i < slices; i++) {
       const t0 = i / slices;
       const t1 = (i + 1) / slices;
@@ -973,13 +997,6 @@ export function createPlayerBody(): PlayerBodyRig {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle diagonal CRT glass reflection arc
-    ctx.strokeStyle = 'rgba(210, 255, 230, 0.08)';
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 90, -Math.PI * 0.85, -Math.PI * 0.58);
-    ctx.stroke();
-
     // EMI static interference bars when Denis stalks close!
     if (danger > 0.35) {
       const nBars = Math.floor(danger * 6);
@@ -990,9 +1007,8 @@ export function createPlayerBody(): PlayerBodyRig {
       }
     }
 
-    // Delicate CRT scanlines + Soviet «МД-13» & range/status readout
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-    for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 256, 1.4);
+    // Pre-rendered CRT glass reflection arc + delicate scanlines overlay
+    ctx.drawImage(staticRadarOverlay, 0, 0);
 
     ctx.font = 'bold 17px monospace';
     ctx.fillStyle = danger > 0.5 ? '#ff7c63' : '#94f7ba';

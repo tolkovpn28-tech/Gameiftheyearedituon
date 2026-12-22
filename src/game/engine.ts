@@ -438,6 +438,12 @@ export class FactoryGameEngine {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 0;
+  private shadowFrameCounter = 0;
+  private lastShadowPhase: GamePhase | null = null;
+  private particleUpdateAccum = 0;
+  private cachedRadarBlips: RadarBlip[] = [];
+  private lastRadarBlipsTime = -1;
+  private readonly emptyBlips: RadarBlip[] = [];
 
   constructor(
     container: HTMLElement,
@@ -481,6 +487,8 @@ export class FactoryGameEngine {
       this.settings.shadowsEnabled &&
       (this.isTouchHardware ? this.settings.quality === 'high' : this.settings.quality !== 'low');
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
@@ -765,7 +773,7 @@ export class FactoryGameEngine {
 
     // Low-resolution calibrated bloom (only enabled on desktop High quality)
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w * 0.32)), Math.max(1, Math.floor(h * 0.32))),
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.25)), Math.max(1, Math.floor(h * 0.25))),
       0.18,
       0.38,
       0.88,
@@ -1639,6 +1647,9 @@ export class FactoryGameEngine {
         (this.isTouchHardware ? next.quality === 'high' : next.quality !== 'low');
       this.renderer.shadowMap.enabled = allowShadow;
       this.flashlight.castShadow = allowShadow;
+      if (allowShadow) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
       if (this.composer) {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
@@ -1743,7 +1754,7 @@ export class FactoryGameEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.45)), Math.max(1, Math.floor(h * 0.45)));
+      this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.25)), Math.max(1, Math.floor(h * 0.25)));
     }
     if (this.postPass) {
       this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
@@ -3403,6 +3414,13 @@ export class FactoryGameEngine {
     const throwProgress = this.throwAnimActive
       ? Math.min(1, this.throwAnimTime / this.throwAnimDuration)
       : 0;
+    const showHandheldRadar = this.radarEquipped && !this.mapExpanded;
+    if (showHandheldRadar && this.phase === 'playing') {
+      if (this.lastRadarBlipsTime < 0 || this.simTime - this.lastRadarBlipsTime >= 0.08) {
+        this.lastRadarBlipsTime = this.simTime;
+        this.cachedRadarBlips = this.buildRadarBlips();
+      }
+    }
     this.playerBody.update(
       this.simTime,
       this.playerX,
@@ -3416,13 +3434,13 @@ export class FactoryGameEngine {
       !this.hidingLocker && this.phase === 'playing',
       this.headBobPhase,
       {
-        blips: this.phase === 'playing' ? this.buildRadarBlips() : [],
+        blips: this.phase === 'playing' && showHandheldRadar ? this.cachedRadarBlips : this.emptyBlips,
         sweepAngle: this.radarSweepAngle,
         danger: this.denisDanger,
         denisDist: Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
         powerRestored: this.powerRestored,
       },
-      this.radarEquipped && !this.mapExpanded,
+      showHandheldRadar,
       throwProgress,
       dt,
     );
@@ -3617,38 +3635,59 @@ export class FactoryGameEngine {
         dt,
       );
     }
-    this.factory.blastDoorRigs.forEach((rig) => {
-      const def = this.map.blastDoors.find((d) => d.id === rig.id);
-      const targetY = def?.open ? rig.openY : rig.closedY;
-      rig.panel.position.y = THREE.MathUtils.damp(rig.panel.position.y, targetY, 2.8, dt);
-    });
+    for (let i = 0; i < this.factory.blastDoorRigs.length; i++) {
+      const rig = this.factory.blastDoorRigs[i];
+      let isOpen = false;
+      for (let j = 0; j < this.map.blastDoors.length; j++) {
+        if (this.map.blastDoors[j].id === rig.id) {
+          isOpen = this.map.blastDoors[j].open;
+          break;
+        }
+      }
+      const targetY = isOpen ? rig.openY : rig.closedY;
+      if (Math.abs(rig.panel.position.y - targetY) > 0.002) {
+        rig.panel.position.y = THREE.MathUtils.damp(rig.panel.position.y, targetY, 2.8, dt);
+      }
+    }
     // Animate KIPiA puzzle valve handwheels, safe door, glowing gear & spinning mechanism cogwheels
-    this.factory.valveRigs.forEach((rig) => {
-      rig.currentAngle = THREE.MathUtils.damp(rig.currentAngle, rig.targetAngle, 9, dt);
-      rig.wheel.rotation.z = rig.currentAngle;
-    });
+    for (const rig of this.factory.valveRigs.values()) {
+      if (Math.abs(rig.currentAngle - rig.targetAngle) > 0.002) {
+        rig.currentAngle = THREE.MathUtils.damp(rig.currentAngle, rig.targetAngle, 9, dt);
+        rig.wheel.rotation.z = rig.currentAngle;
+      }
+    }
     const safeTargetY = this.puzzleSolved ? 1.55 : 0;
-    this.factory.puzzleSafeDoor.position.y = THREE.MathUtils.damp(
-      this.factory.puzzleSafeDoor.position.y,
-      safeTargetY,
-      3.5,
-      dt,
-    );
+    if (Math.abs(this.factory.puzzleSafeDoor.position.y - safeTargetY) > 0.002) {
+      this.factory.puzzleSafeDoor.position.y = THREE.MathUtils.damp(
+        this.factory.puzzleSafeDoor.position.y,
+        safeTargetY,
+        3.5,
+        dt,
+      );
+    }
     if (this.factory.puzzleGearMesh.visible) {
       this.factory.puzzleGearMesh.rotation.z += dt * 1.1;
     }
     if (this.eastUnlocked) {
       this.mechSpinSpeed = THREE.MathUtils.damp(this.mechSpinSpeed, 1.8, 2.0, dt);
-      this.factory.puzzleMechGears.forEach((g, idx) => {
-        g.rotation.x += dt * this.mechSpinSpeed * (idx === 0 ? 1 : -1);
-      });
+      for (let idx = 0; idx < this.factory.puzzleMechGears.length; idx++) {
+        this.factory.puzzleMechGears[idx].rotation.x += dt * this.mechSpinSpeed * (idx === 0 ? 1 : -1);
+      }
       this.factory.puzzleMechInsertedGear.rotation.x += dt * this.mechSpinSpeed;
     }
-    this.factory.relayRigs.forEach((rig, id) => {
-      const rel = this.map.relays.find((r) => r.id === id);
-      const targetRot = rel?.active ? 0.62 : -0.58;
-      rig.lever.rotation.x = THREE.MathUtils.damp(rig.lever.rotation.x, targetRot, 7, dt);
-    });
+    for (const [id, rig] of this.factory.relayRigs) {
+      let active = false;
+      for (let j = 0; j < this.map.relays.length; j++) {
+        if (this.map.relays[j].id === id) {
+          active = Boolean(this.map.relays[j].active);
+          break;
+        }
+      }
+      const targetRot = active ? 0.62 : -0.58;
+      if (Math.abs(rig.lever.rotation.x - targetRot) > 0.002) {
+        rig.lever.rotation.x = THREE.MathUtils.damp(rig.lever.rotation.x, targetRot, 7, dt);
+      }
+    }
     if (this.trapArmed && !this.denisKilled) {
       this.factory.pressArcGroup.visible = Math.sin(this.simTime * 42) > -0.35;
       this.factory.pressArcGroup.rotation.y += dt * 7.5;
@@ -3666,13 +3705,15 @@ export class FactoryGameEngine {
     }
 
     // Animate locker doors
-    this.factory.lockerRigs.forEach((rig) => {
-      rig.openAmount = THREE.MathUtils.damp(rig.openAmount, rig.targetOpen, 8, dt);
-      rig.doorPivot.rotation.y = -rig.openAmount * 1.6;
-    });
+    for (const rig of this.factory.lockerRigs.values()) {
+      if (Math.abs(rig.openAmount - rig.targetOpen) > 0.002) {
+        rig.openAmount = THREE.MathUtils.damp(rig.openAmount, rig.targetOpen, 8, dt);
+        rig.doorPivot.rotation.y = -rig.openAmount * 1.6;
+      }
+    }
 
     // Animate retro cassette tape decks (spinning reels + pulsing LED when active)
-    this.factory.tapeRigs.forEach((rig) => {
+    for (const rig of this.factory.tapeRigs.values()) {
       if (rig.playing) {
         rig.reelL.rotation.y += dt * 3.5;
         rig.reelR.rotation.y += dt * 3.5;
@@ -3680,28 +3721,54 @@ export class FactoryGameEngine {
       } else {
         rig.ledMat.emissiveIntensity = 1.4 + Math.sin(this.simTime * 2.8) * 0.9;
       }
-    });
-
-    // Rising steam plumes
-    const steamAttr = this.factory.steamParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const sArr = steamAttr.array as Float32Array;
-    for (let i = 0; i < this.factory.steamData.length; i++) {
-      const p = this.factory.steamData[i];
-      p.life += dt;
-      if (p.life >= p.maxLife) p.life -= p.maxLife;
-      const t = p.life / p.maxLife;
-      sArr[i * 3] = p.ox + p.dx * t * 3.4 + Math.sin(this.simTime + i) * 0.35 * t;
-      sArr[i * 3 + 1] = p.oy + p.dy * t * 3.8;
-      sArr[i * 3 + 2] = p.oz + p.dz * t * 3.4 + Math.cos(this.simTime + i) * 0.35 * t;
     }
-    steamAttr.needsUpdate = true;
+
+    // Throttle steam & ember GPU vertex buffer uploads to ~30Hz (keeps identical motion speed)
+    this.particleUpdateAccum += dt;
+    if (this.particleUpdateAccum >= 0.032) {
+      const pDt = this.particleUpdateAccum;
+      this.particleUpdateAccum = 0;
+
+      // Rising steam plumes
+      const steamAttr = this.factory.steamParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const sArr = steamAttr.array as Float32Array;
+      for (let i = 0; i < this.factory.steamData.length; i++) {
+        const p = this.factory.steamData[i];
+        p.life += pDt;
+        if (p.life >= p.maxLife) p.life -= p.maxLife;
+        const t = p.life / p.maxLife;
+        sArr[i * 3] = p.ox + p.dx * t * 3.4 + Math.sin(this.simTime + i) * 0.35 * t;
+        sArr[i * 3 + 1] = p.oy + p.dy * t * 3.8;
+        sArr[i * 3 + 2] = p.oz + p.dz * t * 3.4 + Math.cos(this.simTime + i) * 0.35 * t;
+      }
+      steamAttr.needsUpdate = true;
+
+      // Rising glowing molten embers around the blast furnaces
+      const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const eArr = emberAttr.array as Float32Array;
+      for (let i = 0; i < this.factory.emberData.length; i++) {
+        const e = this.factory.emberData[i];
+        e.life += pDt;
+        if (e.life >= e.maxLife) e.life -= e.maxLife;
+        const t = e.life / e.maxLife;
+        const swirl = this.simTime * 0.9 + i * 1.37;
+        eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
+        eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
+        eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
+      }
+      emberAttr.needsUpdate = true;
+    }
 
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
 
-    // Slow drifting industrial floor smoke & mist haze
+    // Slow drifting industrial floor smoke & mist haze (distance-culled beyond fog visibility)
+    const smokeCullSq = 48 * 48;
     for (let i = 0; i < this.factory.smokeSprites.length; i++) {
       const sm = this.factory.smokeSprites[i];
+      const dx = sm.ox - cx;
+      const dz = sm.oz - cz;
+      if (dx * dx + dz * dz > smokeCullSq) continue;
       const t = this.simTime * sm.speed + sm.phase;
       sm.sprite.position.set(
         sm.ox + Math.sin(t) * sm.driftAmp,
@@ -3713,29 +3780,18 @@ export class FactoryGameEngine {
       sm.mat.opacity = sm.baseOpacity * (0.85 + Math.sin(t * 0.9) * 0.15);
     }
 
-    // Rising glowing molten embers around the blast furnaces
-    const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const eArr = emberAttr.array as Float32Array;
-    for (let i = 0; i < this.factory.emberData.length; i++) {
-      const e = this.factory.emberData[i];
-      e.life += dt;
-      if (e.life >= e.maxLife) e.life -= e.maxLife;
-      const t = e.life / e.maxLife;
-      const swirl = this.simTime * 0.9 + i * 1.37;
-      eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
-      eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
-      eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
-    }
-    emberAttr.needsUpdate = true;
-
     // Rotating amber/crimson industrial warning beacons
     for (let i = 0; i < this.factory.rotatingBeacons.length; i++) {
       const b = this.factory.rotatingBeacons[i];
       b.spinner.rotation.y = this.simTime * b.speed + b.phase;
     }
 
-    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples!
+    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples (distance-culled)
+    const dripCullSq = 38 * 38;
     for (const wd of this.factory.waterDrips) {
+      const dx = wd.drop.position.x - cx;
+      const dz = wd.drop.position.z - cz;
+      if (dx * dx + dz * dz > dripCullSq) continue;
       wd.phase = (wd.phase + dt * wd.speed) % 1;
       if (wd.phase < 0.62) {
         const f = wd.phase / 0.62;
@@ -3751,50 +3807,65 @@ export class FactoryGameEngine {
       }
     }
 
-    // Electrical spark bursts (share 1 dynamic spark pool light for max FPS)
+    // Electrical spark bursts (share 1 dynamic spark pool light; distance-culled & dirty-uploaded)
     let bestSparkIntensity = 0;
     let bestSparkOrigin: THREE.Vector3 | null = null;
+    const sparkCullSq = 45 * 45;
     for (const sys of this.factory.sparkSystems) {
+      const sdx = sys.origin.x - cx;
+      const sdz = sys.origin.z - cz;
+      const near = sdx * sdx + sdz * sdz <= sparkCullSq;
       sys.timer -= dt;
+      let dirty = false;
       if (sys.timer <= 0) {
         sys.timer = 1.6 + Math.random() * 3.4;
-        sys.burstIntensity = 18;
-        const prox = Math.max(0, 1 - Math.hypot(sys.origin.x - this.playerX, sys.origin.z - this.playerZ) / 22);
-        if (this.phase === 'playing') this.audio.playSparkBurst(prox);
-        for (let i = 0; i < sys.life.length; i++) {
-          sys.life[i] = 0.25 + Math.random() * 0.45;
-          sys.positions[i * 3] = sys.origin.x;
-          sys.positions[i * 3 + 1] = sys.origin.y;
-          sys.positions[i * 3 + 2] = sys.origin.z;
-          sys.velocities[i * 3] = sys.dir.x * (1.8 + Math.random() * 2.5) + (Math.random() - 0.5) * 3.5;
-          sys.velocities[i * 3 + 1] = 0.8 + Math.random() * 2.8;
-          sys.velocities[i * 3 + 2] = sys.dir.z * (1.8 + Math.random() * 2.5) + (Math.random() - 0.5) * 3.5;
+        if (near) {
+          sys.burstIntensity = 18;
+          const prox = Math.max(0, 1 - Math.hypot(sys.origin.x - this.playerX, sys.origin.z - this.playerZ) / 22);
+          if (this.phase === 'playing') this.audio.playSparkBurst(prox);
+          for (let i = 0; i < sys.life.length; i++) {
+            sys.life[i] = 0.25 + Math.random() * 0.45;
+            sys.positions[i * 3] = sys.origin.x;
+            sys.positions[i * 3 + 1] = sys.origin.y;
+            sys.positions[i * 3 + 2] = sys.origin.z;
+            sys.velocities[i * 3] = sys.dir.x * (1.8 + Math.random() * 2.5) + (Math.random() - 0.5) * 3.5;
+            sys.velocities[i * 3 + 1] = 0.8 + Math.random() * 2.8;
+            sys.velocities[i * 3 + 2] = sys.dir.z * (1.8 + Math.random() * 2.5) + (Math.random() - 0.5) * 3.5;
+          }
+          dirty = true;
         }
       }
-      sys.burstIntensity = THREE.MathUtils.damp(sys.burstIntensity, 0, 14, dt);
-      if (sys.flashMat && sys.flashSprite) {
-        const fk = Math.min(1, sys.burstIntensity / 12);
-        sys.flashMat.opacity = fk * fk * 0.92;
-        const fs = 0.65 + fk * 0.95;
-        sys.flashSprite.scale.set(fs, fs, 1);
+      if (!near && sys.burstIntensity <= 0.01 && !dirty) continue;
+      if (sys.burstIntensity > 0.01) {
+        sys.burstIntensity = THREE.MathUtils.damp(sys.burstIntensity, 0, 14, dt);
+        if (sys.burstIntensity <= 0.01) sys.burstIntensity = 0;
+        if (sys.flashMat && sys.flashSprite) {
+          const fk = Math.min(1, sys.burstIntensity / 12);
+          sys.flashMat.opacity = fk * fk * 0.92;
+          const fs = 0.65 + fk * 0.95;
+          sys.flashSprite.scale.set(fs, fs, 1);
+        }
       }
       if (sys.burstIntensity > bestSparkIntensity) {
         bestSparkIntensity = sys.burstIntensity;
         bestSparkOrigin = sys.origin;
       }
-      const attr = sys.points.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < sys.life.length; i++) {
         if (sys.life[i] > 0) {
+          dirty = true;
           sys.life[i] -= dt;
           sys.velocities[i * 3 + 1] -= 9.5 * dt;
           sys.positions[i * 3] += sys.velocities[i * 3] * dt;
           sys.positions[i * 3 + 1] = Math.max(0.05, sys.positions[i * 3 + 1] + sys.velocities[i * 3 + 1] * dt);
           sys.positions[i * 3 + 2] += sys.velocities[i * 3 + 2] * dt;
-        } else {
+        } else if (sys.positions[i * 3 + 1] > -10) {
+          dirty = true;
           sys.positions[i * 3 + 1] = -20;
         }
       }
-      attr.needsUpdate = true;
+      if (dirty) {
+        (sys.points.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      }
     }
 
     // Update thrown-bolt metallic concrete impact sparks
@@ -4271,7 +4342,7 @@ export class FactoryGameEngine {
           : null,
       radarMode: this.radarMode,
       mapExpanded: this.mapExpanded,
-      radarBlips: this.phase === 'playing' ? this.buildRadarBlips() : [],
+      radarBlips: this.emptyBlips,
       radarSweepAngle: this.radarSweepAngle,
       mapData: showMap && tgt
         ? {
@@ -4932,9 +5003,21 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
     }
 
-    // Toggle flashlight node visibility so Three.js skips its full shadow-map pass during cutscenes/menu/off
+    // Toggle flashlight node visibility and throttle shadow-map re-renders (massive GPU win at high Hz / mobile)
     const flashActive = this.flashlight.intensity > 0.01;
     this.flashlight.visible = flashActive;
+    if (this.renderer.shadowMap.enabled) {
+      if (this.lastShadowPhase !== this.phase) {
+        this.lastShadowPhase = this.phase;
+        this.renderer.shadowMap.needsUpdate = true;
+      } else if (flashActive) {
+        this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 6;
+        const shadowStride = this.isTouchHardware ? 3 : 2;
+        if (this.shadowFrameCounter % shadowStride === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+      }
+    }
 
     // Sync volumetric flashlight dust shaft cone with actual flashlight intensity (cutscenes, flicker, EMI!)
     const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 155, 0, 1.35);
@@ -4944,8 +5027,22 @@ export class FactoryGameEngine {
       this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 
-    // Update post shader uniforms
-    if (this.postPass) {
+    // Decide whether EffectComposer is needed this frame (bypass on low/mobile or when post-FX are off)
+    const hasPostFx =
+      this.shouldEnableBloom() ||
+      this.settings.fisheye ||
+      this.settings.filmGrain >= 0.01 ||
+      this.settings.vignette >= 0.01;
+    const useComposer =
+      !this.isSoftwareGl &&
+      Boolean(this.composer) &&
+      (this.phase === 'jumpscare' ||
+        (this.settings.quality !== 'low' &&
+          !(this.isTouchHardware && this.settings.quality !== 'high') &&
+          hasPostFx));
+
+    // Update post shader uniforms only when composer will run
+    if (useComposer && this.postPass) {
       this.postPass.uniforms.uTime.value = this.simTime;
       this.postPass.uniforms.uDanger.value =
         this.phase === 'jumpscare' || this.phase === 'caught' ? 1.0 : this.denisDanger;
@@ -4960,15 +5057,15 @@ export class FactoryGameEngine {
     }
 
     // Render frame
-    if (!this.isSoftwareGl && this.composer) {
+    if (useComposer && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
 
-    // Emit HUD at ~15Hz (ultra-fast ~45Hz during jumpscare for instantaneous slap flash & cracks!)
+    // Emit HUD at ~10Hz (ultra-fast ~45Hz during jumpscare for instantaneous slap flash & cracks!)
     this.hudEmitAccum += dt;
-    const emitInterval = this.phase === 'jumpscare' ? 0.022 : 0.066;
+    const emitInterval = this.phase === 'jumpscare' ? 0.022 : 0.1;
     if (this.hudEmitAccum >= emitInterval) {
       this.hudEmitAccum = 0;
       this.emitHud();

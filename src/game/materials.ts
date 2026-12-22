@@ -242,8 +242,12 @@ function applyCeilingWeatheringShader(mat: THREE.MeshStandardMaterial) {
   };
 }
 
-export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMaterialLibrary {
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+export function createFactoryMaterials(
+  renderer: THREE.WebGLRenderer,
+  isTouchHardware = false,
+): FactoryMaterialLibrary {
+  const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
+  const anisotropy = isTouchHardware ? Math.min(2, maxAniso) : Math.min(4, maxAniso);
 
   const floorTex = createWetConcreteTextures(anisotropy);
   const asphaltTex = createWetAsphaltTextures(anisotropy);

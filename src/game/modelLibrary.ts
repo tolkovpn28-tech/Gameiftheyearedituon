@@ -96,7 +96,7 @@ function normalizeModelGroup(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.castShadow = allowCastShadow;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = !isTouchHardware;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const upgraded = mats.map((m) => {
@@ -261,7 +261,7 @@ function splitTrashCans(
       anisotropy,
       isSoftwareGl,
       isTouchHardware,
-      1.15,
+      0.60,
       true,
       'trash_can',
     );
@@ -273,7 +273,7 @@ function splitTrashCans(
       anisotropy,
       isSoftwareGl,
       isTouchHardware,
-      1.1,
+      0.58,
       true,
       'trash_can_rust',
     );
@@ -289,7 +289,7 @@ export async function loadFactoryModels(
   isTouchHardware = false,
 ): Promise<ModelAssetPack> {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(2, maxAniso) : Math.min(4, maxAniso);
   const gltfLoader = new GLTFLoader();
   const texLoader = new THREE.TextureLoader();
 
@@ -313,8 +313,8 @@ export async function loadFactoryModels(
             key === 'crowbar' ||
             key === 'cross_pein_hammer' ||
             key === 'sledgehammer'
-              ? 1.45
-              : 1.2;
+              ? 0.72
+              : 0.62;
           const norm = normalizeModelGroup(
             gltf.scene,
             anisotropy,

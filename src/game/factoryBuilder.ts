@@ -18,6 +18,9 @@ export interface AnimatedLightEntry {
   haloMat?: THREE.SpriteMaterial;
   coneMat?: THREE.ShaderMaterial;
   poolMat?: THREE.MeshBasicMaterial;
+  haloObj?: THREE.Object3D;
+  coneObj?: THREE.Object3D;
+  poolObj?: THREE.Object3D;
   baseHaloOpacity?: number;
   baseConeOpacity?: number;
   basePoolOpacity?: number;
@@ -162,6 +165,13 @@ export interface BuiltFactory {
     cooldown: number;
     burstTimer: number;
   }>;
+  cullables: Array<{
+    obj: THREE.Object3D;
+    x: number;
+    z: number;
+    maxDist2: number;
+    touchMaxDist2: number;
+  }>;
   applyLoadedModels: (pack: ModelAssetPack) => void;
   dispose: () => void;
 }
@@ -188,6 +198,22 @@ export function buildFactoryScene(
   // Progressive GLTF upgrade registries (colliders & gameplay remain instant and synchronous!)
   const modelUpgradeHooks: Array<(pack: ModelAssetPack) => void> = [];
   const cabinetFaceMats: THREE.MeshStandardMaterial[] = [];
+  const cullables: BuiltFactory['cullables'] = [];
+  const registerCullable = (
+    obj: THREE.Object3D,
+    x: number,
+    z: number,
+    desktopDist: number,
+    touchDist: number,
+  ) => {
+    cullables.push({
+      obj,
+      x,
+      z,
+      maxDist2: desktopDist * desktopDist,
+      touchMaxDist2: touchDist * touchDist,
+    });
+  };
   let modelsApplied = false;
 
   // Shared high-craft PBR industrial materials (owned & disposed by FactoryMaterialLibrary)
@@ -323,7 +349,7 @@ export function buildFactoryScene(
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       }),
     );
 
@@ -2052,6 +2078,7 @@ export function buildFactoryScene(
         tbClone.position.set(-0.58, 0.97, -0.1);
         tbClone.rotation.y = 0.14;
         wg.add(tbClone);
+        registerCullable(tbClone, wx, wz, 28, 19);
       }
       const pwAsset = pack.models.pipe_wrench;
       if (pwAsset) {
@@ -2059,6 +2086,7 @@ export function buildFactoryScene(
         pwClone.position.set(0.18, 0.995, 0.12);
         pwClone.rotation.set(Math.PI / 2, 0, 0.85);
         wg.add(pwClone);
+        registerCullable(pwClone, wx, wz, 20, 13);
       }
       const hmAsset = pack.models.cross_pein_hammer;
       if (hmAsset) {
@@ -2066,6 +2094,7 @@ export function buildFactoryScene(
         hmClone.position.set(0.45, 0.99, -0.18);
         hmClone.rotation.set(Math.PI / 2, 0, -0.45);
         wg.add(hmClone);
+        registerCullable(hmClone, wx, wz, 20, 13);
       }
     });
     root.add(wg);
@@ -2989,6 +3018,7 @@ export function buildFactoryScene(
       b.position.set(p.x, 0, p.z);
       b.rotation.y = i * 1.1;
       root.add(b);
+      registerCullable(b, p.x, p.z, 38, 25);
     });
   });
 
@@ -3035,12 +3065,14 @@ export function buildFactoryScene(
       bot.position.set(p.x, 0, p.z);
       bot.rotation.y = ry;
       root.add(bot);
+      registerCullable(bot, p.x, p.z, 38, 25);
       // Stack a second slightly offset crate for authentic warehouse silhouette
       if (i % 2 === 0) {
         const top = cloneNormalizedModel(crateAsset, s * 0.92);
         top.position.set(p.x + 0.04, h * s, p.z - 0.03);
         top.rotation.y = ry + 0.22;
         root.add(top);
+        registerCullable(top, p.x, p.z, 38, 25);
       }
     });
   });
@@ -3247,6 +3279,7 @@ export function buildFactoryScene(
         tbClone.position.set(0.52, 0.955, -0.14);
         tbClone.rotation.y = -0.18;
         wg.add(tbClone);
+        registerCullable(tbClone, p.x, p.z, 28, 19);
       }
       const pwAsset = pack.models.pipe_wrench;
       if (pwAsset) {
@@ -3254,6 +3287,7 @@ export function buildFactoryScene(
         pwClone.position.set(-0.22, 0.985, 0.22);
         pwClone.rotation.set(Math.PI / 2, 0, -0.62);
         wg.add(pwClone);
+        registerCullable(pwClone, p.x, p.z, 20, 13);
       }
       const hmAsset = pack.models.cross_pein_hammer;
       if (hmAsset) {
@@ -3261,6 +3295,7 @@ export function buildFactoryScene(
         hmClone.position.set(0.08, 0.98, -0.22);
         hmClone.rotation.set(Math.PI / 2, 0, 0.58);
         wg.add(hmClone);
+        registerCullable(hmClone, p.x, p.z, 20, 13);
       }
       const cbAsset = pack.models.crowbar;
       if (cbAsset) {
@@ -3268,6 +3303,7 @@ export function buildFactoryScene(
         cbClone.position.set(-0.55, 0.0, 0.54);
         cbClone.rotation.set(-0.22, 0.28, 0.18);
         wg.add(cbClone);
+        registerCullable(cbClone, p.x, p.z, 20, 13);
       }
     });
     root.add(wg);
@@ -3320,6 +3356,7 @@ export function buildFactoryScene(
       inner.position.set(halfLen, rad, 0);
       tipped.add(inner);
       root.add(tipped);
+      registerCullable(tipped, p.x, p.z, 34, 22);
     });
     addGroundShadow(p.x, p.z, 1.65, 1.35);
     const slick = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.95, 18)), mats.puddleDecal);
@@ -3706,6 +3743,9 @@ export function buildFactoryScene(
     let haloMatRef: THREE.SpriteMaterial | undefined;
     let coneMatRef: THREE.ShaderMaterial | undefined;
     let poolMatRef: THREE.MeshBasicMaterial | undefined;
+    let haloObjRef: THREE.Object3D | undefined;
+    let coneObjRef: THREE.Object3D | undefined;
+    let poolObjRef: THREE.Object3D | undefined;
     let baseHaloOpacity = 0;
     let baseConeOpacity = 0;
     let basePoolOpacity = 0;
@@ -3736,6 +3776,7 @@ export function buildFactoryScene(
       const halo = new THREE.Sprite(haloMat);
       halo.position.set(lf.x, lf.y + 0.18, lf.z);
       halo.scale.set(3.4, 1.25, 1);
+      haloObjRef = halo;
       root.add(halo);
 
       // Twin steel suspension rods running cleanly from lamp housing up to ceiling slab!
@@ -3747,8 +3788,9 @@ export function buildFactoryScene(
       const coneH = Math.max(4.0, lf.y - 0.45);
       const coneMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = coneMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.0, coneH, 18, 1, true)), coneMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.0, coneH, 16, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
+      coneObjRef = cone;
       root.add(cone);
 
       // Tighter moody fake-GI light pool resting flush on wet concrete floor below fixture
@@ -3770,6 +3812,7 @@ export function buildFactoryScene(
       const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.8, 6.8)), poolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lf.x, 0.022, lf.z);
+      poolObjRef = pool;
       root.add(pool);
     } else if (lf.kind === 'emergency' || lf.kind === 'gate') {
       const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 10)), mats.steelDark);
@@ -3795,14 +3838,16 @@ export function buildFactoryScene(
       const eHalo = new THREE.Sprite(eHaloMat);
       eHalo.position.set(lf.x, lf.y + 0.2, lf.z);
       eHalo.scale.set(2.5, 2.5, 1);
+      haloObjRef = eHalo;
       root.add(eHalo);
 
       baseConeOpacity = 0.072;
       const coneH = 4.2;
       const eConeMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = eConeMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.7, coneH, 18, 1, true)), eConeMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.7, coneH, 16, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
+      coneObjRef = cone;
       root.add(cone);
 
       basePoolOpacity = 0.082;
@@ -3823,6 +3868,7 @@ export function buildFactoryScene(
       const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.0, 6.0)), ePoolMat);
       ePool.rotation.x = -Math.PI / 2;
       ePool.position.set(lf.x, 0.022, lf.z);
+      poolObjRef = ePool;
       root.add(ePool);
     }
 
@@ -3838,6 +3884,9 @@ export function buildFactoryScene(
       haloMat: haloMatRef,
       coneMat: coneMatRef,
       poolMat: poolMatRef,
+      haloObj: haloObjRef,
+      coneObj: coneObjRef,
+      poolObj: poolObjRef,
       baseHaloOpacity,
       baseConeOpacity,
       basePoolOpacity,
@@ -4035,6 +4084,7 @@ export function buildFactoryScene(
       );
       pb.rotation.y = sb.rotY;
       root.add(pb);
+      registerCullable(pb, sb.x, sb.z, 34, 22);
     });
     // Steel conduit running up to ceiling AND down to floor
     const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.042, ceilY, 8)), mats.steelRusted);
@@ -5596,6 +5646,7 @@ export function buildFactoryScene(
         const ub = cloneNormalizedModel(ubAsset, ubScale);
         ub.position.set(0, 0, 0);
         cg.add(ub);
+        registerCullable(ub, p.x, p.z, 36, 24);
       });
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.1 : 1.75, isRot ? 1.75 : 1.1);
@@ -5677,6 +5728,7 @@ export function buildFactoryScene(
         const cart = cloneNormalizedModel(tcAsset, 1.24);
         cart.position.set(0, 0, 0);
         cg.add(cart);
+        registerCullable(cart, p.x, p.z, 34, 22);
       });
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.5 : 2.3, isRot ? 2.3 : 1.5);
@@ -5824,6 +5876,7 @@ export function buildFactoryScene(
         b.position.set(p.x, 0, p.z);
         b.rotation.y = (cx * 1.7 + cz * 0.9) % (Math.PI * 2);
         root.add(b);
+        registerCullable(b, p.x, p.z, 36, 24);
       });
       addGroundShadow(p.x, p.z, 1.3, 1.3);
       addCollider(p.x, p.z, 0.40, 0.40);
@@ -6464,6 +6517,7 @@ export function buildFactoryScene(
         b.position.set(wx, 0, wz);
         b.rotation.y = ry;
         root.add(b);
+        registerCullable(b, wx, wz, 34, 22);
       });
     };
 
@@ -6475,6 +6529,7 @@ export function buildFactoryScene(
         jc.position.set(wx, 0, wz);
         jc.rotation.y = ry;
         root.add(jc);
+        registerCullable(jc, wx, wz, 24, 16);
       });
     };
 
@@ -6486,6 +6541,7 @@ export function buildFactoryScene(
           tb.position.set(wx, 0, wz);
           tb.rotation.y = ry;
           root.add(tb);
+          registerCullable(tb, wx, wz, 26, 17);
         }
         if (withWrench) {
           const pwAsset = pack.models.pipe_wrench;
@@ -6494,6 +6550,7 @@ export function buildFactoryScene(
             pw.position.set(wx + Math.cos(ry) * 0.38, 0.025, wz - Math.sin(ry) * 0.38);
             pw.rotation.set(Math.PI / 2, 0, ry + 0.95);
             root.add(pw);
+            registerCullable(pw, wx, wz, 19, 13);
           }
         }
       });
@@ -6514,6 +6571,7 @@ export function buildFactoryScene(
         g.position.set(p.x, 0, p.z);
         g.rotation.y = rotY;
         root.add(g);
+        registerCullable(g, p.x, p.z, 36, 24);
       });
       const jcRed = localToWorld(p.x, p.z, rotY, hx + 0.34, 0.14);
       const jcGrn = localToWorld(p.x, p.z, rotY, hx + 0.24, -0.22);
@@ -6547,6 +6605,7 @@ export function buildFactoryScene(
         box.position.set(p.x, 0, p.z);
         box.rotation.y = rotY;
         root.add(box);
+        registerCullable(box, p.x, p.z, 34, 22);
       });
 
       // Trash can tucked tightly beside the cabinet
@@ -6561,6 +6620,7 @@ export function buildFactoryScene(
           tc.position.set(canPos.x, 0, canPos.z);
           tc.rotation.y = rotY + 0.45 * cartOffsetSign;
           root.add(tc);
+          registerCullable(tc, canPos.x, canPos.z, 28, 18);
         });
       }
 
@@ -6577,6 +6637,7 @@ export function buildFactoryScene(
           tc.position.set(cartPos.x, 0, cartPos.z);
           tc.rotation.y = cartRot;
           root.add(tc);
+          registerCullable(tc, cartPos.x, cartPos.z, 32, 20);
         });
       }
 
@@ -6589,6 +6650,7 @@ export function buildFactoryScene(
         sh.position.set(shPos.x, 0, shPos.z);
         sh.rotation.set(0.22, rotY + 0.2 * cartOffsetSign, -0.14 * cartOffsetSign);
         root.add(sh);
+        registerCullable(sh, shPos.x, shPos.z, 22, 14);
       });
 
       // Small cross-pein hammer resting beside the cabinet edge
@@ -6600,6 +6662,7 @@ export function buildFactoryScene(
         hm.position.set(hmPos.x, 0.02, hmPos.z);
         hm.rotation.set(Math.PI / 2, 0, rotY + 0.65);
         root.add(hm);
+        registerCullable(hm, hmPos.x, hmPos.z, 19, 13);
       });
     };
 
@@ -6625,11 +6688,13 @@ export function buildFactoryScene(
         bot.position.set(p.x, 0, p.z);
         bot.rotation.y = rotY;
         root.add(bot);
+        registerCullable(bot, p.x, p.z, 36, 24);
         if (stacked) {
           const top = cloneNormalizedModel(asset, scale * 0.92);
           top.position.set(p.x + 0.04, asset.size.y * scale, p.z - 0.02);
           top.rotation.y = rotY + 0.16;
           root.add(top);
+          registerCullable(top, p.x, p.z, 36, 24);
         }
       });
       if (withDrum) {
@@ -6644,6 +6709,7 @@ export function buildFactoryScene(
         cb.position.set(cbPos.x, 0, cbPos.z);
         cb.rotation.set(-0.24, rotY + 0.35, 0.12);
         root.add(cb);
+        registerCullable(cb, cbPos.x, cbPos.z, 20, 13);
       });
     };
 
@@ -6682,6 +6748,7 @@ export function buildFactoryScene(
           st.add(emberBed);
         }
         root.add(st);
+        registerCullable(st, wx, wz, 34, 22);
       });
       const crPos = localToWorld(wx, wz, rotY, 0.92, -0.18);
       if (safeClear(crPos.x, crPos.z, 0.52, 0.3)) {
@@ -6694,6 +6761,7 @@ export function buildFactoryScene(
           cr.position.set(crPos.x, 0, crPos.z);
           cr.rotation.y = rotY - 0.25;
           root.add(cr);
+          registerCullable(cr, crPos.x, crPos.z, 34, 22);
         });
       }
       const jcPos = localToWorld(wx, wz, rotY, -0.68, 0.26);
@@ -6716,6 +6784,7 @@ export function buildFactoryScene(
         g.position.set(gx, 0, gz);
         g.rotation.y = 0.6;
         root.add(g);
+        registerCullable(g, gx, gz, 42, 30);
       });
       placeJerrycan(gx + 0.95, gz + 0.32, 0.3, false, 1.14);
       placeJerrycan(gx + 0.66, gz - 0.42, -0.5, true, 1.1);
@@ -6853,6 +6922,7 @@ export function buildFactoryScene(
         );
         pb.rotation.y = pbDef.rotY;
         root.add(pb);
+        registerCullable(pb, pbDef.x, pbDef.z, 34, 22);
       });
     }
 
@@ -6885,6 +6955,7 @@ export function buildFactoryScene(
         lamp.position.set(wl.x, wl.y, wl.z);
         lamp.rotation.y = wl.rotY;
         root.add(lamp);
+        registerCullable(lamp, wl.x, wl.z, 34, 22);
       });
     }
 
@@ -6905,6 +6976,7 @@ export function buildFactoryScene(
         lamp.position.set(sl.x, sl.y, sl.z);
         lamp.rotation.y = sl.rotY;
         root.add(lamp);
+        registerCullable(lamp, sl.x, sl.z, 42, 28);
       });
     }
   }
@@ -6976,6 +7048,7 @@ export function buildFactoryScene(
     puddleZones,
     grateZones,
     steamValves,
+    cullables,
     applyLoadedModels,
     dispose: () => {
       geometries.forEach((g) => g.dispose());

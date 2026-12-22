@@ -235,6 +235,15 @@ export class FactoryGameEngine {
   private flashlightCookieTex: THREE.CanvasTexture | null = null;
   private isTouchHardware = false;
   private lightSortAccum = 1.0;
+  private cullAccum = 1.0;
+  private lastCullX = -999;
+  private lastCullZ = -999;
+  private lastShadowX = -999;
+  private lastShadowZ = -999;
+  private lastShadowYaw = -999;
+  private lastShadowPitch = -999;
+  private lastShadowDenisX = -999;
+  private lastShadowDenisZ = -999;
   private sortedLightEntries: BuiltFactory['animatedLights'] = [];
   private cachedRouteKey = '';
   private cachedRouteCells: Array<{ cx: number; cz: number }> = [];
@@ -531,8 +540,14 @@ export class FactoryGameEngine {
 
     // Build factory map, PBR materials, 3D scene & Denis model
     this.map = createFactoryMap();
-    this.mats = createFactoryMaterials(this.renderer);
+    this.mats = createFactoryMaterials(this.renderer, this.isTouchHardware);
     this.factory = buildFactoryScene(this.map, this.mats, this.isSoftwareGl);
+    if (this.isTouchHardware) {
+      // Trim particle overdraw on mobile TBDR GPUs (saves massive alpha fill-rate in open halls)
+      this.factory.dustParticles.geometry.setDrawRange(0, 220);
+      const steamMat = this.factory.steamParticles.material as THREE.PointsMaterial;
+      if (steamMat && 'size' in steamMat) steamMat.size = 2.15;
+    }
     this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
 
@@ -544,6 +559,7 @@ export class FactoryGameEngine {
       }
       this.loadedModels = pack;
       this.factory.applyLoadedModels(pack);
+      this.cullAccum = 1.0;
     });
 
     this.denis = createDenisModel(this.mats.contactShadowTex);
@@ -3449,14 +3465,50 @@ export class FactoryGameEngine {
   }
 
   private updateWorldEffects(dt: number) {
-    // Animate flickering industrial lights & beacons and drive nearest-6 light pool
+    // Animate flickering industrial lights & beacons and drive nearest-light pool + REAL visibility culling
     const cx = this.camera.position.x;
     const cz = this.camera.position.z;
+    const isTouch = this.isTouchHardware;
+
+    // Tighten camera.far indoors where FogExp2(0.032+) reduces visibility below 0.2%
+    const wantsWideFar =
+      this.phase === 'menu' || this.phase === 'cutscene' || cz > this.map.gate.z - 22;
+    const desiredFar = wantsWideFar ? 120 : isTouch ? 62 : 78;
+    if (this.camera.far !== desiredFar) {
+      this.camera.far = desiredFar;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Distance-cull heavy GLTF props beyond fog visibility (stops ~2M tris drawing through walls!)
+    this.cullAccum += dt;
+    const moveCullSq = (cx - this.lastCullX) ** 2 + (cz - this.lastCullZ) ** 2;
+    if (this.cullAccum >= 0.12 || moveCullSq > 0.36) {
+      this.cullAccum = 0;
+      this.lastCullX = cx;
+      this.lastCullZ = cz;
+      const cullList = this.factory.cullables;
+      for (let i = 0; i < cullList.length; i++) {
+        const c = cullList[i];
+        const dx = c.x - cx;
+        const dz = c.z - cz;
+        const limit = isTouch ? c.touchMaxDist2 : c.maxDist2;
+        const vis = dx * dx + dz * dz <= limit;
+        if (c.obj.visible !== vis) c.obj.visible = vis;
+      }
+    }
+
+    const lightUpdateDist2 = 48 * 48;
+    const fxVisDist2 = isTouch ? 26 * 26 : 40 * 40;
     for (const entry of this.factory.animatedLights) {
-      // Skip material & uniform churn for distant fixtures outside active fog range
+      // Truly hide distant volumetric cones, bulb halos & floor pools instead of leaving them visible!
       const lx = entry.x - cx;
       const lz = entry.z - cz;
-      if (lx * lx + lz * lz > 50 * 50) continue;
+      const d2 = lx * lx + lz * lz;
+      const fxVis = d2 <= fxVisDist2;
+      if (entry.haloObj && entry.haloObj.visible !== fxVis) entry.haloObj.visible = fxVis;
+      if (entry.coneObj && entry.coneObj.visible !== fxVis) entry.coneObj.visible = fxVis;
+      if (entry.poolObj && entry.poolObj.visible !== fxVis) entry.poolObj.visible = fxVis;
+      if (d2 > lightUpdateDist2) continue;
       if (entry.kind === 'emergency' || entry.kind === 'gate') {
         const pulse = Math.sin(this.simTime * (this.powerRestored ? 7.2 : entry.flickerSpeed) + entry.flickerSeed) * 0.5 + 0.5;
         const mult = 0.18 + pulse * 0.92;
@@ -3762,13 +3814,15 @@ export class FactoryGameEngine {
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
 
-    // Slow drifting industrial floor smoke & mist haze (distance-culled beyond fog visibility)
-    const smokeCullSq = 48 * 48;
+    // Slow drifting industrial floor smoke & mist haze (REAL visible=false culling prevents TBDR overdraw!)
+    const smokeCullSq = isTouch ? 24 * 24 : 38 * 38;
     for (let i = 0; i < this.factory.smokeSprites.length; i++) {
       const sm = this.factory.smokeSprites[i];
       const dx = sm.ox - cx;
       const dz = sm.oz - cz;
-      if (dx * dx + dz * dz > smokeCullSq) continue;
+      const vis = dx * dx + dz * dz <= smokeCullSq;
+      if (sm.sprite.visible !== vis) sm.sprite.visible = vis;
+      if (!vis) continue;
       const t = this.simTime * sm.speed + sm.phase;
       sm.sprite.position.set(
         sm.ox + Math.sin(t) * sm.driftAmp,
@@ -3786,12 +3840,18 @@ export class FactoryGameEngine {
       b.spinner.rotation.y = this.simTime * b.speed + b.phase;
     }
 
-    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples (distance-culled)
-    const dripCullSq = 38 * 38;
+    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples (REAL visibility culling)
+    const dripCullSq = isTouch ? 20 * 20 : 32 * 32;
     for (const wd of this.factory.waterDrips) {
       const dx = wd.drop.position.x - cx;
       const dz = wd.drop.position.z - cz;
-      if (dx * dx + dz * dz > dripCullSq) continue;
+      const vis = dx * dx + dz * dz <= dripCullSq;
+      if (!vis) {
+        if (wd.drop.visible) wd.drop.visible = false;
+        if (wd.ripple.visible) wd.ripple.visible = false;
+        continue;
+      }
+      if (!wd.ripple.visible) wd.ripple.visible = true;
       wd.phase = (wd.phase + dt * wd.speed) % 1;
       if (wd.phase < 0.62) {
         const f = wd.phase / 0.62;
@@ -5003,19 +5063,34 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
     }
 
-    // Toggle flashlight node visibility and throttle shadow-map re-renders (massive GPU win at high Hz / mobile)
+    // Toggle flashlight node visibility and redraw shadow map only when camera/Denis actually moves
     const flashActive = this.flashlight.intensity > 0.01;
     this.flashlight.visible = flashActive;
     if (this.renderer.shadowMap.enabled) {
-      if (this.lastShadowPhase !== this.phase) {
+      this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 18;
+      const camMoved =
+        (this.camera.position.x - this.lastShadowX) ** 2 +
+          (this.camera.position.z - this.lastShadowZ) ** 2 >
+          0.01 ||
+        Math.abs(this.yaw - this.lastShadowYaw) > 0.028 ||
+        Math.abs(this.pitch - this.lastShadowPitch) > 0.028;
+      const denisMoved =
+        !this.denisKilled &&
+        (this.denisX - this.lastShadowDenisX) ** 2 +
+          (this.denisZ - this.lastShadowDenisZ) ** 2 >
+          0.09;
+      if (
+        this.lastShadowPhase !== this.phase ||
+        (flashActive && (camMoved || denisMoved || this.shadowFrameCounter === 0))
+      ) {
         this.lastShadowPhase = this.phase;
+        this.lastShadowX = this.camera.position.x;
+        this.lastShadowZ = this.camera.position.z;
+        this.lastShadowYaw = this.yaw;
+        this.lastShadowPitch = this.pitch;
+        this.lastShadowDenisX = this.denisX;
+        this.lastShadowDenisZ = this.denisZ;
         this.renderer.shadowMap.needsUpdate = true;
-      } else if (flashActive) {
-        this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 6;
-        const shadowStride = this.isTouchHardware ? 3 : 2;
-        if (this.shadowFrameCounter % shadowStride === 0) {
-          this.renderer.shadowMap.needsUpdate = true;
-        }
       }
     }
 
@@ -5027,7 +5102,7 @@ export class FactoryGameEngine {
       this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 
-    // Decide whether EffectComposer is needed this frame (bypass on low/mobile or when post-FX are off)
+    // Decide whether EffectComposer is needed this frame (bypass on touch gameplay to save TBDR FBO resolve cost)
     const hasPostFx =
       this.shouldEnableBloom() ||
       this.settings.fisheye ||
@@ -5037,9 +5112,7 @@ export class FactoryGameEngine {
       !this.isSoftwareGl &&
       Boolean(this.composer) &&
       (this.phase === 'jumpscare' ||
-        (this.settings.quality !== 'low' &&
-          !(this.isTouchHardware && this.settings.quality !== 'high') &&
-          hasPostFx));
+        (!this.isTouchHardware && this.settings.quality !== 'low' && hasPostFx));
 
     // Update post shader uniforms only when composer will run
     if (useComposer && this.postPass) {

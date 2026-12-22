@@ -18,6 +18,8 @@ export type DenisForm = 'human' | 'monster';
 
 export type CheckpointStage = 'west' | 'puzzle' | 'east' | 'boss_phase2';
 
+export type EndingId = 'gate_escape' | 'shaft_descent' | 'secret_sector0' | 'overload_heroic';
+
 export type ZoneId =
   | 'gate'
   | 'main_hall'
@@ -131,6 +133,20 @@ export interface BlastDoorDef {
   open: boolean;
   /** Orientation of doorway: 'x' blocks movement along X (door slab runs along Z). */
   axis: 'x' | 'z';
+}
+
+export interface CompartmentDoorDef {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  open: boolean;
+  /** Orientation of doorway: 'x' blocks movement along X (door slab runs along Z). */
+  axis: 'x' | 'z';
+  slammed: boolean;
+  breachProgress: number;
 }
 
 export interface BatteryDef extends WorldPropDef {
@@ -254,7 +270,7 @@ export interface MapSnapshot {
   batteries: Array<{ x: number; z: number; collected: boolean }>;
   tapes: Array<{ x: number; z: number; played: boolean }>;
   notes: Array<{ x: number; z: number; read: boolean }>;
-  steamValves: Array<{ x: number; z: number; cooldown: number }>;
+  steamValves: Array<{ x: number; z: number; cooldown: number; dirX?: number; dirZ?: number; active?: boolean }>;
   puzzleValves: Array<{ x: number; z: number; value: number; target: number }>;
   puzzleClues: Array<{ x: number; z: number; valveRoman: 'I' | 'II' | 'III' | 'IV'; found: boolean }>;
   puzzleGear: { x: number; z: number; collected: boolean };
@@ -265,6 +281,7 @@ export interface MapSnapshot {
   secretDisk?: { x: number; z: number; collected: boolean };
   lockers: Array<{ x: number; z: number }>;
   blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
+  compartmentDoors?: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
   routeCells: GridPoint[];
   craneX: number;
   craneZ: number;
@@ -300,6 +317,8 @@ export interface GameHudState {
   holdingBreath: boolean;
   breathLeft: number;
   breathRequired: boolean;
+  breathExhausted?: boolean;
+  lockerSuspicion?: number;
   fusesCollected: number;
   fusesTotal: number;
   fuseCodes: Array<{ code: string; zoneName: string; collected: boolean }>;
@@ -314,6 +333,10 @@ export interface GameHudState {
   secretDoorOpen?: boolean;
   secretDiskCollected?: boolean;
   secretEnding?: boolean;
+  endingId?: EndingId;
+  endingsUnlocked?: number;
+  endingsTotal?: number;
+  pressOverloadAvailable?: boolean;
   relaysActive: number;
   relaysTotal: number;
   relayCodes: Array<{ code: string; zoneName: string; active: boolean }>;

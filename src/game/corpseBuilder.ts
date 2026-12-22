@@ -21,7 +21,7 @@ export interface CorpseAssetContext {
  * and dark inner suspension band (prevents hollow back-face artifacts).
  */
 function buildDetailedHardHat(ctx: CorpseAssetContext): THREE.Group {
-  const { trackGeo, fallenHatMat, rubberMat } = ctx;
+  const { trackGeo, fallenHatMat, rubberMat, steelDarkMat, brassMat } = ctx;
   const hat = new THREE.Group();
   const dome = new THREE.Mesh(
     trackGeo(new THREE.SphereGeometry(0.16, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56)),
@@ -33,10 +33,31 @@ function buildDetailedHardHat(ctx: CorpseAssetContext): THREE.Group {
   brim.scale.set(1.0, 1.12, 0.7);
   const crest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.042, 0.032, 0.25)), fallenHatMat);
   crest.position.set(0, 0.138, 0);
+  // Hairline impact crack groove across the crest rib
+  const crack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.046, 0.008, 0.008)), steelDarkMat);
+  crack.position.set(0, 0.15, 0.035);
+  crack.rotation.y = 0.42;
+  // Front headlamp mounting bracket
+  const bracket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.046, 0.036, 0.022)), steelDarkMat);
+  bracket.position.set(0, 0.068, 0.158);
+  const bracketLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.036, 0.008, 0.028)), steelDarkMat);
+  bracketLip.position.set(0, 0.052, 0.162);
   const liner = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.145, 0.014, 6, 18)), rubberMat);
   liner.rotation.x = Math.PI / 2;
   liner.position.set(0, 0.024, 0);
-  hat.add(dome, brim, crest, liner);
+  // Sweatband suspension rivets around shell perimeter
+  const rivetGeo = trackGeo(new THREE.SphereGeometry(0.0065, 6, 5));
+  for (const [rx, rz] of [
+    [-0.142, 0.068],
+    [0.142, 0.068],
+    [-0.14, -0.072],
+    [0.14, -0.072],
+  ] as const) {
+    const rivet = new THREE.Mesh(rivetGeo, brassMat);
+    rivet.position.set(rx, 0.032, rz);
+    hat.add(rivet);
+  }
+  hat.add(dome, brim, crest, crack, bracket, bracketLip, liner);
   return hat;
 }
 
@@ -44,21 +65,37 @@ function buildDetailedHardHat(ctx: CorpseAssetContext): THREE.Group {
  * Cast Soviet open-jaw pipe wrench (replaces plain box prop).
  */
 function buildOpenJawWrench(ctx: CorpseAssetContext): THREE.Group {
-  const { trackGeo, steelRustedMat, steelDarkMat } = ctx;
+  const { trackGeo, steelRustedMat, steelDarkMat, brassMat } = ctx;
   const w = new THREE.Group();
   const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.034, 0.02, 0.3)), steelRustedMat);
+  // I-beam recessed web ribs along handle edges
+  for (const s of [-1, 1]) {
+    const flange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.008, 0.026, 0.25)), steelDarkMat);
+    flange.position.set(s * 0.016, 0, -0.01);
+    w.add(flange);
+  }
   const headBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.026, 0.055)), steelDarkMat);
   headBase.position.set(0, 0, 0.155);
+  // Knurled brass adjuster collar at base of jaw housing
+  const adjuster = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.028, 12)), brassMat);
+  adjuster.rotation.z = Math.PI / 2;
+  adjuster.position.set(0.016, 0, 0.132);
   for (const s of [-1, 1]) {
     const jaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.022, 0.028, 0.058)), steelDarkMat);
     jaw.position.set(s * 0.026, 0, 0.195);
     jaw.rotation.y = s * -0.18;
     w.add(jaw);
+    // Serrated grip teeth inside each jaw face
+    for (let t = 0; t < 3; t++) {
+      const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.005, 0.022, 0.008)), steelRustedMat);
+      tooth.position.set(s * 0.014, 0, 0.182 + t * 0.016);
+      w.add(tooth);
+    }
   }
   const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.02, 0.006, 5, 10)), steelRustedMat);
   ring.rotation.x = Math.PI / 2;
   ring.position.set(0, 0, -0.155);
-  w.add(handle, headBase, ring);
+  w.add(handle, headBase, adjuster, ring);
   return w;
 }
 
@@ -66,13 +103,34 @@ function buildOpenJawWrench(ctx: CorpseAssetContext): THREE.Group {
  * Stepped metal industrial flashlight (replaces plain bare cylinder).
  */
 function buildDroppedFlashlight(ctx: CorpseAssetContext): THREE.Group {
-  const { trackGeo, steelDarkMat, steelRustedMat, rubberMat } = ctx;
+  const { trackGeo, steelDarkMat, steelRustedMat, rubberMat, brassMat } = ctx;
   const fl = new THREE.Group();
   const barrel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.17, 12)), steelDarkMat);
   barrel.rotation.z = Math.PI / 2;
+  // Rubberized grip bands along barrel
+  for (const gx of [-0.052, -0.024, 0.004]) {
+    const band = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.0245, 0.0032, 6, 14)), rubberMat);
+    band.rotation.y = Math.PI / 2;
+    band.position.x = gx;
+    fl.add(band);
+  }
+  // Machined cooling heat-sink rings behind flared head
+  for (let f = 0; f < 3; f++) {
+    const fin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03 + f * 0.0025, 0.03 + f * 0.0025, 0.006, 14)), steelDarkMat);
+    fin.rotation.z = Math.PI / 2;
+    fin.position.x = 0.068 + f * 0.01;
+    fl.add(fin);
+  }
   const head = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.028, 0.065, 14)), steelRustedMat);
   head.rotation.z = Math.PI / 2;
   head.position.x = 0.11;
+  // Concave reflector dish & glass lens face
+  const reflector = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.035, 0.024, 14, 1, true)), brassMat);
+  reflector.rotation.z = Math.PI / 2;
+  reflector.position.x = 0.132;
+  const lens = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.035, 14)), steelDarkMat);
+  lens.rotation.y = Math.PI / 2;
+  lens.position.x = 0.143;
   const bezel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.04, 0.006, 6, 14)), rubberMat);
   bezel.rotation.y = Math.PI / 2;
   bezel.position.x = 0.143;
@@ -81,7 +139,10 @@ function buildDroppedFlashlight(ctx: CorpseAssetContext): THREE.Group {
   const tail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.024, 0.026, 12)), rubberMat);
   tail.rotation.z = Math.PI / 2;
   tail.position.x = -0.095;
-  fl.add(barrel, head, bezel, btn, tail);
+  const lanyardLoop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.016, 0.003, 6, 12)), rubberMat);
+  lanyardLoop.position.set(-0.112, 0, 0);
+  lanyardLoop.rotation.y = Math.PI / 2;
+  fl.add(barrel, head, reflector, lens, bezel, btn, tail, lanyardLoop);
   return fl;
 }
 
@@ -93,20 +154,32 @@ export function buildDetailedSkull(ctx: CorpseAssetContext): THREE.Group {
   const { trackGeo, boneRemainMat, socketDarkMat } = ctx;
   const sk = new THREE.Group();
 
-  // Vaulted cranium + temporal narrowing
+  // Vaulted cranium + sagittal suture ridge & temporal hollows
   const cranium = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.122, 18, 16)), boneRemainMat);
   cranium.scale.set(0.86, 0.98, 1.08);
   sk.add(cranium);
+  const suture = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.008, 0.008, 0.17)), socketDarkMat);
+  suture.position.set(0, 0.116, -0.008);
+  suture.rotation.x = 0.12;
+  sk.add(suture);
 
-  // Heavy supraorbital brow ridge & zygomatic cheekbones
+  // Heavy supraorbital brow ridge, temporal hollows & zygomatic cheekbones/arches
   const brow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.145, 0.028, 0.055)), boneRemainMat);
   brow.position.set(0, 0.045, 0.098);
   sk.add(brow);
   for (const s of [-1, 1]) {
+    const temple = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.018, 0.048, 0.068)), socketDarkMat);
+    temple.position.set(s * 0.096, 0.026, 0.022);
+    temple.rotation.y = s * 0.15;
+    sk.add(temple);
+
     const cheek = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.044, 0.036, 0.068)), boneRemainMat);
     cheek.position.set(s * 0.068, -0.018, 0.078);
     cheek.rotation.y = s * 0.35;
-    sk.add(cheek);
+    const zygomaticArch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.018, 0.078)), boneRemainMat);
+    zygomaticArch.position.set(s * 0.088, -0.014, 0.036);
+    zygomaticArch.rotation.y = s * -0.18;
+    sk.add(cheek, zygomaticArch);
 
     // Deep sunken dark orbital sockets with bony rim rings
     const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.029, 10, 8)), socketDarkMat);
@@ -118,23 +191,27 @@ export function buildDetailedSkull(ctx: CorpseAssetContext): THREE.Group {
     sk.add(eye, orbitRim);
   }
 
-  // Piriform nasal cavity
+  // Piriform nasal cavity with central bony septum
   const nose = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.018, 0.046, 4)), socketDarkMat);
   nose.position.set(0, -0.025, 0.118);
   nose.rotation.x = Math.PI * 0.48;
-  sk.add(nose);
+  const septum = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.004, 0.034, 0.018)), boneRemainMat);
+  septum.position.set(0, -0.028, 0.115);
+  sk.add(nose, septum);
 
-  // Maxilla (upper jaw) + upper teeth row
+  // Maxilla (upper jaw) + weathered varied upper teeth row
   const maxilla = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.096, 0.036, 0.062)), boneRemainMat);
   maxilla.position.set(0, -0.054, 0.088);
   sk.add(maxilla);
   for (let t = -2; t <= 2; t++) {
-    const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.013, 0.017, 0.01)), boneRemainMat);
+    const h = 0.016 + ((t + 2) % 2) * 0.004;
+    const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.013, h, 0.01)), boneRemainMat);
     tooth.position.set(t * 0.016, -0.076, 0.116 - Math.abs(t) * 0.005);
+    tooth.rotation.z = t * 0.05;
     sk.add(tooth);
   }
 
-  // Slightly slack/ajar mandible (lower jaw) + lower teeth
+  // Slightly slack/ajar mandible (lower jaw) + varied lower teeth
   const jawGroup = new THREE.Group();
   jawGroup.position.set(0, -0.065, 0.025);
   jawGroup.rotation.x = 0.24;
@@ -148,8 +225,10 @@ export function buildDetailedSkull(ctx: CorpseAssetContext): THREE.Group {
     jawGroup.add(ramus);
   }
   for (let t = -2; t <= 2; t++) {
-    const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.012, 0.015, 0.01)), boneRemainMat);
+    if (t === 1) continue; // missing tooth for weathered horror realism
+    const tooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.012, 0.015 + (t === 0 ? 0.003 : 0), 0.01)), boneRemainMat);
     tooth.position.set(t * 0.015, -0.012, 0.098 - Math.abs(t) * 0.005);
+    tooth.rotation.z = -t * 0.06;
     jawGroup.add(tooth);
   }
   sk.add(jawGroup);
@@ -186,7 +265,7 @@ function buildRibcageAndSpine(ctx: CorpseAssetContext): THREE.Group {
   const { trackGeo, boneRemainMat } = ctx;
   const torso = new THREE.Group();
 
-  // Individual stacked vertebrae discs
+  // Individual stacked vertebrae discs with dorsal spinous processes
   for (let v = 0; v < 9; v++) {
     const y = -0.22 + v * 0.062;
     const zCurve = -0.04 + Math.sin((v / 8) * Math.PI) * -0.025;
@@ -195,7 +274,10 @@ function buildRibcageAndSpine(ctx: CorpseAssetContext): THREE.Group {
       boneRemainMat,
     );
     vert.position.set(0, y, zCurve);
-    torso.add(vert);
+    const spinous = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.014, 0.022, 0.046)), boneRemainMat);
+    spinous.position.set(0, y - 0.006, zCurve - 0.042);
+    spinous.rotation.x = 0.35;
+    torso.add(vert, spinous);
   }
 
   // Flat sternum plate at front of chest
@@ -204,7 +286,7 @@ function buildRibcageAndSpine(ctx: CorpseAssetContext): THREE.Group {
   sternum.rotation.x = 0.08;
   torso.add(sternum);
 
-  // 7 pairs of anatomically tapered curved ribs
+  // 7 pairs of anatomically tapered curved ribs + costochondral sternum joints
   for (let r = 0; r < 7; r++) {
     const y = -0.04 + r * 0.048;
     const radius = 0.155 - Math.abs(r - 3.2) * 0.014;
@@ -215,6 +297,13 @@ function buildRibcageAndSpine(ctx: CorpseAssetContext): THREE.Group {
     rib.position.set(0, y, 0.022);
     rib.rotation.set(Math.PI / 2 + 0.16, 0, Math.PI * 0.72);
     torso.add(rib);
+    if (r >= 2 && r <= 6) {
+      for (const s of [-1, 1]) {
+        const joint = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.014, 6, 5)), boneRemainMat);
+        joint.position.set(s * 0.032, y + 0.02, 0.142);
+        torso.add(joint);
+      }
+    }
   }
 
   // Clavicles (collarbones) & angled shoulder blades
@@ -249,11 +338,17 @@ function buildSculptedPelvis(ctx: CorpseAssetContext): THREE.Group {
 }
 
 function buildBoot(ctx: CorpseAssetContext, scale = 1): THREE.Group {
-  const { trackGeo, rubberMat } = ctx;
+  const { trackGeo, rubberMat, steelDarkMat, brassMat } = ctx;
   const b = new THREE.Group();
   b.scale.setScalar(scale);
   const sole = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.125, 0.036, 0.27)), rubberMat);
   sole.position.set(0, 0.018, 0.03);
+  // Molded lugged tread bars along outsole
+  for (let lt = 0; lt < 5; lt++) {
+    const lug = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.012, 0.022)), steelDarkMat);
+    lug.position.set(0, 0.008, -0.075 + lt * 0.056);
+    b.add(lug);
+  }
   const heel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.118, 0.046, 0.085)), rubberMat);
   heel.position.set(0, 0.023, -0.06);
   const vamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.116, 0.088, 0.145)), rubberMat);
@@ -261,12 +356,29 @@ function buildBoot(ctx: CorpseAssetContext, scale = 1): THREE.Group {
   const toe = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.062, 10, 8)), rubberMat);
   toe.scale.set(0.95, 0.72, 1.08);
   toe.position.set(0, 0.066, 0.115);
+  // Reinforced rubber toe bumper cap
+  const bumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.104, 0.03, 0.028)), steelDarkMat);
+  bumper.position.set(0, 0.042, 0.168);
   const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.062, 0.068, 0.24, 10)), rubberMat);
   shaft.position.set(0, 0.17, -0.025);
   const collar = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.064, 0.01, 6, 12)), rubberMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.set(0, 0.285, -0.025);
-  b.add(sole, heel, vamp, toe, shaft, collar);
+  // Leather lacing & brass eyelets on front vamp/shaft
+  for (let l = 0; l < 3; l++) {
+    const ly = 0.13 + l * 0.042;
+    const lz = 0.042 - l * 0.004;
+    const lace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.064, 0.008, 0.01)), steelDarkMat);
+    lace.position.set(0, ly, lz);
+    lace.rotation.z = l % 2 === 0 ? 0.16 : -0.16;
+    b.add(lace);
+    for (const s of [-1, 1]) {
+      const eyelet = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.006, 0.0022, 5, 8)), brassMat);
+      eyelet.position.set(s * 0.03, ly, lz + 0.004);
+      b.add(eyelet);
+    }
+  }
+  b.add(sole, heel, vamp, toe, bumper, shaft, collar);
   return b;
 }
 
@@ -467,7 +579,16 @@ export function buildDetailedOperatorCorpse(ctx: CorpseAssetContext): THREE.Grou
   for (const [lx, lz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
     const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.02, 0.52, 7)), steelRustedMat);
     leg.position.set(lx, 0.26, lz);
-    op.add(leg);
+    const ferrule = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.026, 0.028, 8)), rubberMat);
+    ferrule.position.set(lx, 0.014, lz);
+    op.add(leg, ferrule);
+  }
+  // Cross-braces tying stool legs together
+  for (const rotY of [Math.PI / 4, -Math.PI / 4]) {
+    const brace = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.01, 0.01, 0.39, 6)), steelRustedMat);
+    brace.rotation.set(0, rotY, Math.PI / 2);
+    brace.position.y = 0.24;
+    op.add(brace);
   }
   const footRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.18, 0.012, 6, 18)), steelDarkMat);
   footRing.rotation.x = Math.PI / 2;
@@ -501,7 +622,14 @@ export function buildDetailedOperatorCorpse(ctx: CorpseAssetContext): THREE.Grou
   const collar = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.11, 0.028, 6, 14)), corpseSuitBlueMat);
   collar.position.set(0.06, 0.99, 0.47);
   collar.rotation.x = 0.95;
-  op.add(torso, belt, buckle, pouch, collar);
+  // Chest pocket + clipped steel pen
+  const chestPocket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.092, 0.105, 0.024)), corpseSuitBlueMat);
+  chestPocket.position.set(-0.095, 0.94, 0.42);
+  chestPocket.rotation.x = 1.08;
+  const pocketPen = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6)), brassMat);
+  pocketPen.position.set(-0.075, 0.985, 0.435);
+  pocketPen.rotation.set(1.08, 0, -0.2);
+  op.add(torso, belt, buckle, pouch, collar, chestPocket, pocketPen);
 
   // Detailed slumped head with jawline, nose, sunken eyes & ears
   const head = buildDetailedHead(ctx);
@@ -509,10 +637,13 @@ export function buildDetailedOperatorCorpse(ctx: CorpseAssetContext): THREE.Grou
   head.rotation.set(0.35, 0.62, -0.52);
   op.add(head);
 
-  // Arms + fleshed hands with distinct fingers + open-jaw wrench clutched
+  // Arms + cuffed coverall sleeves + fleshed hands with distinct fingers + open-jaw wrench clutched
   const lArm = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.072, 0.46, 6, 10)), corpseSuitBlueMat);
   lArm.position.set(-0.24, 0.68, 0.32);
   lArm.rotation.set(0.22, 0, 0.32);
+  const lCuff = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.068, 0.014, 6, 12)), rubberMat);
+  lCuff.position.set(-0.32, 0.46, 0.39);
+  lCuff.rotation.set(Math.PI / 2 + 0.22, 0, 0.32);
   const lHand = buildFleshedHand(ctx);
   lHand.position.set(-0.34, 0.41, 0.41);
   lHand.rotation.set(0.85, 0.3, 0.25);
@@ -520,9 +651,13 @@ export function buildDetailedOperatorCorpse(ctx: CorpseAssetContext): THREE.Grou
   const rArm = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.072, 0.44, 6, 10)), corpseSuitBlueMat);
   rArm.position.set(0.22, 0.98, 0.48);
   rArm.rotation.set(1.42, -0.2, 0);
+  const rCuff = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.068, 0.014, 6, 12)), rubberMat);
+  rCuff.position.set(0.28, 1.03, 0.69);
+  rCuff.rotation.set(0.15, -0.2, 0);
   const rHand = buildFleshedHand(ctx);
   rHand.position.set(0.29, 1.04, 0.74);
   rHand.rotation.set(0.2, -0.3, 0);
+  op.add(lCuff, rCuff);
 
   const wrench = buildOpenJawWrench(ctx);
   wrench.position.set(0.34, 1.02, 0.78);
@@ -567,7 +702,19 @@ export function buildDetailedGuardCorpse(ctx: CorpseAssetContext): THREE.Group {
   const chestBadge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 6)), brassMat);
   chestBadge.rotation.x = Math.PI / 2 - 0.34;
   chestBadge.position.set(0.1, 0.56, 0.18);
-  grd.add(torso, belt, buckle, holster, collar, chestBadge);
+  // Belt radio transceiver + stub whip antenna
+  const radioBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.125, 0.042)), rubberMat);
+  radioBody.position.set(-0.215, 0.28, 0.06);
+  const radioAnt = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.004, 0.005, 0.15, 6)), rubberMat);
+  radioAnt.position.set(-0.232, 0.415, 0.055);
+  // ID badge lanyard loop around neck + plastic pass card
+  const lanyard = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.095, 0.005, 5, 16)), brassMat);
+  lanyard.position.set(-0.01, 0.62, 0.05);
+  lanyard.rotation.x = 0.85;
+  const passCard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.052, 0.072, 0.006)), ctx.boneRemainMat);
+  passCard.position.set(-0.06, 0.49, 0.195);
+  passCard.rotation.set(-0.34, 0.15, 0.1);
+  grd.add(torso, belt, buckle, holster, collar, chestBadge, radioBody, radioAnt, lanyard, passCard);
 
   const head = buildDetailedHead(ctx);
   head.position.set(-0.04, 0.78, -0.09);
@@ -581,12 +728,16 @@ export function buildDetailedGuardCorpse(ctx: CorpseAssetContext): THREE.Group {
   const capBand = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.126, 0.012, 6, 16)), rubberMat);
   capBand.rotation.x = Math.PI / 2;
   capBand.position.set(0.44, 0.02, -0.18);
+  // Braided brass chin-cord across cap front
+  const chinCord = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.129, 0.0055, 5, 14, Math.PI * 0.9)), brassMat);
+  chinCord.position.set(0.44, 0.028, -0.17);
+  chinCord.rotation.set(Math.PI / 2 - 0.1, 0, Math.PI * 0.05);
   const capVisor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.015, 0.1)), rubberMat);
   capVisor.position.set(0.44, 0.016, -0.05);
   capVisor.rotation.x = 0.12;
   const badge = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.02, 8, 8)), brassMat);
   badge.position.set(0.44, 0.06, -0.06);
-  grd.add(capCrown, capBand, capVisor, badge);
+  grd.add(capCrown, capBand, chinCord, capVisor, badge);
 
   // Dropped stepped metal flashlight resting near hand
   const flBody = buildDroppedFlashlight(ctx);
@@ -604,10 +755,13 @@ export function buildDetailedGuardCorpse(ctx: CorpseAssetContext): THREE.Group {
     const arm = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.068, 0.42, 6, 10)), corpseSuitNavyMat);
     arm.position.set(s * 0.29, 0.28, 0.08);
     arm.rotation.set(0.55, 0, s * 0.38);
+    const cuffStripe = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.068, 0.008, 6, 12)), brassMat);
+    cuffStripe.position.set(s * 0.36, 0.12, 0.2);
+    cuffStripe.rotation.set(Math.PI / 2 + 0.55, 0, s * 0.38);
     const hand = buildFleshedHand(ctx);
     hand.position.set(s * 0.38, 0.06, 0.24);
     hand.rotation.set(0.1, s * 0.4, 0);
-    grd.add(leg, boot, arm, hand);
+    grd.add(leg, boot, arm, cuffStripe, hand);
   }
 
   return grd;

@@ -1049,6 +1049,7 @@ export class HorrorAudioEngine {
       this.route(radioBus, 0.06);
 
       src.onended = () => {
+        if (this.disposed) return;
         if (this.activeTapeSource === src) {
           this.playRadioSquelch(radioBus, ctx, 0, 0.09, 0.032);
           if (noiseSrc) {
@@ -1059,7 +1060,7 @@ export class HorrorAudioEngine {
             }
           }
           window.setTimeout(() => {
-            if (this.activeTapeGain === radioBus) {
+            if (!this.disposed && this.activeTapeGain === radioBus) {
               radioBus.disconnect();
               this.activeTapeGain = null;
             }

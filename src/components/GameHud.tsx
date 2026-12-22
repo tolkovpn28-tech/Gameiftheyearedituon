@@ -378,18 +378,30 @@ export function GameHud({
             }}
           >
             <span className="text-xs text-[#e6ddd0] text-center">
-              {hud.breathRequired
+              {hud.breathExhausted
+                ? 'Сорвал дыхание! Задыхается — он услышал'
+                : hud.breathRequired
                 ? hud.holdingBreath
                   ? 'Дыхание задержано'
                   : 'Он рядом — удерживайте Пробел'
                 : 'В укрытии · Пробел — затаить дыхание'}
             </span>
+            {typeof hud.lockerSuspicion === 'number' && hud.lockerSuspicion > 0 && (
+              <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#d48b3b]">
+                {hud.lockerSuspicion >= 2
+                  ? 'Он запомнил этот шкафчик'
+                  : 'Он проверял здесь раньше'}
+              </span>
+            )}
             <div className="w-40 h-[2px] bg-white/18 overflow-hidden">
               <div
                 className="h-full transition-all duration-75"
                 style={{
                   width: `${Math.round(hud.breathLeft)}%`,
-                  backgroundColor: hud.breathRequired && !hud.holdingBreath ? '#b83228' : '#e6ddd0',
+                  backgroundColor:
+                    hud.breathExhausted || (hud.breathRequired && !hud.holdingBreath)
+                      ? '#b83228'
+                      : '#e6ddd0',
                 }}
               />
             </div>

@@ -168,3 +168,80 @@ test('coupled 4-valve puzzle is solvable from [1,1,1,1] with clicks [2,2,4,4]', 
   assert.deepEqual(vals, targets);
   assert.deepEqual(targets, [3, 5, 2, 4]);
 });
+
+test('interactive compartment doors are framed by solid walls and block movement/LOS when closed', () => {
+  const map = createFactoryMap();
+  assert.ok(map.compartmentDoors.length >= 6, 'Expected at least 6 interactive compartment doors');
+  for (const cd of map.compartmentDoors) {
+    const c = map.worldToCell(cd.x, cd.z);
+    assert.equal(map.isWallCell(c.cx, c.cz), false, `Door ${cd.id} center must be walkable`);
+    if (cd.axis === 'x') {
+      const zMin = Math.floor(cd.z / map.cellSize) - 1;
+      const zMax = Math.ceil(cd.z / map.cellSize) + 1;
+      assert.equal(map.isWallCell(Math.round(cd.x / map.cellSize), zMin), true, `Door ${cd.id} missing north jamb wall`);
+      assert.equal(map.isWallCell(Math.round(cd.x / map.cellSize), zMax), true, `Door ${cd.id} missing south jamb wall`);
+    } else {
+      const xMin = Math.floor(cd.x / map.cellSize) - 1;
+      const xMax = Math.ceil(cd.x / map.cellSize) + 1;
+      assert.equal(map.isWallCell(xMin, Math.round(cd.z / map.cellSize)), true, `Door ${cd.id} missing west jamb wall`);
+      assert.equal(map.isWallCell(xMax, Math.round(cd.z / map.cellSize)), true, `Door ${cd.id} missing east jamb wall`);
+    }
+    map.setCompartmentDoorOpen(cd.id, false, true);
+    assert.equal(map.isSolidWorld(cd.x, cd.z, 0.45), true);
+    assert.equal(map.isSolidWorld(cd.x, cd.z, 0.45, true), false);
+    const offset = cd.axis === 'x' ? { x: 2.5, z: 0 } : { x: 0, z: 2.5 };
+    assert.equal(map.hasLineOfSight(cd.x - offset.x, cd.z - offset.z, cd.x + offset.x, cd.z + offset.z), false);
+    map.setCompartmentDoorOpen(cd.id, true);
+    assert.equal(map.isSolidWorld(cd.x, cd.z, 0.45), false);
+  }
+});
+
+test('all 6 wall-mounted steam valves anchor to solid jambs, stay clear of props/doors, and post-boss exits are reachable', () => {
+  const map = createFactoryMap();
+  const cs = map.cellSize;
+  const steamValveSpecs: Array<[string, number, number, number]> = [
+    ['sv_main', 12.66, 23.0, Math.PI / 2],
+    ['sv_boiler', 8.66, 23.0, Math.PI / 2],
+    ['sv_rmc', 20.34, 23.0, -Math.PI / 2],
+    ['sv_chase', 28.85, 14.66, 0],
+    ['sv_fitters', 46.66, 11.0, Math.PI / 2],
+    ['sv_press', 46.66, 22.0, Math.PI / 2],
+  ];
+  for (const [id, cx, cz, rotY] of steamValveSpecs) {
+    const wx = cx * cs;
+    const wz = cz * cs;
+    const dx = Math.sin(rotY);
+    const dz = Math.cos(rotY);
+    const cur = map.worldToCell(wx, wz);
+    const back = map.worldToCell(wx - dx * 0.85, wz - dz * 0.85);
+    assert.equal(map.isWallCell(cur.cx, cur.cz), false, `Steam valve ${id} must sit on walkable floor`);
+    assert.equal(map.isWallCell(back.cx, back.cz), true, `Steam valve ${id} must anchor to a solid wall jamb`);
+    for (let d = 0.6; d <= 6.2; d += 0.8) {
+      const c = map.worldToCell(wx + dx * d, wz + dz * d);
+      assert.equal(map.isWallCell(c.cx, c.cz), false, `Steam valve ${id} jet blocked at ${d.toFixed(1)}m`);
+    }
+    for (const cd of map.compartmentDoors) {
+      assert.ok(Math.hypot(cd.x - wx, cd.z - wz) >= 3.2, `Steam valve ${id} overlaps door ${cd.id}`);
+    }
+    for (const l of map.lockers) {
+      assert.ok(Math.hypot(l.x - wx, l.z - wz) >= 3.2, `Steam valve ${id} overlaps locker ${l.id}`);
+    }
+  }
+
+  // After Denis is defeated, all 3 ending exits must be reachable from Press Console
+  map.setBlastDoorOpen('door_chase_in', true);
+  map.setBlastDoorOpen('door_to_lathe', true);
+  map.setBlastDoorOpen('door_descent', true);
+  map.setExitGateOpen(true);
+  map.rebuildNavGrid();
+  const gatePath = map.findPath(map.pressConsole.x, map.pressConsole.z, map.gate.x, map.exitZone.minZ + 0.5);
+  const shaftPath = map.findPath(
+    map.pressConsole.x,
+    map.pressConsole.z,
+    map.descentZone.minX + 1.0,
+    (map.descentZone.minZ + map.descentZone.maxZ) * 0.5,
+  );
+  assert.ok(gatePath.length > 0, 'South Gate must be reachable from Press Hall after boss defeat');
+  assert.ok(shaftPath.length > 0, 'Shaft -2 must be reachable from Press Hall after boss defeat');
+});
+

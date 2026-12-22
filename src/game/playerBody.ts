@@ -465,6 +465,11 @@ export function createPlayerBody(): PlayerBodyRig {
   watchFace.position.set(0.009, -0.02, 0.104);
   watchFace.rotation.set(-1.22, -0.22, 0.9);
   rightHandRig.add(watchFace);
+  // Watch winding crown + bezel tick marks
+  const watchCrown = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0045, 8)), brassMat);
+  watchCrown.position.set(0.016, -0.022, 0.092);
+  watchCrown.rotation.set(0.4, 0, -0.4);
+  rightHandRig.add(watchCrown);
 
   // Flashlight local group (tilted slightly inward toward crosshair center!)
   const flGroup = new THREE.Group();
@@ -477,11 +482,26 @@ export function createPlayerBody(): PlayerBodyRig {
   tailCap.rotation.x = Math.PI / 2;
   tailCap.position.z = 0.118;
   flGroup.add(tailCap);
+  // Knurled grip rings machined onto tailcap
+  for (let kr = 0; kr < 3; kr++) {
+    const knurl = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.0258, 0.0022, 6, 18)), rubberMat);
+    knurl.position.z = 0.106 + kr * 0.012;
+    flGroup.add(knurl);
+  }
 
   const lanyardLoop = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.024, 0.0035, 6, 14)), rubberMat);
   lanyardLoop.position.set(0.016, -0.016, 0.145);
   lanyardLoop.rotation.set(0.9, 0.4, 0);
   flGroup.add(lanyardLoop);
+  // Curved woven wrist lanyard tail hanging beneath tailcap
+  const cordCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.018, -0.02, 0.155),
+    new THREE.Vector3(0.028, -0.062, 0.165),
+    new THREE.Vector3(0.01, -0.095, 0.15),
+    new THREE.Vector3(-0.008, -0.072, 0.135),
+  ]);
+  const lanyardCord = new THREE.Mesh(tGeo(new THREE.TubeGeometry(cordCurve, 12, 0.0032, 6, false)), leatherMat);
+  flGroup.add(lanyardCord);
 
   const barrel = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.024, 0.0255, 0.21, 18)), rubberMat);
   barrel.rotation.x = Math.PI / 2;
@@ -504,6 +524,12 @@ export function createPlayerBody(): PlayerBodyRig {
   const thumbBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.016, 0.01, 0.024)), buttonRedMat);
   thumbBtn.position.set(0, 0.03, -0.044);
   flGroup.add(thumbBtn);
+  // Embossed tactile thumb grip ridges on switch slider
+  for (let rg = -1; rg <= 1; rg++) {
+    const ridge = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.0025, 0.0025)), rubberMat);
+    ridge.position.set(0, 0.036, -0.044 + rg * 0.006);
+    flGroup.add(ridge);
+  }
 
   // Flared head with machined cooling heat-sink fins
   const neckCollar = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.032, 0.026, 0.03, 18)), gunmetalMat);
@@ -523,6 +549,14 @@ export function createPlayerBody(): PlayerBodyRig {
   const bezel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.044, 0.0055, 8, 22)), rubberMat);
   bezel.position.z = -0.195;
   flGroup.add(bezel);
+  // Crenellated stainless strike-bezel crown tabs
+  for (let cb = 0; cb < 4; cb++) {
+    const ang = cb * (Math.PI / 2) + Math.PI / 4;
+    const tab = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.005, 0.012)), chromeMat);
+    tab.position.set(Math.cos(ang) * 0.043, Math.sin(ang) * 0.043, -0.198);
+    tab.rotation.z = ang + Math.PI / 2;
+    flGroup.add(tab);
+  }
   const dishReflectorMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xdce4ea,
@@ -728,19 +762,43 @@ export function createPlayerBody(): PlayerBodyRig {
   radarScreen.position.set(0.015, 0.016, 0.01);
   radarPropGroup.add(radarScreen);
 
-  // Top telescopic antenna stub + amber/red threat LED + rotary gain dial
+  // Top telescopic antenna stub with stepped collars + amber/red threat LED + rotary gain dial
   const antennaBase = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.009, 0.011, 0.02, 10)), gunmetalMat);
   antennaBase.position.set(-0.03, 0.105, -0.02);
   const antennaRod = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0028, 0.0042, 0.13, 8)), chromeMat);
   antennaRod.position.set(-0.03, 0.175, -0.02);
+  for (let ac = 0; ac < 2; ac++) {
+    const collar = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0052 - ac * 0.0008, 0.0052 - ac * 0.0008, 0.008, 10)), gunmetalMat);
+    collar.position.set(-0.03, 0.145 + ac * 0.046, -0.02);
+    radarPropGroup.add(collar);
+  }
   const antennaTip = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), rubberMat);
   antennaTip.position.set(-0.03, 0.24, -0.02);
-  radarPropGroup.add(antennaBase, antennaRod, antennaTip);
+  // Steel carry-strap lug on top-right corner
+  const strapLug = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.01, 0.0028, 6, 12)), chromeMat);
+  strapLug.position.set(0.072, 0.104, -0.018);
+  radarPropGroup.add(antennaBase, antennaRod, antennaTip, strapLug);
 
   const pwrLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), radarLedMat);
   pwrLed.position.set(0.055, 0.082, 0.024);
   const threatLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0068, 8, 8)), radarDangerLedMat);
   threatLed.position.set(0.032, 0.082, 0.024);
+  // Micro toggle switches beside status LEDs
+  for (const sx of [-0.026, -0.006]) {
+    const swBase = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.008, 8)), gunmetalMat);
+    swBase.rotation.x = Math.PI / 2;
+    swBase.position.set(sx, 0.081, 0.023);
+    const swLever = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0018, 0.0018, 0.014, 6)), chromeMat);
+    swLever.position.set(sx, 0.083, 0.03);
+    swLever.rotation.x = Math.PI / 2 - 0.35;
+    radarPropGroup.add(swBase, swLever);
+  }
+  // Slotted piezo speaker grille vents along lower housing apron
+  for (let sg = 0; sg < 4; sg++) {
+    const slot = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.068, 0.004, 0.006)), gunmetalMat);
+    slot.position.set(0.015, -0.064 + sg * 0.007, 0.008);
+    radarPropGroup.add(slot);
+  }
   const knob = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.018, 12)), gunmetalMat);
   knob.rotation.z = Math.PI / 2;
   knob.position.set(0.098, 0.05, -0.01);

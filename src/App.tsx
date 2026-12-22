@@ -167,6 +167,14 @@ export default function App() {
             () => {
               if (cancelled) return;
               setEngineReady(true);
+              const params = new URLSearchParams(window.location.search);
+              if (params.get('autostart') === '1') {
+                setHideLoader(true);
+                window.setTimeout(() => {
+                  if (!cancelled) engineRef.current?.startNewGame(false);
+                }, 40);
+                return;
+              }
               hideTimer = window.setTimeout(() => {
                 if (!cancelled) setHideLoader(true);
               }, 720);

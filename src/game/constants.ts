@@ -52,6 +52,7 @@ export const SETTINGS_STORAGE_KEY = 'factory13_settings_v3';
 export const BEST_TIME_STORAGE_KEY = 'factory13_best_time_v3';
 export const NOTES_STORAGE_KEY = 'factory13_notes_read_v3';
 export const SAVE_STORAGE_KEY = 'factory13_save_v1';
+export const ENDINGS_STORAGE_KEY = 'factory13_endings_v1';
 
 export const ZONE_LABELS: Record<ZoneId, string> = {
   gate: 'Южная проходная',
@@ -186,13 +187,118 @@ export const DENIS_LURED_TRAP_LINE =
   'ЧЕГО ЭТО ЗДЕСЬ ТРЕЩИТ, САША?! А-А-А, ЭТО ЧТО ЗА—';
 
 export const DENIS_KILLED_LINE =
-  'Пресс ЭП-13 сработал. Денис ликвидирован... Но проходная завалена. В восточной стене открылся шлюз в Шахту −2 — иди вглубь завода.';
+  'Пресс ЭП-13 сработал. Денис ликвидирован... Выбирай: Южная проходная (побег), спуск в Шахту −2 или перегрузка «Резонатора» на пульте ЭП-13!';
+
+export const DOOR_SLAM_LINE =
+  'Гермостворка захлопнулась с грохотом! Денис точно это услышал...';
+
+export const DENIS_DOOR_FORCE_LINES: string[] = [
+  'ДВЕРЬ ЗАКРЫЛ, КРЫСА?! ЩАС Я ЕЁ ВМЕСТЕ С ПЕТЛЯМИ ВЫНЕСУ!',
+  'ОТКРОЙ ПО-ХОРОШЕМУ, САНЯ! ХРЕН ТЫ У МЕНЯ ОТСИДИШЬСЯ!',
+];
+
+export const DENIS_FLASHLIGHT_LINES: string[] = [
+  'А ну убери эту сраную фару мне из глаз! Вижу тебя!',
+  'Чё это там светит за спиной?! Опа, вот ты где!',
+];
+
+export const DENIS_LOCKER_MEMORY_LINES: string[] = [
+  'Опять в этот шкаф полез? Я тебя уже по запаху вычисляю!',
+  'Знакомая дверца, Саня... Щас проверим, не засел ли ты снова тут!',
+];
+
+export const BREATH_GASP_LINE =
+  'Не хватило воздуха — ты судорожно втянул воздух! Денис услышал!';
+
+export const STEAM_BARRIER_BLOCK_LINE =
+  'Стена пара перекрыла коридор! Денис не может пройти сквозь струю.';
+
+export const GATE_ESCAPE_LINE =
+  'Аварийный сброс разблокировал Южную проходную — беги к воротам, пока завод молчит...';
+
+export const OVERLOAD_HEROIC_LINE =
+  'Контур ЭП-13 в режиме самоуничтожения! Бетон трещит — завод №13 уходит под землю навсегда.';
 
 export const DENIS_CAUGHT_LINE =
   'Попался, Саня! Кричи сколько влезет — с этого завода живым никто не уходит.';
 
 export const MONSTER_CAUGHT_LINE =
   'С-САНЯ... КОНЕЦ СМЕНЫ. ТЕПЕРЬ ТЫ ОСТАНЕШЬСЯ ЗДЕСЬ НАВСЕГДА...';
+
+export interface EndingMetadata {
+  id: 'gate_escape' | 'shaft_descent' | 'secret_sector0' | 'overload_heroic';
+  label: string;
+  location: string;
+  badgeText?: string;
+  title: string;
+  epilogue: string;
+  footerSub: string;
+  endingTag: string;
+  accentHex: string;
+  bgGradient: string;
+  finaleText: string;
+}
+
+export const ENDING_META: Record<EndingMetadata['id'], EndingMetadata> = {
+  gate_escape: {
+    id: 'gate_escape',
+    label: 'Концовка А · Побег',
+    location: '24 октября 2007 · Южная проходная',
+    title: 'Свобода',
+    epilogue:
+      'Рассвет бьёт в глаза сквозь ржавую сетку забора. Саня вырывается через Южную проходную и даже не оглядывается. Но гул из-под земли не стих — следующей ночью на завод приедет новый слесарь.',
+    footerSub: 'Обычный финал · Выживший',
+    endingTag: 'Побег совершён, но тайна осталась внутри',
+    accentHex: '#6fe39c',
+    bgGradient:
+      'radial-gradient(ellipse at 50% 44%, rgba(16, 46, 34, 0.86) 0%, rgba(6, 12, 10, 0.96) 58%, rgba(3, 5, 4, 1) 100%)',
+    finaleText: 'Смена окончена... или нет?',
+  },
+  shaft_descent: {
+    id: 'shaft_descent',
+    label: 'Концовка Б · Глубина',
+    location: '24 октября 2007 · Шахта −2',
+    title: 'Саня не ушёл',
+    epilogue:
+      'Монстр Денис остался под плитой пресса ЭП-13. Вместо побега через ворота Саня выбирает красный воздух Шахты −2 — туда, откуда на самом деле начался Завод №13 и чей гул звал его всю ночь.',
+    footerSub: 'Финал глубины · Глава I завершена',
+    endingTag: 'В глубине всё ещё кто-то дышит.',
+    accentHex: '#d4493b',
+    bgGradient:
+      'radial-gradient(ellipse at 50% 44%, rgba(36, 12, 12, 0.86) 0%, rgba(7, 5, 6, 0.96) 58%, rgba(3, 3, 4, 1) 100%)',
+    finaleText: 'Продолжение следует',
+  },
+  secret_sector0: {
+    id: 'secret_sector0',
+    label: 'Концовка В · Протокол Сектор-0',
+    location: '24 октября 2007 · Сектор-0 / Шахта −2',
+    badgeText: 'Правда о Заводе №13 раскрыта',
+    title: 'Протокол Сектор-0',
+    epilogue:
+      'Сжимая в кармане «Архивный диск №0», Саня спускается в Шахту −2 не как жертва, а как единственный свидетель. Коды заглушки «Резонатора-0» у него в руках — впервые с 1998 года завод может замолчать навсегда.',
+    footerSub: 'Секретный финал · Архив Вересаева',
+    endingTag: 'Коды заглушки активны. Но смена ещё не окончена.',
+    accentHex: '#68b8c9',
+    bgGradient:
+      'radial-gradient(ellipse at 50% 44%, rgba(14, 42, 52, 0.88) 0%, rgba(5, 10, 14, 0.96) 58%, rgba(2, 4, 6, 1) 100%)',
+    finaleText: 'Истинное продолжение следует',
+  },
+  overload_heroic: {
+    id: 'overload_heroic',
+    label: 'Концовка Г · Перегрузка ЭП-13',
+    location: '24 октября 2007 · Прессово-термический зал',
+    badgeText: 'Объект Завод №13 ликвидирован',
+    title: 'Точка невозврата',
+    epilogue:
+      'Саня срывает защитную пломбу и загоняет контур ЭП-13 в критический резонанс. Ослепительная вспышка обрушивает своды над Шахтой −2 и хоронит «Резонатор-0» под тысячами тонн бетона. Этой смене больше некем жертвовать.',
+    footerSub: 'Героический финал · Самопожертвование',
+    endingTag: 'Сигнал из-под земли оборвался навсегда.',
+    accentHex: '#f0a23a',
+    bgGradient:
+      'radial-gradient(ellipse at 50% 44%, rgba(62, 34, 10, 0.9) 0%, rgba(14, 8, 5, 0.96) 58%, rgba(4, 3, 2, 1) 100%)',
+    finaleText: 'Последняя смена завершена',
+  },
+};
 
 export const SANYA_SHOUT_LINES: string[] = [
   'Денчик, отвали от завода, псих долбаный!',

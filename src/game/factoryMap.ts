@@ -3,6 +3,7 @@ import type {
   BatteryDef,
   BlastDoorDef,
   BoltPickupDef,
+  CompartmentDoorDef,
   FuseDef,
   GridPoint,
   LightFixtureDef,
@@ -66,6 +67,7 @@ export interface FactoryMapData {
   trapParts: TrapPartDef[];
   relays: WorkshopRelayDef[];
   blastDoors: BlastDoorDef[];
+  compartmentDoors: CompartmentDoorDef[];
   puzzleValves: PuzzleValveDef[];
   puzzleClues: PuzzleClueDef[];
   puzzleReset: { x: number; z: number; rotY: number };
@@ -90,9 +92,10 @@ export interface FactoryMapData {
   propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
   setBlastDoorsOpen: (open: boolean) => void;
   setBlastDoorOpen: (id: string, open: boolean) => void;
+  setCompartmentDoorOpen: (id: string, open: boolean, slammed?: boolean) => void;
   setExitGateOpen: (open: boolean) => void;
   isWallCell: (cx: number, cz: number) => boolean;
-  isSolidWorld: (x: number, z: number, radius?: number) => boolean;
+  isSolidWorld: (x: number, z: number, radius?: number, ignoreCompartmentDoors?: boolean) => boolean;
   resolveSolidOverlap: (x: number, z: number, radius?: number) => { x: number; z: number };
   getZoneAt: (x: number, z: number) => ZoneId;
   getZoneLabel: (zone: ZoneId) => string;
@@ -314,6 +317,22 @@ export function createFactoryMap(): FactoryMapData {
       axis: 'z',
     },
   ];
+  const compartmentDoors: CompartmentDoorDef[] = [
+    { id: 'cd_comp_boiler', label: 'Компрессорная', x: -1.0 * CELL_SIZE, z: 13.5 * CELL_SIZE, width: 0.44, depth: 8.0, open: true, axis: 'x', slammed: false, breachProgress: 0 },
+    { id: 'cd_sub_main', label: 'Подстанция', x: 14.5 * CELL_SIZE, z: 7.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_locker_sub', label: 'Раздевалка', x: 14.5 * CELL_SIZE, z: -0.5 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_boiler_south', label: 'Котельная', x: 4.5 * CELL_SIZE, z: 23.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_rmc_south', label: 'РМЦ', x: 24.5 * CELL_SIZE, z: 23.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_fitters_lathe', label: 'Слесарный / Токарный', x: 53.5 * CELL_SIZE, z: 11.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_lathe_press', label: 'Прессовый зал', x: 53.5 * CELL_SIZE, z: 22.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+  ];
+  const setCompartmentDoorOpen = (id: string, open: boolean, slammed = false) => {
+    const target = compartmentDoors.find((d) => d.id === id);
+    if (!target) return;
+    target.open = open;
+    target.slammed = open ? false : slammed;
+    if (open) target.breachProgress = 0;
+  };
   let exitGateOpen = false;
   const setBlastDoorsOpen = (open: boolean) => {
     for (const d of blastDoors) d.open = open;
@@ -329,7 +348,7 @@ export function createFactoryMap(): FactoryMapData {
   const gateCenterX = 14.5 * CELL_SIZE;
   const gateBlockZ = 31.8 * CELL_SIZE;
 
-  const isSolidWorld = (x: number, z: number, radius = 0.5) => {
+  const isSolidWorld = (x: number, z: number, radius = 0.5, ignoreCompartmentDoors = false) => {
     const minCx = Math.floor((x - radius + CELL_SIZE * 0.5) / CELL_SIZE);
     const maxCx = Math.floor((x + radius + CELL_SIZE * 0.5) / CELL_SIZE);
     const minCz = Math.floor((z - radius + CELL_SIZE * 0.5) / CELL_SIZE);
@@ -358,6 +377,18 @@ export function createFactoryMap(): FactoryMapData {
       const dx = x - nx;
       const dz = z - nz;
       if (dx * dx + dz * dz < radius * radius) return true;
+    }
+    if (!ignoreCompartmentDoors) {
+      for (const cd of compartmentDoors) {
+        if (cd.open) continue;
+        const hx = cd.width * 0.5;
+        const hz = cd.depth * 0.5;
+        const nx = Math.max(cd.x - hx, Math.min(x, cd.x + hx));
+        const nz = Math.max(cd.z - hz, Math.min(z, cd.z + hz));
+        const dx = x - nx;
+        const dz = z - nz;
+        if (dx * dx + dz * dz < radius * radius) return true;
+      }
     }
     // Block closed South Exit Gate leaves so player cannot walk through shut steel gate
     if (!exitGateOpen) {
@@ -457,6 +488,11 @@ export function createFactoryMap(): FactoryMapData {
           return false;
         }
       }
+      for (const cd of compartmentDoors) {
+        if (!cd.open && Math.abs(px - cd.x) < cd.width * 0.6 && Math.abs(pz - cd.z) < cd.depth * 0.6) {
+          return false;
+        }
+      }
     }
     return true;
   };
@@ -553,8 +589,7 @@ export function createFactoryMap(): FactoryMapData {
     for (let nz = 0; nz < NAV_H; nz++) {
       for (let nx = 0; nx < NAV_W; nx++) {
         const w = navToWorld(nx, nz);
-        // Bake BOTH walls AND every prop collider (furnaces, lathes, boilers, crates, pumps, pillars!)
-        navBlocked[navIdx(nx, nz)] = isSolidWorld(w.x, w.z, 0.50) ? 1 : 0;
+        navBlocked[navIdx(nx, nz)] = isSolidWorld(w.x, w.z, 0.50, true) ? 1 : 0;
       }
     }
     navReady = true;
@@ -1417,6 +1452,7 @@ export function createFactoryMap(): FactoryMapData {
     trapParts,
     relays,
     blastDoors,
+    compartmentDoors,
     puzzleValves,
     puzzleClues,
     puzzleReset,
@@ -1526,6 +1562,7 @@ export function createFactoryMap(): FactoryMapData {
     propColliders,
     setBlastDoorsOpen,
     setBlastDoorOpen,
+    setCompartmentDoorOpen,
     setExitGateOpen,
     isWallCell,
     isSolidWorld,

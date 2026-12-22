@@ -500,6 +500,11 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       lug.position.set(0, -0.972, -0.07 + t * 0.068);
       leg.add(lug);
     }
+    // Rear leather pull-loop at boot collar
+    const pullLoop = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.019, 0.0055, 6, 12)), leatherMat);
+    pullLoop.position.set(0, -0.715, -0.105);
+    pullLoop.rotation.y = Math.PI / 2;
+    leg.add(pullLoop);
 
     return leg;
   };
@@ -545,6 +550,20 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   pouchSnap.rotation.z = Math.PI / 2;
   pouchSnap.position.set(-0.362, 1.045, 0.04);
   body.add(pouchSnap);
+  // Pliers handles protruding from left leather pouch
+  for (const ps of [-1, 1]) {
+    const plierHandle = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0085, 0.007, 0.11, 8)), wrenchRedMat);
+    plierHandle.position.set(-0.315, 1.11, 0.03 + ps * 0.022);
+    plierHandle.rotation.set(ps * 0.16, 0, -0.08);
+    body.add(plierHandle);
+  }
+  // Leather belt keeper loops spaced around waist
+  for (const ang of [-2.4, -1.2, 0.65, 2.0, 2.9]) {
+    const loop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.022, 0.082, 0.026)), leatherMat);
+    loop.position.set(Math.sin(ang) * 0.305, 1.08, 0.005 + Math.cos(ang) * 0.218);
+    loop.rotation.y = ang;
+    body.add(loop);
+  }
 
   // Hanging brass keyring & 3 steel factory keys on right hip
   const keyRing = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.006, 8, 18)), brassMat);
@@ -762,6 +781,17 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   chestCavity.position.set(0, 1.46, 0.19);
   chestCavity.scale.set(1.05, 1.35, 0.45);
   mutantGroup.add(chestCavity);
+  // Smoldering sinew/ember tendon fibers stretching across the ruptured sternum cavity
+  for (let tf = 0; tf < 4; tf++) {
+    const side = tf % 2 === 0 ? -1 : 1;
+    const tCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.11, 1.36 + tf * 0.06, 0.22),
+      new THREE.Vector3(0, 1.41 + tf * 0.055, 0.255),
+      new THREE.Vector3(-side * 0.095, 1.44 + tf * 0.045, 0.215),
+    ]);
+    const fiber = new THREE.Mesh(tGeo(new THREE.TubeGeometry(tCurve, 10, 0.0075, 6, false)), tf % 2 === 0 ? coreMat : veinMat);
+    mutantGroup.add(fiber);
+  }
 
   // Dark torn sternum flap edges framing the ruptured ribcage
   for (const side of [-1, 1]) {
@@ -831,11 +861,19 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   valveGroup.add(stem);
   mutantGroup.add(valveGroup);
 
-  // Heavy iron surgical/industrial harness straps bolted into his flesh
+  // Heavy iron surgical/industrial harness straps bolted into his flesh with riveted end-flanges
   for (const by of [1.34, 1.64]) {
     const strap = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.62, 0.032, 0.026)), steelMat);
     strap.position.set(0, by, -0.20);
     mutantGroup.add(strap);
+    for (const fx of [-0.26, -0.1, 0.1, 0.26]) {
+      const flange = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.056, 0.052, 0.03)), rustRebarMat);
+      flange.position.set(fx, by, -0.205);
+      const rivet = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.009, 0.009, 0.018, 6)), brassMat);
+      rivet.rotation.x = Math.PI / 2;
+      rivet.position.set(fx, by, -0.222);
+      mutantGroup.add(flange, rivet);
+    }
   }
 
   // --- ANATOMICALLY SCULPTED HEAD + CRACKED SOVIET YELLOW HARD HAT + MONSTER HORNS ---
@@ -1048,6 +1086,14 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const hatCrest = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.055, 0.045, 0.29)), helmetMat);
   hatCrest.position.set(0, 0.156, 0.0);
   helmetGroup.add(hatCrest);
+  // Subtle diagonal reflective hazard stripe & hairline crack mark across dome side
+  const hatStripe = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.012, 0.028, 0.12)), reflectorMat);
+  hatStripe.position.set(0.165, 0.092, -0.02);
+  hatStripe.rotation.z = -0.35;
+  const hatCrack = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.008, 0.068, 0.01)), bootRubberMat);
+  hatCrack.position.set(-0.138, 0.118, 0.068);
+  hatCrack.rotation.set(0.32, 0.2, 0.44);
+  helmetGroup.add(hatStripe, hatCrack);
   // Detailed Soviet mining headlamp housing, aluminum bezel, glowing bulb & cable on front of hard hat
   const lampMount = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.074, 0.052, 0.044)), steelMat);
   lampMount.position.set(0, 0.07, 0.2);
@@ -1056,6 +1102,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   lampHousing.rotation.x = Math.PI / 2;
   lampHousing.position.set(0, 0.075, 0.228);
   helmetGroup.add(lampHousing);
+  const lampBezel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.0355, 0.0055, 8, 18)), steelMat);
+  lampBezel.position.set(0, 0.075, 0.252);
+  helmetGroup.add(lampBezel);
   const lampBulbMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xffe4aa,
@@ -1067,6 +1116,12 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const lampLens = new THREE.Mesh(tGeo(new THREE.CircleGeometry(0.03, 14)), lampBulbMat);
   lampLens.position.set(0, 0.075, 0.254);
   helmetGroup.add(lampLens);
+  // Side strap clip buckles anchoring goggles & lamp cable
+  for (const cs of [-1, 1]) {
+    const clip = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.018, 0.032, 0.024)), steelMat);
+    clip.position.set(cs * 0.184, 0.054, -0.02);
+    helmetGroup.add(clip);
+  }
   const cableCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.036, 0.072, 0.205),
     new THREE.Vector3(0.14, 0.06, 0.12),
@@ -1339,31 +1394,54 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   handle.rotation.x = Math.PI / 2;
   handle.position.z = 0.26;
   wrench.add(handle);
-  // Handle reinforcement rib + pommel hanging hole
+  // Handle reinforcement rib, rubber grip grooves + pommel hanging hole
   const rib = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.018, 0.042, 0.62)), wrenchRedMat);
   rib.position.set(0, 0.0, 0.26);
   wrench.add(rib);
+  for (let gg = 0; gg < 4; gg++) {
+    const groove = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.03, 0.0045, 6, 14)), bootRubberMat);
+    groove.position.set(0, 0, -0.04 + gg * 0.06);
+    wrench.add(groove);
+  }
   const pommel = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.036, 0.012, 8, 16)), wrenchRedMat);
   pommel.position.set(0, 0, -0.14);
   wrench.add(pommel);
-  // Forged steel housing + sliding serrated jaw + knurled adjustment wheel
+  // Forged steel housing + beveled cheek guides + sliding serrated jaw + threaded knurled wheel
   const jawHead = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.07, 0.17, 0.18)), steelMat);
   jawHead.position.set(0, 0.04, 0.66);
   wrench.add(jawHead);
+  for (const cs of [-1, 1]) {
+    const cheek = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.012, 0.135, 0.12)), rustRebarMat);
+    cheek.position.set(cs * 0.04, 0.06, 0.66);
+    wrench.add(cheek);
+  }
   const upperHook = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.056, 0.08, 0.22)), steelMat);
   upperHook.position.set(0, 0.148, 0.7);
   wrench.add(upperHook);
   const nut = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.055, 16)), brassMat);
   nut.position.set(0, -0.025, 0.57);
   wrench.add(nut);
+  const nutCollar = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.043, 0.006, 6, 16)), steelMat);
+  nutCollar.rotation.x = Math.PI / 2;
+  nutCollar.position.set(0, -0.025, 0.57);
+  wrench.add(nutCollar);
   for (let t = 0; t < 4; t++) {
     const tooth = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.052, 0.018, 0.016)), steelMat);
     tooth.position.set(0, 0.105, 0.63 + t * 0.036);
     wrench.add(tooth);
+    // Lower jaw opposing serration tooth
+    const lowTooth = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.052, 0.014, 0.014)), steelMat);
+    lowTooth.position.set(0, 0.032, 0.63 + t * 0.036);
+    wrench.add(lowTooth);
   }
   rightArm.add(wrench);
 
   body.add(leftArm, rightArm);
+
+  // Hoisted target colors to avoid per-call allocations in setTransform
+  const jacketMutantCol = new THREE.Color(0x3a2f2c);
+  const shirtMutantCol = new THREE.Color(0x301b19);
+  const skinMutantCol = new THREE.Color(0x9a837f);
 
   const setTransform = (amount: number) => {
     transformAmt = Math.max(0, Math.min(1, amount));
@@ -1384,9 +1462,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     helmetGroup.position.x = transformAmt * 0.032;
 
     // Blend skin & dirty work canvas into pale bruised corpse-like tones & oil grime
-    jacketMat.color.setHex(0x5c554f).lerp(new THREE.Color(0x3a2f2c), transformAmt);
-    shirtMat.color.setHex(0x3e3a34).lerp(new THREE.Color(0x301b19), transformAmt);
-    skinMat.color.setHex(0xcbb2a5).lerp(new THREE.Color(0x9a837f), transformAmt);
+    jacketMat.color.setHex(0x5c554f).lerp(jacketMutantCol, transformAmt);
+    shirtMat.color.setHex(0x3e3a34).lerp(shirtMutantCol, transformAmt);
+    skinMat.color.setHex(0xcbb2a5).lerp(skinMutantCol, transformAmt);
 
     // Subtle unsettling elongation of arms & hunched heavy shoulders
     leftArm.scale.set(1 + transformAmt * 0.14, 1 + transformAmt * 0.16, 1 + transformAmt * 0.14);
@@ -1410,9 +1488,13 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       visorMat.emissiveIntensity = 0.05;
       coreMat.emissiveIntensity = 0.08;
       fleshMat.emissiveIntensity = 0.0;
+      lampBulbMat.emissiveIntensity = 0;
+      lampBulbMat.color.setHex(0x2d2924);
     } else {
       body.position.y = 0;
       body.rotation.set(0, 0, 0);
+      lampBulbMat.emissiveIntensity = 2.2;
+      lampBulbMat.color.setHex(0xffe4aa);
     }
   };
 

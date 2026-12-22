@@ -1138,13 +1138,30 @@ function drawDynamicOverlay(
       ctx.strokeRect(p.x - 2.8, p.y - 2.8, 5.6, 5.6);
     }
 
-    // Steam blast valves (cyan wheel ⊕)
+    // Steam blast valves (cyan wheel ⊕ + directional jet corridor preview / active barrier)
     for (const v of mapData.steamValves) {
       const p = toPx(v.x, v.z);
       const ready = v.cooldown <= 0.05;
+      if (typeof v.dirX === 'number' && typeof v.dirZ === 'number') {
+        const end = toPx(v.x + v.dirX * 6.8, v.z + v.dirZ * 6.8);
+        ctx.save();
+        ctx.strokeStyle = v.active
+          ? 'rgba(176, 238, 255, 0.88)'
+          : ready
+          ? 'rgba(114, 224, 255, 0.38)'
+          : 'rgba(120, 146, 158, 0.2)';
+        ctx.lineWidth = v.active ? 7.5 : 2.2;
+        if (!v.active) ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(end.x, end.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.strokeStyle = ready ? '#72e0ff' : 'rgba(120, 146, 158, 0.55)';
+      ctx.strokeStyle = v.active ? '#ffffff' : ready ? '#72e0ff' : 'rgba(120, 146, 158, 0.55)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.arc(0, 0, fullLabels ? 4.4 : 3.6, 0, Math.PI * 2);
@@ -1223,6 +1240,31 @@ function drawDynamicOverlay(
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // Interactive twin-leaf compartment doors (dashed when open, amber steel bar when shut)
+  if (mapData.compartmentDoors) {
+    for (const cd of mapData.compartmentDoors) {
+      const p = toPx(cd.x, cd.z);
+      const isHoriz = cd.axis === 'z';
+      const w = isHoriz ? Math.max(10, cd.width * pxPerM) : Math.max(3.6, cd.width * pxPerM);
+      const h = isHoriz ? Math.max(3.6, cd.depth * pxPerM) : Math.max(10, cd.depth * pxPerM);
+      ctx.save();
+      if (cd.open) {
+        ctx.strokeStyle = 'rgba(114, 196, 156, 0.56)';
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.strokeRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = '#d98c36';
+        ctx.fillRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
+        ctx.strokeStyle = '#ffe5b8';
+        ctx.lineWidth = 0.95;
+        ctx.strokeRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
+      }
+      ctx.restore();
+    }
   }
 
   // Objectives layer (BFS route, fuses, relays, trap parts, КИПиА puzzle, Press ЭП-13, breaker, gate, Shaft -2)
@@ -1381,6 +1423,11 @@ function drawDynamicOverlay(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('ЭП-13', pressPt.x, pressPt.y + 0.5);
+    if (fullLabels && mapData.denisKilled) {
+      ctx.fillStyle = '#f0a23a';
+      ctx.font = '700 6.8px "IBM Plex Mono", monospace';
+      ctx.fillText('ПЕРЕГРУЗ', pressPt.x, pressPt.y + 24);
+    }
     ctx.restore();
 
     // Main Breaker switchboard
@@ -1401,19 +1448,25 @@ function drawDynamicOverlay(
       ctx.fillText('ЩИТ', brk.x, brk.y - 10);
     }
 
-    // Sealed South Gate striped hazard barrier
+    // South Gate (sealed red until Denis defeated, then glowing green escape ending!)
     const gate = toPx(mapData.gateX, mapData.gateZ);
-    ctx.fillStyle = '#c43b30';
+    if (mapData.denisKilled) {
+      const pRing = 1 + Math.sin(mapData.simTime * 5.2) * 0.22;
+      ctx.strokeStyle = 'rgba(111, 227, 156, 0.8)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(gate.x - 19 * pRing, gate.y - 7.5 * pRing, 38 * pRing, 15 * pRing);
+    }
+    ctx.fillStyle = mapData.denisKilled ? '#39a86b' : '#c43b30';
     ctx.fillRect(gate.x - 16, gate.y - 4.5, 32, 9);
-    ctx.strokeStyle = '#ffe0d6';
+    ctx.strokeStyle = mapData.denisKilled ? '#d4ffe3' : '#ffe0d6';
     ctx.lineWidth = 0.9;
     ctx.strokeRect(gate.x - 16, gate.y - 4.5, 32, 9);
     if (fullLabels) {
-      ctx.fillStyle = '#ffd6cf';
+      ctx.fillStyle = mapData.denisKilled ? '#d4ffe3' : '#ffd6cf';
       ctx.font = '700 6.8px "IBM Plex Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('ВЫХОД', gate.x, gate.y + 0.5);
+      ctx.fillText(mapData.denisKilled ? 'ПОБЕГ' : 'ВЫХОД', gate.x, gate.y + 0.5);
     }
 
     // Shaft −2 deep beacon
@@ -1433,6 +1486,12 @@ function drawDynamicOverlay(
     ctx.strokeStyle = '#f2e8df';
     ctx.lineWidth = 1.1;
     ctx.stroke();
+    if (fullLabels && mapData.denisKilled) {
+      ctx.fillStyle = '#ffb5ae';
+      ctx.font = '700 6.8px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ШАХТА −2', dsc.x, dsc.y - 14);
+    }
   }
 
   // Denis live trail, alert pulse, facing vector & callout badge

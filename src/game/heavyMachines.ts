@@ -387,6 +387,25 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   pScreen.position.set(0, 0.2, 0.19);
   const pKeys = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.32, 0.04)), mats.steelDark);
   pKeys.position.set(0, -0.22, 0.17);
+  // Tactile CNC membrane keypad button grid + colored cycle-start / feed-hold keycaps
+  const keyCapGeo = trackGeo(new THREE.BoxGeometry(0.048, 0.036, 0.018));
+  for (let kr = 0; kr < 3; kr++) {
+    for (let kc = 0; kc < 5; kc++) {
+      const kMat =
+        kr === 2 && kc === 4
+          ? stackGreenMat
+          : kr === 2 && kc === 3
+            ? valveRedMat
+            : kr === 2 && kc === 2
+              ? stackAmberMat
+              : cabCream;
+      const key = new THREE.Mesh(keyCapGeo, kMat);
+      key.position.set(-0.145 + kc * 0.068, -0.145 - kr * 0.056, 0.194);
+      pendant.add(key);
+    }
+  }
+  const statusLed = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.014, 10, 8)), stackAmberMat);
+  statusLed.position.set(0.21, -0.09, 0.192);
   const eStopCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.025, 12)), mats.hazard);
   eStopCollar.rotation.x = Math.PI / 2;
   eStopCollar.position.set(0.2, -0.38, 0.18);
@@ -396,7 +415,7 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.05, 10)), rubberMat);
   dial.rotation.x = Math.PI / 2;
   dial.position.set(-0.18, -0.38, 0.195);
-  pendant.add(pBox, pBezel, pScreen, pKeys, eStopCollar, eStop, dial);
+  pendant.add(pBox, pBezel, pScreen, pKeys, statusLed, eStopCollar, eStop, dial);
   g.add(armBase, armBoom, conduit, pendant);
 
   // Side chip-auger conveyor chute sticking out left-rear with slotted grate
@@ -407,11 +426,27 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   chipBin.position.set(-2.12, 0.26, -0.22);
   const binRim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.06, 0.74)), mats.steelRusted);
   binRim.position.set(-2.12, 0.52, -0.22);
+  // Slotted steel chip grate slats across bin opening
+  const grateGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.018, 0.032));
+  for (let gi = -2; gi <= 2; gi++) {
+    const slat = new THREE.Mesh(grateGeo, chromeMat);
+    slat.position.set(-2.12, 0.555, -0.22 + gi * 0.115);
+    g.add(slat);
+  }
   g.add(chipChute, chipBin, binRim);
 
   // Roof oil-mist extractor tower + 3-tier industrial stack light beacon
+  const mistFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.45, 0.46, 0.06, 16)), mats.steelDark);
+  mistFlange.position.set(-0.92, 2.84, -0.58);
   const mistTower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.34, 0.38, 0.85, 16)), machineGreenMat);
   mistTower.position.set(-0.92, 3.25, -0.58);
+  const mistBandGeo = trackGeo(new THREE.TorusGeometry(0.37, 0.016, 8, 18));
+  const mistBandLo = new THREE.Mesh(mistBandGeo, mats.steelDark);
+  mistBandLo.rotation.x = Math.PI / 2;
+  mistBandLo.position.set(-0.92, 3.08, -0.58);
+  const mistBandHi = mistBandLo.clone();
+  mistBandHi.position.y = 3.44;
+  mistBandHi.scale.setScalar(0.95);
   const mistCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.4, 0.36, 0.08, 16)), mats.steelDark);
   mistCap.position.set(-0.92, 3.68, -0.58);
   const mistDuct = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.48, 10)), mats.steelDark);
@@ -426,7 +461,7 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   segR.position.set(1.22, 3.61, 0.2);
   const stackCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.078, 0.078, 0.04, 12)), mats.steelDark);
   stackCap.position.set(1.22, 3.69, 0.2);
-  g.add(mistTower, mistCap, mistDuct, beaconPole, segG, segA, segR, stackCap);
+  g.add(mistFlange, mistTower, mistBandLo, mistBandHi, mistCap, mistDuct, beaconPole, segG, segA, segR, stackCap);
 
   return { group: g, hw: 2.02, hd: 1.24 };
 }
@@ -483,9 +518,18 @@ export function buildVerticalMill(ctx: MachineAssetContext): {
   g.add(head);
   const spindleMotor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.56, 16)), mats.steelRusted);
   spindleMotor.position.set(0, 2.75, 0.52);
+  for (let fin = 0; fin < 5; fin++) {
+    const fRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.315, 0.315, 0.025, 16)), mats.steelDark);
+    fRing.position.set(0, 2.55 + fin * 0.095, 0.52);
+    g.add(fRing);
+  }
   const motorCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.28, 0.09, 16)), mats.steelDark);
   motorCap.position.set(0, 3.04, 0.52);
-  g.add(spindleMotor, motorCap);
+  const drawbar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 6)), chromeMat);
+  drawbar.position.set(0, 3.16, 0.52);
+  const turretFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16)), mats.steelDark);
+  turretFlange.position.set(0, 2.48, 0.85);
+  g.add(spindleMotor, motorCap, drawbar, turretFlange);
 
   const quillCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.09, 14)), mats.steelDark);
   quillCollar.position.set(0, 1.78, 0.85);
@@ -520,8 +564,26 @@ export function buildVerticalMill(ctx: MachineAssetContext): {
     tSlot.position.set(0, 1.312, 0.62 + tz);
     g.add(tSlot);
   }
+  for (const ex of [-1.05, 1.05]) {
+    const endStop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.19, 0.56)), mats.steelDark);
+    endStop.position.set(ex, 1.24, 0.62);
+    g.add(endStop);
+  }
 
-  // Real spoked cast-iron handwheels with revolving crank handles
+  // Real spoked cast-iron handwheels with graduated micrometer dial collars
+  for (const [hx, hy, hz, ry] of [
+    [-1.12, 1.22, 0.62, Math.PI / 2],
+    [1.12, 1.22, 0.62, Math.PI / 2],
+  ] as const) {
+    const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 14)), chromeMat);
+    collar.rotation.z = ry;
+    collar.position.set(hx, hy, hz);
+    g.add(collar);
+  }
+  const frontCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.07, 14)), chromeMat);
+  frontCollar.rotation.x = Math.PI / 2;
+  frontCollar.position.set(0, 0.98, 0.91);
+  g.add(frontCollar);
   addSpokedHandwheel(ctx, g, 0.165, craneYellowMat, -1.18, 1.22, 0.62, -Math.PI / 2);
   addSpokedHandwheel(ctx, g, 0.165, craneYellowMat, 1.18, 1.22, 0.62, Math.PI / 2);
   addSpokedHandwheel(ctx, g, 0.195, valveRedMat, 0, 0.98, 0.98, 0);
@@ -626,18 +688,41 @@ export function buildSurfaceGrinder(ctx: MachineAssetContext): {
   const flange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.13, 0.2, 14)), chromeMat);
   flange.rotation.z = Math.PI / 2;
   flange.position.set(0.02, 1.56, 0.12);
-  g.add(wheelStone, flange);
+  const flangeNut = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.24, 6)), ctx.brassMat);
+  flangeNut.rotation.z = Math.PI / 2;
+  flangeNut.position.set(0.03, 1.56, 0.12);
+  g.add(wheelStone, flange, flangeNut);
 
-  // Front hydraulic apron & real spoked handwheels
+  // Table travel limit stop dogs along front edge of reciprocating table
+  for (const sx of [-0.88, 0.88]) {
+    const dog = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.1, 0.08)), craneYellowMat);
+    dog.position.set(sx, 0.98, 0.52);
+    g.add(dog);
+  }
+
+  // Front hydraulic apron, shift lever & real spoked handwheels
   const apron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.58, 0.36)), mats.steelDark);
   apron.position.set(0, 0.56, 0.74);
-  g.add(apron);
+  const shiftLever = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.26, 6)), chromeMat);
+  shiftLever.position.set(0, 0.68, 0.96);
+  shiftLever.rotation.x = 0.45;
+  const shiftKnob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.038, 10, 8)), ctx.valveRedMat);
+  shiftKnob.position.set(0, 0.79, 1.01);
+  g.add(apron, shiftLever, shiftKnob);
   addSpokedHandwheel(ctx, g, 0.18, chromeMat, -0.46, 0.56, 0.96, 0);
   addSpokedHandwheel(ctx, g, 0.18, chromeMat, 0.46, 0.56, 0.96, 0);
 
-  // Side coolant filtration tank with pump motor & flexible ribbed hose to wheel guard
+  // Side coolant filtration tank with cooling fins, pump motor & flexible ribbed hose to wheel guard
   const tank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.72, 0.88)), mats.pipeCool);
   tank.position.set(1.88, 0.36, -0.15);
+  for (let fin = 0; fin < 3; fin++) {
+    const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.52, 0.74)), mats.steelDark);
+    rib.position.set(2.22, 0.36, -0.15);
+    if (fin === 1) rib.position.set(1.88, 0.36, 0.3);
+    if (fin === 2) rib.position.set(1.88, 0.36, -0.6);
+    if (fin > 0) rib.rotation.y = Math.PI / 2;
+    g.add(rib);
+  }
   const pumpMotor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.36, 12)), rubberMat);
   pumpMotor.position.set(1.88, 0.88, -0.15);
   const hoseCurve = new THREE.CatmullRomCurve3([
@@ -708,19 +793,31 @@ export function buildHydraulicShear(ctx: MachineAssetContext): {
   oilManifold.rotation.z = Math.PI / 2;
   oilManifold.position.set(0, 2.98, 0.0);
   g.add(oilManifold);
+  // Flexible braided hydraulic hoses dropping from manifold into both ram cylinders
+  for (const cx of [-0.95, 0.95]) {
+    const hCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx, 2.98, 0.0),
+      new THREE.Vector3(cx * 1.12, 3.12, 0.12),
+      new THREE.Vector3(cx, 3.04, 0.26),
+    ]);
+    g.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hCurve, 10, 0.022, 6, false)), rubberMat));
+  }
 
-  // Front sheet-metal support extension arms + foot pedal treadle bar
+  // Front sheet-metal support extension arms + graduated ruler rail + foot pedal treadle bar
   for (const ax of [-1.05, 0, 1.05]) {
     const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.12, 0.86)), craneYellowMat);
     arm.position.set(ax, 0.86, 0.72);
     g.add(arm);
   }
+  const frontRule = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.38, 0.06, 0.08)), chromeMat);
+  frontRule.position.set(0, 0.93, 1.08);
+  g.add(frontRule);
   const pedalBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 0.06, 0.16)), rubberMat);
   pedalBar.position.set(0, 0.14, 0.62);
   pedalBar.rotation.x = 0.22;
   g.add(pedalBar);
 
-  // Rear hydraulic oil power pack + gauge bezel
+  // Rear hydraulic oil power pack + upright gusset plates + pressure gauge bezel + rotary isolator switch
   const hydTank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.65, 0.56)), mats.steelDark);
   hydTank.position.set(1.15, 0.92, -0.78);
   const gaugeBezel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.165, 0.165, 0.06, 16)), mats.steelDark);
@@ -729,7 +826,12 @@ export function buildHydraulicShear(ctx: MachineAssetContext): {
   const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 16)), gaugeFaceMat);
   gauge.rotation.x = Math.PI / 2;
   gauge.position.set(1.45, 1.85, 0.53);
-  g.add(hydTank, gaugeBezel, gauge);
+  const isoBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.42, 0.16)), mats.steelRusted);
+  isoBox.position.set(-1.45, 1.56, 0.52);
+  const isoKnob = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.04, 0.08)), ctx.valveRedMat);
+  isoKnob.position.set(-1.45, 1.56, 0.63);
+  isoKnob.rotation.z = 0.45;
+  g.add(hydTank, gaugeBezel, gauge, isoBox, isoKnob);
 
   // Solid 3D nameplate badge
   addNameplate(ctx, g, 1.12, 0.34, 'НГ-13', 'ГИЛЬОТИНА · 250 ТОНН', 0, 2.26, 0.45);

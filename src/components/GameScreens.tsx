@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { GameHudState, GameSettings, GraphicsQuality } from '../game/types';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface GameScreensProps {
   hud: GameHudState;
@@ -248,15 +247,6 @@ export function GameScreens({
                 >
                   {hud.hasSave ? 'Новая смена' : 'Начать смену'}
                 </button>
-                {!hud.hasSave && (
-                  <button
-                    type="button"
-                    onClick={() => onStartGame(false)}
-                    className="px-4 py-3 text-sm font-medium text-[#e6ddd0] border border-[#e6ddd0]/25 hover:border-[#c49650] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Без вступления
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setShowSettings(true)}
@@ -264,7 +254,6 @@ export function GameScreens({
                 >
                   Настройки
                 </button>
-                <PWAInstallButton />
               </div>
             </div>
 

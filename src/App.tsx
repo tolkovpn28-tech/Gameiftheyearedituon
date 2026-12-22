@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { GameScreens } from './components/GameScreens';
 import { MobileControls } from './components/MobileControls';
-import type { MapGridInfo } from './components/RadarAndMap';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './game/constants';
 import { FactoryGameEngine } from './game/engine';
 import type { GameHudState, GameSettings } from './game/types';
@@ -110,7 +109,6 @@ export default function App() {
   const engineRef = useRef<FactoryGameEngine | null>(null);
   const [settings, setSettings] = useState<GameSettings>(loadInitialSettings);
   const [hud, setHud] = useState<GameHudState>(INITIAL_HUD);
-  const [grid, setGrid] = useState<MapGridInfo | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [engineReady, setEngineReady] = useState(false);
   const [hideLoader, setHideLoader] = useState(false);
@@ -149,7 +147,6 @@ export default function App() {
             },
           );
           engineRef.current = engine;
-          setGrid(engine.getMapGridForUi());
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           setInitError(msg);
@@ -258,9 +255,6 @@ export default function App() {
       {/* Gameplay HUD & Cutscene overlay */}
       <GameHud
         hud={hud}
-        grid={grid}
-        onToggleRadar={() => engineRef.current?.toggleRadarMode()}
-        onToggleMapExpand={() => engineRef.current?.toggleMapExpanded()}
         onPause={() => engineRef.current?.pauseGame()}
         onCloseNote={() => engineRef.current?.closeNote()}
         onSkipCutscene={() => engineRef.current?.skipCutscene()}

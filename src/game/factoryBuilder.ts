@@ -3,6 +3,7 @@ import { CELL_SIZE, MAIN_HALL_HEIGHT, WALL_HEIGHT } from './constants';
 import type { FactoryMapData } from './factoryMap';
 import type { FactoryMaterialLibrary } from './materials';
 import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
+import { createSharedBoltAssets, createSparkTexture, spawnDetailedHexBolt } from './propModels';
 import { createWallSignTexture } from './signTextures';
 
 export interface AnimatedLightEntry {
@@ -14,6 +15,12 @@ export interface AnimatedLightEntry {
   currentIntensity: number;
   currentColor: number;
   bulbMat?: THREE.MeshStandardMaterial;
+  haloMat?: THREE.SpriteMaterial;
+  coneMat?: THREE.ShaderMaterial;
+  poolMat?: THREE.MeshBasicMaterial;
+  baseHaloOpacity?: number;
+  baseConeOpacity?: number;
+  basePoolOpacity?: number;
   kind: 'fluorescent' | 'emergency' | 'furnace' | 'substation' | 'gate' | 'moon_window';
   baseIntensity: number;
   flickerSpeed: number;
@@ -36,13 +43,15 @@ export interface SparkSystem {
   life: Float32Array;
   timer: number;
   burstIntensity: number;
+  flashSprite?: THREE.Sprite;
+  flashMat?: THREE.SpriteMaterial;
 }
 
 export interface TapeRig {
   id: string;
   ledMat: THREE.MeshStandardMaterial;
-  reelL: THREE.Mesh;
-  reelR: THREE.Mesh;
+  reelL: THREE.Object3D;
+  reelR: THREE.Object3D;
   playing: boolean;
 }
 
@@ -62,6 +71,7 @@ export interface BuiltFactory {
   lockerRigs: Map<string, LockerRig>;
   fuseMeshes: Map<string, THREE.Group>;
   batteryMeshes: Map<string, THREE.Group>;
+  boltMeshes: Map<string, THREE.Group>;
   noteMeshes: Map<string, THREE.Mesh>;
   tapeRigs: Map<string, TapeRig>;
   breakerLever: THREE.Group;
@@ -86,6 +96,19 @@ export interface BuiltFactory {
     speed: number;
   }>;
   dustParticles: THREE.Points;
+  smokeSprites: Array<{
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    ox: number;
+    oy: number;
+    oz: number;
+    baseScaleX: number;
+    baseScaleY: number;
+    baseOpacity: number;
+    driftAmp: number;
+    speed: number;
+    phase: number;
+  }>;
   sparkSystems: SparkSystem[];
   waterDrips: Array<{
     drop: THREE.Mesh;
@@ -2051,6 +2074,13 @@ export function buildFactoryScene(
         pwClone.rotation.set(Math.PI / 2, 0, 0.85);
         wg.add(pwClone);
       }
+      const hmAsset = pack.models.cross_pein_hammer;
+      if (hmAsset) {
+        const hmClone = cloneNormalizedModel(hmAsset, 1.25);
+        hmClone.position.set(0.45, 0.99, -0.18);
+        hmClone.rotation.set(Math.PI / 2, 0, -0.45);
+        wg.add(hmClone);
+      }
     });
     root.add(wg);
     addGroundShadow(wx, wz, 2.6, 1.3);
@@ -3244,6 +3274,20 @@ export function buildFactoryScene(
         pwClone.rotation.set(Math.PI / 2, 0, -0.62);
         wg.add(pwClone);
       }
+      const hmAsset = pack.models.cross_pein_hammer;
+      if (hmAsset) {
+        const hmClone = cloneNormalizedModel(hmAsset, 1.25);
+        hmClone.position.set(0.08, 0.98, -0.22);
+        hmClone.rotation.set(Math.PI / 2, 0, 0.58);
+        wg.add(hmClone);
+      }
+      const cbAsset = pack.models.crowbar;
+      if (cbAsset) {
+        const cbClone = cloneNormalizedModel(cbAsset, 1.15);
+        cbClone.position.set(-0.55, 0.0, 0.54);
+        cbClone.rotation.set(-0.22, 0.28, 0.18);
+        wg.add(cbClone);
+      }
     });
     root.add(wg);
     addGroundShadow(p.x, p.z, 2.55, 1.45);
@@ -3452,25 +3496,172 @@ export function buildFactoryScene(
   }
 
   const batteryMeshes = new Map<string, THREE.Group>();
+  const boltAssets = createSharedBoltAssets();
+  const sparkTex = createSparkTexture();
+  const batRubberMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.9, metalness: 0.1 }),
+  );
+  const batCaseMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2a3338, roughness: 0.42, metalness: 0.62 }),
+  );
+  const batLabelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd48f2a,
+      emissive: new THREE.Color(0x523104),
+      emissiveIntensity: 0.42,
+      roughness: 0.48,
+      metalness: 0.25,
+    }),
+  );
+  const batRedInsMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xb82e24, roughness: 0.4, metalness: 0.15 }),
+  );
+  const batBlueInsMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2b5f8c, roughness: 0.4, metalness: 0.15 }),
+  );
   for (const b of map.batteries) {
-    // Low grounded rubber mat/pallet pad so batteries never float
-    const pad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.06, 0.55)), mats.steelDark);
-    pad.position.set(b.x, 0.03, b.z);
+    // Grounded ribbed rubber insulation mat under the industrial accumulator
+    const pad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.58, 0.045, 0.48)), batRubberMat);
+    pad.position.set(b.x, 0.0225, b.z);
     root.add(pad);
-    addGroundShadow(b.x, b.z, 0.9, 0.9);
+    addGroundShadow(b.x, b.z, 0.92, 0.85);
 
     const bg = new THREE.Group();
-    bg.position.set(b.x, 0.27, b.z);
-    const cell = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.42, 12)), mats.batteryGlow);
-    bg.add(cell);
-    const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.135, 0.135, 0.07, 12)), brassMat);
-    cap.position.y = 0.21;
-    bg.add(cap);
-    const nub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8)), chromeMat);
-    nub.position.y = 0.26;
-    bg.add(nub);
+    bg.position.set(b.x, 0.045, b.z);
+    bg.rotation.y = (b.rotY ?? 0.2);
+
+    // Main heavy Soviet accumulator housing («Д-37»)
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.31, 0.26)), batCaseMat);
+    body.position.y = 0.155;
+    bg.add(body);
+
+    // Reinforced stepped top lid
+    const lid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.40, 0.045, 0.28)), mats.steelDark);
+    lid.position.y = 0.325;
+    bg.add(lid);
+
+    // Protective steel corner ribs & base skirt
+    for (const rx of [-0.185, 0.185]) {
+      for (const rz of [-0.125, 0.125]) {
+        const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.028, 0.31, 0.028)), mats.steelRusted);
+        rib.position.set(rx, 0.155, rz);
+        bg.add(rib);
+      }
+    }
+
+    // Wraparound copper/amber warning label band
+    const labelBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.39, 0.105, 0.27)), batLabelMat);
+    labelBand.position.y = 0.17;
+    bg.add(labelBand);
+
+    // Front glowing green charge-status bar (readable in dark halls!)
+    const chargeBezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.048, 0.022)), batRubberMat);
+    chargeBezel.position.set(0, 0.265, 0.13);
+    bg.add(chargeBezel);
+    const chargeBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.024, 0.016)), mats.batteryGlow);
+    chargeBar.position.set(0, 0.265, 0.14);
+    bg.add(chargeBar);
+
+    // Dual +/- insulated terminals with brass lugs
+    const termSpecs: Array<[number, THREE.Material]> = [
+      [-0.11, batRedInsMat],
+      [0.11, batBlueInsMat],
+    ];
+    for (const [tx, insMat] of termSpecs) {
+      const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.048, 0.028, 12)), insMat);
+      collar.position.set(tx, 0.36, -0.02);
+      bg.add(collar);
+      const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.026, 0.06, 10)), brassMat);
+      post.position.set(tx, 0.395, -0.02);
+      bg.add(post);
+      const capNut = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 6)), chromeMat);
+      capNut.position.set(tx, 0.422, -0.02);
+      bg.add(capNut);
+    }
+
+    // Center vent caps (3 electrolyte cells)
+    for (const vx of [-0.065, 0, 0.065]) {
+      const vent = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 8)), brassMat);
+      vent.position.set(vx, 0.355, 0.065);
+      bg.add(vent);
+    }
+
+    // Folded steel carry handle arch
+    const handleBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.26, 8)), chromeMat);
+    handleBar.rotation.z = Math.PI / 2;
+    handleBar.position.set(0, 0.46, 0.01);
+    bg.add(handleBar);
+    for (const hx of [-0.13, 0.13]) {
+      const strut = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.009, 0.009, 0.11, 6)), mats.steelDark);
+      strut.position.set(hx, 0.405, 0.01);
+      bg.add(strut);
+    }
+
     root.add(bg);
     batteryMeshes.set(b.id, bg);
+  }
+
+  // --- Physical M24 hex-bolt bundles placed logically on rubber/steel parts trays ---
+  const boltMeshes = new Map<string, THREE.Group>();
+  const boltTrayMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.56, metalness: 0.72 }),
+  );
+  const boltGlowRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xdca84a,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const boltRingGeo = trackGeo(new THREE.RingGeometry(0.24, 0.285, 20));
+  for (const bp of map.bolts) {
+    // Low grounded stamped-steel parts tray remains subtly visible even after bolts are taken
+    const tray = new THREE.Group();
+    tray.position.set(bp.x, 0, bp.z);
+    tray.rotation.y = bp.rotY ?? 0;
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.34)), boltTrayMat);
+    base.position.y = 0.012;
+    tray.add(base);
+    for (const rz of [-0.16, 0.16]) {
+      const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.052, 0.02)), mats.steelDark);
+      rim.position.set(0, 0.026, rz);
+      tray.add(rim);
+    }
+    for (const rx of [-0.22, 0.22]) {
+      const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.02, 0.052, 0.32)), mats.steelDark);
+      rim.position.set(rx, 0.026, 0);
+      tray.add(rim);
+    }
+    root.add(tray);
+    addGroundShadow(bp.x, bp.z, 0.72, 0.6);
+
+    const group = new THREE.Group();
+    group.position.set(bp.x, 0.026, bp.z);
+    group.rotation.y = bp.rotY ?? 0;
+
+    // Subtle brass rim sheen ring so pickups read cleanly in dark factory lighting
+    const sheen = new THREE.Mesh(boltRingGeo, boltGlowRingMat);
+    sheen.rotation.x = -Math.PI / 2;
+    sheen.position.y = 0.008;
+    group.add(sheen);
+
+    const offsets: Array<[number, number, number, number]> =
+      bp.count >= 2
+        ? [
+            [-0.08, -0.02, 0.35, 0],
+            [0.07, 0.04, -0.45, 0.6],
+          ]
+        : [[0, 0, 0.22, 0.3]];
+    for (const [ox, oz, ry, rz] of offsets) {
+      const bMesh = spawnDetailedHexBolt(boltAssets, 1.18, true);
+      bMesh.position.set(ox, 0.056, oz);
+      bMesh.rotation.set(Math.PI / 2 + rz * 0.08, ry, 0);
+      group.add(bMesh);
+    }
+    root.add(group);
+    boltMeshes.set(bp.id, group);
   }
 
   const noteMeshes = new Map<string, THREE.Mesh>();
@@ -3502,6 +3693,13 @@ export function buildFactoryScene(
     );
     const ceilY = ceilingHeightAt(lf.x, lf.z);
 
+    let haloMatRef: THREE.SpriteMaterial | undefined;
+    let coneMatRef: THREE.ShaderMaterial | undefined;
+    let poolMatRef: THREE.MeshBasicMaterial | undefined;
+    let baseHaloOpacity = 0;
+    let baseConeOpacity = 0;
+    let basePoolOpacity = 0;
+
     if (lf.kind === 'fluorescent') {
       const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.14, 0.42)), mats.steelDark);
       housing.position.set(lf.x, lf.y + 0.35, lf.z);
@@ -3512,40 +3710,45 @@ export function buildFactoryScene(
       tube.position.set(lf.x, lf.y + 0.22, lf.z);
       root.add(housing, reflector, tube);
 
-      // Soft subtle bulb bloom halo
+      // Soft bulb bloom halo synced to ballast flicker
+      baseHaloOpacity = 0.20;
       const haloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
           color: lf.color,
           transparent: true,
-          opacity: 0.14,
+          opacity: baseHaloOpacity,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
       );
+      haloMatRef = haloMat;
       const halo = new THREE.Sprite(haloMat);
       halo.position.set(lf.x, lf.y + 0.18, lf.z);
-      halo.scale.set(3.2, 1.05, 1);
+      halo.scale.set(3.4, 1.25, 1);
       root.add(halo);
 
       // Twin steel suspension rods running cleanly from lamp housing up to ceiling slab!
       addSuspensionRod(lf.x - 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
       addSuspensionRod(lf.x + 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
 
-      // Whisper-soft atmospheric haze under fixture (no solid paper cone!)
-      const coneH = Math.max(3.6, lf.y - 0.6);
-      const coneMat = makeVolumetricConeMat(lf.color, 0.036);
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.9, coneH, 18, 1, true)), coneMat);
+      // Visible smoky light shaft under fixture synced to ballast flicker
+      baseConeOpacity = 0.062;
+      const coneH = Math.max(4.0, lf.y - 0.45);
+      const coneMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
+      coneMatRef = coneMat;
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.0, coneH, 18, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
       root.add(cone);
 
-      // Subtle baked fake-GI light pool resting flush on wet concrete floor below fixture
+      // Tighter moody fake-GI light pool resting flush on wet concrete floor below fixture
+      basePoolOpacity = 0.068;
       const poolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
           color: lf.color,
           transparent: true,
-          opacity: 0.11,
+          opacity: basePoolOpacity,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
           polygonOffset: true,
@@ -3553,7 +3756,8 @@ export function buildFactoryScene(
           polygonOffsetUnits: -1,
         }),
       );
-      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.8, 8.8)), poolMat);
+      poolMatRef = poolMat;
+      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.8, 6.8)), poolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lf.x, 0.022, lf.z);
       root.add(pool);
@@ -3566,33 +3770,38 @@ export function buildFactoryScene(
       // Rigid steel drop-pipe anchored directly to ceiling!
       addSuspensionRod(lf.x, lf.z, lf.y + 0.44, ceilY, 0.032);
 
+      baseHaloOpacity = 0.28;
       const eHaloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
           color: lf.color,
           transparent: true,
-          opacity: 0.22,
+          opacity: baseHaloOpacity,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         }),
       );
+      haloMatRef = eHaloMat;
       const eHalo = new THREE.Sprite(eHaloMat);
       eHalo.position.set(lf.x, lf.y + 0.2, lf.z);
-      eHalo.scale.set(2.2, 2.2, 1);
+      eHalo.scale.set(2.5, 2.5, 1);
       root.add(eHalo);
 
-      const coneH = 3.8;
-      const eConeMat = makeVolumetricConeMat(lf.color, 0.044);
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.6, coneH, 18, 1, true)), eConeMat);
+      baseConeOpacity = 0.072;
+      const coneH = 4.2;
+      const eConeMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
+      coneMatRef = eConeMat;
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.7, coneH, 18, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
       root.add(cone);
 
+      basePoolOpacity = 0.082;
       const ePoolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
           color: lf.color,
           transparent: true,
-          opacity: 0.12,
+          opacity: basePoolOpacity,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
           polygonOffset: true,
@@ -3600,7 +3809,8 @@ export function buildFactoryScene(
           polygonOffsetUnits: -1,
         }),
       );
-      const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.2, 7.2)), ePoolMat);
+      poolMatRef = ePoolMat;
+      const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.0, 6.0)), ePoolMat);
       ePool.rotation.x = -Math.PI / 2;
       ePool.position.set(lf.x, 0.022, lf.z);
       root.add(ePool);
@@ -3615,6 +3825,12 @@ export function buildFactoryScene(
       currentIntensity: lf.intensity,
       currentColor: lf.color,
       bulbMat,
+      haloMat: haloMatRef,
+      coneMat: coneMatRef,
+      poolMat: poolMatRef,
+      baseHaloOpacity,
+      baseConeOpacity,
+      basePoolOpacity,
       kind: lf.kind,
       baseIntensity: lf.intensity,
       flickerSpeed: lf.flickerSpeed,
@@ -3622,7 +3838,7 @@ export function buildFactoryScene(
     });
   }
 
-  // --- 10. PARTICLE SYSTEMS: STEAM, DUST, WALL-MOUNTED SPARKING BOXES ---
+  // --- 10. PARTICLE SYSTEMS: DENSE STEAM, SMOKE, DUST, WALL-MOUNTED SPARKING BOXES ---
   const steamPerVent = 22;
   const steamTotal = map.steamVents.length * steamPerVent;
   const steamPos = new Float32Array(steamTotal * 3);
@@ -3653,10 +3869,10 @@ export function buildFactoryScene(
   const steamMat = trackMat(
     new THREE.PointsMaterial({
       map: mats.softParticleTex,
-      color: 0xaebbc2,
-      size: 1.85,
+      color: 0x8f9ea8,
+      size: 3.15,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.30,
       depthWrite: false,
       blending: THREE.NormalBlending,
     }),
@@ -3665,7 +3881,7 @@ export function buildFactoryScene(
   steamParticles.frustumCulled = false;
   root.add(steamParticles);
 
-  const dustCount = 680;
+  const dustCount = 720;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     dustPos[i * 3] = 8 + Math.random() * (totalW - 16);
@@ -3677,10 +3893,10 @@ export function buildFactoryScene(
   const dustMat = trackMat(
     new THREE.PointsMaterial({
       map: mats.softParticleTex,
-      color: 0xc8bfa8,
-      size: 0.24,
+      color: 0xd4c6ab,
+      size: 0.32,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.56,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
@@ -3688,6 +3904,103 @@ export function buildFactoryScene(
   const dustParticles = new THREE.Points(dustGeo, dustMat);
   dustParticles.frustumCulled = false;
   root.add(dustParticles);
+
+  // Low-lying drifting industrial smoke / haze clouds across major halls & corridors (very cheap!)
+  const smokeSprites: BuiltFactory['smokeSprites'] = [];
+  const smokeSpots: Array<[number, number, number, number, number, number]> = [
+    // [cellX, cellZ, y, sx, sy, opacity]
+    [13.4, 29.8, 1.35, 11.5, 4.6, 0.12],
+    [15.6, 27.8, 1.75, 10.5, 4.2, 0.11],
+    [14.5, 25.0, 2.2, 13.0, 5.4, 0.10],
+    [12.4, 19.6, 1.9, 14.0, 5.8, 0.11],
+    [16.6, 19.0, 2.4, 13.5, 5.6, 0.10],
+    [14.5, 14.6, 2.1, 15.5, 6.2, 0.12],
+    [12.8, 11.8, 3.0, 12.5, 5.2, 0.10],
+    [16.2, 11.6, 2.8, 12.0, 5.0, 0.09],
+    [14.5, 5.2, 1.85, 12.5, 5.0, 0.11],
+    [5.2, 5.6, 1.7, 11.0, 4.4, 0.12],
+    [3.8, 13.8, 1.95, 12.5, 5.2, 0.14],
+    [5.8, 18.2, 1.65, 12.0, 4.8, 0.13],
+    [8.6, 16.0, 1.8, 10.0, 4.2, 0.11],
+    [22.4, 16.2, 1.7, 11.5, 4.8, 0.12],
+    [26.2, 16.8, 2.0, 12.0, 5.0, 0.11],
+    [24.8, 6.2, 2.1, 13.0, 5.2, 0.10],
+    [33.4, 15.2, 1.75, 11.0, 4.5, 0.11],
+    [37.6, 17.4, 1.9, 11.5, 4.6, 0.12],
+    [45.6, 6.8, 1.85, 12.0, 4.8, 0.11],
+    [51.4, 6.4, 1.9, 12.0, 4.8, 0.10],
+    [46.8, 16.4, 1.95, 13.5, 5.4, 0.12],
+    [52.6, 17.0, 2.1, 13.0, 5.2, 0.11],
+    [45.8, 27.6, 2.05, 14.0, 5.6, 0.14],
+    [50.2, 26.8, 2.35, 15.0, 6.0, 0.13],
+    [54.2, 27.2, 1.8, 12.5, 5.0, 0.13],
+    [58.4, 26.5, 1.45, 9.5, 3.8, 0.14],
+  ];
+  for (let i = 0; i < smokeSpots.length; i++) {
+    const [cx, cz, syPos, sx, sy, opacity] = smokeSpots[i];
+    const p = map.cellToWorld(cx, cz);
+    const sMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: mats.softParticleTex,
+        color: i % 3 === 0 ? 0x263742 : 0x2d3439,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      }),
+    );
+    const sp = new THREE.Sprite(sMat);
+    sp.position.set(p.x, syPos, p.z);
+    sp.scale.set(sx, sy, 1);
+    root.add(sp);
+    smokeSprites.push({
+      sprite: sp,
+      mat: sMat,
+      ox: p.x,
+      oy: syPos,
+      oz: p.z,
+      baseScaleX: sx,
+      baseScaleY: sy,
+      baseOpacity: opacity,
+      driftAmp: 1.0 + (i % 4) * 0.45,
+      speed: 0.16 + (i % 5) * 0.045,
+      phase: i * 1.13,
+    });
+  }
+  // Low exterior courtyard mist hugging the South Gate road
+  for (const [ox, oz, syPos, sx, sy, opacity] of [
+    [map.gate.x - 4.2, map.gate.z + 7.2, 1.5, 14.0, 4.8, 0.13],
+    [map.gate.x + 4.4, map.gate.z + 10.6, 1.65, 15.0, 5.2, 0.12],
+    [map.gate.x, map.gate.z + 15.0, 1.9, 17.5, 5.8, 0.11],
+  ] as const) {
+    const sMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: mats.softParticleTex,
+        color: 0x22333f,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      }),
+    );
+    const sp = new THREE.Sprite(sMat);
+    sp.position.set(ox, syPos, oz);
+    sp.scale.set(sx, sy, 1);
+    root.add(sp);
+    smokeSprites.push({
+      sprite: sp,
+      mat: sMat,
+      ox,
+      oy: syPos,
+      oz,
+      baseScaleX: sx,
+      baseScaleY: sy,
+      baseOpacity: opacity,
+      driftAmp: 1.8,
+      speed: 0.14,
+      phase: ox * 0.25,
+    });
+  }
 
   // Wall-anchored sparking electrical junction boxes WITH steel conduit pipes running floor-to-ceiling!
   const sparkSystems: SparkSystem[] = [];
@@ -3718,7 +4031,7 @@ export function buildFactoryScene(
     conduit.position.set(sb.x, ceilY * 0.5, sb.z);
     root.add(conduit);
 
-    const sparkCount = 18;
+    const sparkCount = 26;
     const positions = new Float32Array(sparkCount * 3);
     const velocities = new Float32Array(sparkCount * 3);
     const life = new Float32Array(sparkCount);
@@ -3726,10 +4039,11 @@ export function buildFactoryScene(
     sg.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const sm = trackMat(
       new THREE.PointsMaterial({
-        color: 0xffc668,
-        size: 0.24,
+        map: sparkTex,
+        color: 0xffd27a,
+        size: 0.44,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -3737,6 +4051,26 @@ export function buildFactoryScene(
     const pts = new THREE.Points(sg, sm);
     pts.frustumCulled = false;
     root.add(pts);
+
+    // Bright radial electrical arc flash sprite at the junction box origin
+    const flashMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: sparkTex,
+        color: 0xffe4a8,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const flashSprite = new THREE.Sprite(flashMat);
+    flashSprite.position.set(
+      sb.x + Math.sin(sb.rotY) * 0.18,
+      2.2,
+      sb.z + Math.cos(sb.rotY) * 0.18,
+    );
+    flashSprite.scale.set(0.95, 0.95, 1);
+    root.add(flashSprite);
 
     sparkSystems.push({
       origin: new THREE.Vector3(sb.x, 2.2, sb.z),
@@ -3747,47 +4081,180 @@ export function buildFactoryScene(
       life,
       timer: 0.8 + Math.random() * 2.5,
       burstIntensity: 0,
+      flashSprite,
+      flashMat,
     });
   }
 
-  // --- 11. RETRO CASSETTE TAPE PLAYERS ON STEEL WORKBENCHES ---
+  // --- 11. RETRO SOVIET REEL-TO-REEL / CASSETTE TAPE PLAYERS ON STEEL WORKBENCHES ---
   const tapeRigs = new Map<string, TapeRig>();
-  const deckMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.46, metalness: 0.68 }),
+  const deckBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.46, metalness: 0.65 }),
+  );
+  const deckTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x8b9298, roughness: 0.34, metalness: 0.84 }),
+  );
+  const deckDarkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x111417, roughness: 0.65, metalness: 0.35 }),
+  );
+  const vuGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b2c12,
+      emissive: new THREE.Color(0xffb54c),
+      emissiveIntensity: 1.45,
+      roughness: 0.25,
+      metalness: 0.1,
+    }),
   );
   const reelMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xceb882, roughness: 0.48, metalness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0xd0d6db, roughness: 0.32, metalness: 0.86 }),
   );
+  const tapeStripMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 0.45, metalness: 0.3 }),
+  );
+  const recKeyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xc9352b, roughness: 0.38, metalness: 0.2 }),
+  );
+  const buildSpokedReel = () => {
+    const rg = new THREE.Group();
+    const flange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 0.012, 20)), reelMat);
+    rg.add(flange);
+    const coil = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.082, 0.082, 0.024, 18)), tapeStripMat);
+    coil.position.y = 0.014;
+    rg.add(coil);
+    const topFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 0.008, 20)), deckTrimMat);
+    topFlange.position.y = 0.028;
+    rg.add(topFlange);
+    for (let s = 0; s < 3; s++) {
+      const spoke = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.009, 0.022)), deckDarkMat);
+      spoke.rotation.y = (s / 3) * Math.PI;
+      spoke.position.y = 0.032;
+      rg.add(spoke);
+    }
+    const hub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.044, 10)), brassMat);
+    hub.position.y = 0.02;
+    rg.add(hub);
+    return rg;
+  };
   for (const tp of map.tapes) {
     const tg = new THREE.Group();
     tg.position.set(tp.x, 0, tp.z);
     tg.rotation.y = tp.rotY;
 
-    // 4-leg grounded steel pedestal table
-    for (const lx of [-0.5, 0.5]) {
-      for (const lz of [-0.28, 0.28]) {
-        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.0, 0.06)), mats.steelRusted);
+    // 4-leg grounded steel pedestal table with cross-braces
+    for (const lx of [-0.52, 0.52]) {
+      for (const lz of [-0.3, 0.3]) {
+        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 1.0, 0.055)), mats.steelRusted);
         leg.position.set(lx, 0.5, lz);
         tg.add(leg);
       }
     }
-    const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.16, 0.08, 0.72)), mats.diamondPlate);
+    const crossBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.04, 0.04, 0.04)), mats.steelDark);
+    crossBar.position.set(0, 0.28, -0.3);
+    tg.add(crossBar);
+    const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.08, 0.76)), mats.diamondPlate);
     deskTop.position.y = 1.02;
     tg.add(deskTop);
 
-    const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.24, 0.44)), deckMat);
-    deck.position.set(0, 1.18, 0);
-    tg.add(deck);
-    const grille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.14, 0.04)), mats.steelDark);
-    grille.position.set(-0.14, 1.17, 0.22);
-    tg.add(grille);
+    // Rubber isolation feet under chassis
+    for (const fx of [-0.31, 0.31]) {
+      for (const fz of [-0.18, 0.18]) {
+        const foot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.034, 0.02, 8)), deckDarkMat);
+        foot.position.set(fx, 1.07, fz);
+        tg.add(foot);
+      }
+    }
 
-    const reelGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.04, 14));
-    const reelL = new THREE.Mesh(reelGeo, reelMat);
-    reelL.position.set(-0.14, 1.31, 0);
-    const reelR = new THREE.Mesh(reelGeo, reelMat);
-    reelR.position.set(0.14, 1.31, 0);
+    // Main dual-tone Soviet portable recorder chassis («Электроника-302 / Маяк»)
+    const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.22, 0.48)), deckBodyMat);
+    deck.position.set(0, 1.19, 0);
+    tg.add(deck);
+    // Brushed aluminum front fascia bezel
+    const fascia = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.77, 0.185, 0.025)), deckTrimMat);
+    fascia.position.set(0, 1.19, 0.235);
+    tg.add(fascia);
+    // Top tape deck recess frame
+    const deckWell = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.022, 0.29)), deckDarkMat);
+    deckWell.position.set(-0.02, 1.305, -0.02);
+    tg.add(deckWell);
+
+    // Dual perforated speaker grilles on front fascia
+    for (const sx of [-0.24, 0.02]) {
+      const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.21, 0.12, 0.016)), deckDarkMat);
+      frame.position.set(sx, 1.19, 0.248);
+      tg.add(frame);
+      for (let r = -2; r <= 2; r++) {
+        const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.19, 0.008, 0.008)), deckTrimMat);
+        rib.position.set(sx, 1.19 + r * 0.02, 0.258);
+        tg.add(rib);
+      }
+    }
+
+    // Backlit amber VU level meter window on right front
+    const vuFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.145, 0.068, 0.016)), deckDarkMat);
+    vuFrame.position.set(0.255, 1.225, 0.248);
+    tg.add(vuFrame);
+    const vuGlass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.125, 0.048)), vuGlowMat);
+    vuGlass.position.set(0.255, 1.225, 0.257);
+    tg.add(vuGlass);
+
+    // Two rotary volume / tone knobs
+    for (const kx of [0.22, 0.31]) {
+      const knob = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.028, 0.028, 12)), deckDarkMat);
+      knob.rotation.x = Math.PI / 2;
+      knob.position.set(kx, 1.14, 0.255);
+      tg.add(knob);
+      const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.008, 10)), deckTrimMat);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(kx, 1.14, 0.27);
+      tg.add(cap);
+    }
+
+    // Twin detailed spoked magnetic tape reels + magnetic tape ribbon + guide rollers
+    const reelL = buildSpokedReel();
+    reelL.position.set(-0.155, 1.32, -0.04);
+    const reelR = buildSpokedReel();
+    reelR.position.set(0.125, 1.32, -0.04);
     tg.add(reelL, reelR);
+
+    for (const gx of [-0.14, 0.11]) {
+      const roller = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.036, 10)), chromeMat);
+      roller.position.set(gx, 1.325, 0.095);
+      tg.add(roller);
+    }
+    const tapeSpan = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.016, 0.006)), tapeStripMat);
+    tapeSpan.position.set(-0.015, 1.325, 0.105);
+    tg.add(tapeSpan);
+    const headBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.036, 0.045)), deckTrimMat);
+    headBlock.position.set(-0.015, 1.325, 0.078);
+    tg.add(headBlock);
+
+    // 5 tactile transport piano keys along front top edge (including red REC key)
+    for (let k = 0; k < 5; k++) {
+      const key = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.048, 0.022, 0.056)),
+        k === 0 ? recKeyMat : k === 2 ? deckTrimMat : deckDarkMat,
+      );
+      key.position.set(-0.16 + k * 0.068, 1.312, 0.185);
+      key.rotation.x = 0.22;
+      tg.add(key);
+    }
+
+    // Telescopic chrome whip antenna angled at back-right
+    const antenna = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.005, 0.009, 0.62, 6)), chromeMat);
+    antenna.position.set(0.32, 1.56, -0.2);
+    antenna.rotation.z = -0.18;
+    antenna.rotation.x = -0.08;
+    tg.add(antenna);
+    const antTip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.012, 6, 6)), chromeMat);
+    antTip.position.set(0.375, 1.86, -0.224);
+    tg.add(antTip);
+
+    // Rear folding carry handle
+    const handle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.44, 8)), deckDarkMat);
+    handle.rotation.z = Math.PI / 2;
+    handle.position.set(0, 1.36, -0.245);
+    tg.add(handle);
 
     const ledMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -3797,8 +4264,8 @@ export function buildFactoryScene(
         roughness: 0.2,
       }),
     );
-    const led = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.036, 8, 8)), ledMat);
-    led.position.set(0.24, 1.24, 0.23);
+    const led = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.028, 10, 10)), ledMat);
+    led.position.set(0.33, 1.255, 0.256);
     tg.add(led);
 
     root.add(tg);
@@ -3925,16 +4392,16 @@ export function buildFactoryScene(
     [18.2, 20.0, 3.0, 2.2, -0.4, false], // East corridor
   ];
   const puddleGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
-  const dripGeo = trackGeo(new THREE.CylinderGeometry(0.01, 0.016, 0.22, 5));
+  const dripGeo = trackGeo(new THREE.CylinderGeometry(0.008, 0.022, 0.36, 6));
   const dripMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x9ec6d8,
+      color: 0xb6dced,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.64,
       depthWrite: false,
     }),
   );
-  const rippleGeo = trackGeo(new THREE.RingGeometry(0.12, 0.16, 20));
+  const rippleGeo = trackGeo(new THREE.RingGeometry(0.11, 0.165, 24));
   const waterDrips: BuiltFactory['waterDrips'] = [];
   const puddleZones: BuiltFactory['puddleZones'] = [];
 
@@ -4264,14 +4731,23 @@ export function buildFactoryScene(
     installedPartMeshes.set(tp.id, socket);
   });
 
-  // Electric Arc Bolts group (flashes violently when armed & during execution cutscene!)
+  // Electric Arc Bolts group (layered cyan outer arcs + white-hot filament core + plasma glow sprite!)
   const pressArcGroup = new THREE.Group();
   pressArcGroup.visible = false;
   const arcMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0x9cf0ff,
+      color: 0x5be4ff,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const arcCoreMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
@@ -4284,9 +4760,24 @@ export function buildFactoryScene(
       new THREE.Vector3(Math.cos(ang - 0.15) * 0.55, 1.8, Math.sin(ang + 0.1) * 0.55),
       new THREE.Vector3(Math.cos(ang) * 1.1, 0.25, Math.sin(ang) * 1.1),
     ];
-    const arcGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.055, 6, false));
-    pressArcGroup.add(new THREE.Mesh(arcGeo, arcMat));
+    const curve = new THREE.CatmullRomCurve3(pts);
+    pressArcGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 14, 0.085, 6, false)), arcMat));
+    pressArcGroup.add(new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 14, 0.028, 5, false)), arcCoreMat));
   }
+  const plasmaMat = trackMat(
+    new THREE.SpriteMaterial({
+      map: sparkTex,
+      color: 0x8ef2ff,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const plasmaCore = new THREE.Sprite(plasmaMat);
+  plasmaCore.position.set(0, 2.35, 0);
+  plasmaCore.scale.set(4.8, 4.8, 1);
+  pressArcGroup.add(plasmaCore);
   pressGroup.add(pressArcGroup);
 
   const pressLight = new THREE.PointLight(0x5edfff, 0, 22, 1.8);
@@ -5034,6 +5525,26 @@ export function buildFactoryScene(
       const panelFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.26, 1.98)), panelFaceMat);
       panelFace.position.set(0, 1.16, 0.312);
       cg.add(body, base, cap, doorSeam, handle, gauge, led, louver, conduit, panelFace);
+      modelUpgradeHooks.push((pack) => {
+        const ubAsset =
+          Math.round(cx + cz) % 2 === 0 ? pack.models.utility_box_2 : pack.models.utility_box_1;
+        if (!ubAsset) return;
+        // Hide procedural cabinet parts so nothing floats above the real GLTF box
+        body.visible = false;
+        base.visible = false;
+        cap.visible = false;
+        doorSeam.visible = false;
+        handle.visible = false;
+        gauge.visible = false;
+        led.visible = false;
+        louver.visible = false;
+        panelFace.visible = false;
+        conduit.visible = false;
+        const ubScale = Math.round(cx + cz) % 2 === 0 ? 1.52 : 1.72;
+        const ub = cloneNormalizedModel(ubAsset, ubScale);
+        ub.position.set(0, 0, 0);
+        cg.add(ub);
+      });
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.1 : 1.75, isRot ? 1.75 : 1.1);
       addRotCollider(p.x, p.z, 0.72, 0.36, rotY);
@@ -5105,6 +5616,16 @@ export function buildFactoryScene(
       const coil = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.42, 14)), copperMat);
       coil.position.set(-0.36, 0.54, -0.05);
       cg.add(deck, handleL, handleR, cross, crate, coil);
+      modelUpgradeHooks.push((pack) => {
+        const tcAsset = pack.models.tool_cart;
+        if (!tcAsset) return;
+        cg.children.forEach((child) => {
+          child.visible = false;
+        });
+        const cart = cloneNormalizedModel(tcAsset, 1.24);
+        cart.position.set(0, 0, 0);
+        cg.add(cart);
+      });
       root.add(cg);
       addGroundShadow(p.x, p.z, isRot ? 1.5 : 2.3, isRot ? 2.3 : 1.5);
       addRotCollider(p.x, p.z, 0.92, 0.52, rotY);
@@ -5366,11 +5887,11 @@ export function buildFactoryScene(
   emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
   const emberMat = trackMat(
     new THREE.PointsMaterial({
-      map: mats.softParticleTex,
-      color: 0xff8b36,
-      size: 0.16,
+      map: sparkTex,
+      color: 0xff9a3e,
+      size: 0.30,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.94,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
@@ -5847,50 +6368,291 @@ export function buildFactoryScene(
   }
 
   // =========================================================================
-  // --- 9M. GLOBAL MAP UPGRADE: REAL GLTF HERO PROPS ACROSS EVERY ZONE ---
+  // --- 9M. COHESIVE INDUSTRIAL WORKSTATION BAYS (REFERENCE-DRIVEN STAGING) ---
+  // Wall-flush anchors, Rule-of-Thirds groupings, clear central chase lanes.
   // =========================================================================
   {
     const safeClear = (x: number, z: number, hx: number, hz: number): boolean => {
-      if (map.isSolidWorld(x, z, Math.max(hx, hz) + 0.15)) return false;
+      if (map.isSolidWorld(x, z, Math.max(hx, hz) + 0.14)) return false;
       for (const c of map.propColliders) {
-        if (x + hx + 0.1 > c.minX && x - hx - 0.1 < c.maxX && z + hz + 0.1 > c.minZ && z - hz - 0.1 < c.maxZ) {
+        if (x + hx + 0.08 > c.minX && x - hx - 0.08 < c.maxX && z + hz + 0.08 > c.minZ && z - hz - 0.08 < c.maxZ) {
           return false;
         }
       }
       return true;
     };
 
-    const generatorSpots: Array<[number, number, number, number]> = [
-      // [cellX, cellZ, rotY, scale]
-      [13.0, 29.0, 0.25, 1.38],    // Южная проходная (near spawn entrance)
-      [12.0, 3.2, 0.15, 1.42],     // Подстанция west
-      [17.6, 5.4, -Math.PI / 2, 1.35], // Подстанция east
-      [6.4, 5.2, -0.45, 1.38],     // Насосная станция
-      [2.6, 11.9, 0.3, 1.4],       // Котельная north-west
-      [16.8, 13.6, -Math.PI / 2, 1.42], // Главный цех east bay (clear of pillar 17,17)
-      [26.2, 13.0, -0.4, 1.36],    // РМЦ north-east
-      [33.2, 18.6, 0.25, 1.35],    // Узел КИПиА
-      [46.0, 8.8, 0.0, 1.4],       // Слесарный цех
-      [54.2, 15.8, -Math.PI / 2, 1.42], // Токарный цех
-      [54.6, 25.0, -0.35, 1.45],   // Прессово-термический зал
-    ];
-    for (const [cx, cz, ry, scale] of generatorSpots) {
+    const localToWorld = (ox: number, oz: number, rotY: number, lx: number, lz: number) => {
+      const c = Math.cos(rotY);
+      const s = Math.sin(rotY);
+      return {
+        x: ox + lx * c + lz * s,
+        z: oz - lx * s + lz * c,
+      };
+    };
+
+    const stoveEmberMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2b1008,
+        emissive: new THREE.Color(0xff5b18),
+        emissiveIntensity: 3.4,
+        roughness: 0.7,
+        metalness: 0.1,
+      }),
+    );
+
+    const placeBarrel = (wx: number, wz: number, ry: number, scale = 1.06) => {
+      if (!safeClear(wx, wz, 0.34 * scale, 0.34 * scale)) return;
+      addGroundShadow(wx, wz, 1.05 * scale, 1.05 * scale);
+      addCollider(wx, wz, 0.32 * scale, 0.32 * scale);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.barrel;
+        if (!asset) return;
+        const b = cloneNormalizedModel(asset, scale);
+        b.position.set(wx, 0, wz);
+        b.rotation.y = ry;
+        root.add(b);
+      });
+    };
+
+    const placeJerrycan = (wx: number, wz: number, ry: number, green: boolean, scale = 1.12) => {
+      modelUpgradeHooks.push((pack) => {
+        const asset = green ? pack.models.jerrycan_green : pack.models.jerrycan;
+        if (!asset) return;
+        const jc = cloneNormalizedModel(asset, scale);
+        jc.position.set(wx, 0, wz);
+        jc.rotation.y = ry;
+        root.add(jc);
+      });
+    };
+
+    const placeToolCluster = (wx: number, wz: number, ry: number, withWrench = true) => {
+      modelUpgradeHooks.push((pack) => {
+        const tbAsset = pack.models.metal_toolbox;
+        if (tbAsset) {
+          const tb = cloneNormalizedModel(tbAsset, 1.32);
+          tb.position.set(wx, 0, wz);
+          tb.rotation.y = ry;
+          root.add(tb);
+        }
+        if (withWrench) {
+          const pwAsset = pack.models.pipe_wrench;
+          if (pwAsset) {
+            const pw = cloneNormalizedModel(pwAsset, 1.2);
+            pw.position.set(wx + Math.cos(ry) * 0.38, 0.025, wz - Math.sin(ry) * 0.38);
+            pw.rotation.set(Math.PI / 2, 0, ry + 0.95);
+            root.add(pw);
+          }
+        }
+      });
+    };
+
+    // Vignette 1: Diesel Generator Power Bay (generator + twin fuel cans + drum + toolbox)
+    const addGeneratorBay = (cx: number, cz: number, rotY: number, scale = 1.38) => {
       const p = map.cellToWorld(cx, cz);
       const hx = 0.44 * scale;
       const hz = 0.31 * scale;
-      if (!safeClear(p.x, p.z, hx, hz)) continue;
-      addGroundShadow(p.x, p.z, 1.85 * scale * 0.72, 1.4 * scale * 0.72);
-      addRotCollider(p.x, p.z, hx, hz, ry);
+      if (!safeClear(p.x, p.z, hx, hz)) return;
+      addGroundShadow(p.x, p.z, 1.9 * scale * 0.72, 1.45 * scale * 0.72);
+      addRotCollider(p.x, p.z, hx, hz, rotY);
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.portable_generator;
         if (!asset) return;
         const g = cloneNormalizedModel(asset, scale);
         g.position.set(p.x, 0, p.z);
-        g.rotation.y = ry;
+        g.rotation.y = rotY;
         root.add(g);
       });
-    }
-    // Exterior courtyard portable generator near the night entrance guard booth
+      const jcRed = localToWorld(p.x, p.z, rotY, hx + 0.34, 0.14);
+      const jcGrn = localToWorld(p.x, p.z, rotY, hx + 0.24, -0.22);
+      placeJerrycan(jcRed.x, jcRed.z, rotY + 0.28, false, 1.12);
+      placeJerrycan(jcGrn.x, jcGrn.z, rotY - 0.35, true, 1.08);
+      const tbPos = localToWorld(p.x, p.z, rotY, -0.24, hz + 0.32);
+      placeToolCluster(tbPos.x, tbPos.z, rotY + 0.18, true);
+      const drumPos = localToWorld(p.x, p.z, rotY, -(hx + 0.48), -0.05);
+      placeBarrel(drumPos.x, drumPos.z, rotY + 0.9, 1.04);
+    };
+
+    // Vignette 2: Maintenance Corner (wall-flush utility cabinet + angled tool cart + trash can + leaning sledge)
+    const addMaintenanceBay = (
+      cx: number,
+      cz: number,
+      rotY: number,
+      wideBox: boolean,
+      rustedCan: boolean,
+      cartOffsetSign: 1 | -1 = 1,
+    ) => {
+      const p = map.cellToWorld(cx, cz);
+      const hx = wideBox ? 0.72 : 0.42;
+      const hz = 0.36;
+      if (!safeClear(p.x, p.z, Math.max(hx, hz), Math.max(hx, hz))) return;
+      addGroundShadow(p.x, p.z, wideBox ? 1.85 : 1.2, 1.0);
+      addRotCollider(p.x, p.z, hx, hz, rotY);
+      modelUpgradeHooks.push((pack) => {
+        const asset = wideBox ? pack.models.utility_box_2 : pack.models.utility_box_1;
+        if (!asset) return;
+        const box = cloneNormalizedModel(asset, 1.56);
+        box.position.set(p.x, 0, p.z);
+        box.rotation.y = rotY;
+        root.add(box);
+      });
+
+      // Trash can tucked tightly beside the cabinet
+      const canPos = localToWorld(p.x, p.z, rotY, -(hx + 0.42) * cartOffsetSign, 0.08);
+      if (safeClear(canPos.x, canPos.z, 0.31, 0.31)) {
+        addGroundShadow(canPos.x, canPos.z, 0.98, 0.98);
+        addCollider(canPos.x, canPos.z, 0.30, 0.30);
+        modelUpgradeHooks.push((pack) => {
+          const asset = rustedCan ? pack.models.trash_can_rust : pack.models.trash_can;
+          if (!asset) return;
+          const tc = cloneNormalizedModel(asset, 0.96);
+          tc.position.set(canPos.x, 0, canPos.z);
+          tc.rotation.y = rotY + 0.45 * cartOffsetSign;
+          root.add(tc);
+        });
+      }
+
+      // Rolling tool cart pulled forward and angled subtly for natural workshop depth
+      const cartPos = localToWorld(p.x, p.z, rotY, (hx + 0.55) * cartOffsetSign, 1.18);
+      const cartRot = rotY + (wideBox ? -0.32 : -0.44) * cartOffsetSign;
+      if (safeClear(cartPos.x, cartPos.z, 0.78, 0.48)) {
+        addGroundShadow(cartPos.x, cartPos.z, 1.95, 1.25);
+        addRotCollider(cartPos.x, cartPos.z, 0.76, 0.45, cartRot);
+        modelUpgradeHooks.push((pack) => {
+          const asset = pack.models.tool_cart;
+          if (!asset) return;
+          const tc = cloneNormalizedModel(asset, 1.22);
+          tc.position.set(cartPos.x, 0, cartPos.z);
+          tc.rotation.y = cartRot;
+          root.add(tc);
+        });
+      }
+
+      // Heavy sledgehammer leaning right against the side of the utility cabinet
+      const shPos = localToWorld(p.x, p.z, rotY, (hx + 0.14) * cartOffsetSign, 0.22);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.sledgehammer;
+        if (!asset) return;
+        const sh = cloneNormalizedModel(asset, 1.12);
+        sh.position.set(shPos.x, 0, shPos.z);
+        sh.rotation.set(0.22, rotY + 0.2 * cartOffsetSign, -0.14 * cartOffsetSign);
+        root.add(sh);
+      });
+
+      // Small cross-pein hammer resting beside the cabinet edge
+      const hmPos = localToWorld(p.x, p.z, rotY, 0.15 * cartOffsetSign, 0.52);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.cross_pein_hammer;
+        if (!asset) return;
+        const hm = cloneNormalizedModel(asset, 1.25);
+        hm.position.set(hmPos.x, 0.02, hmPos.z);
+        hm.rotation.set(Math.PI / 2, 0, rotY + 0.65);
+        root.add(hm);
+      });
+    };
+
+    // Vignette 3: Warehouse Pallet Bay (paired/stacked wooden crates + flanking oil drum + leaning crowbar)
+    const addCrateStorageBay = (
+      cx: number,
+      cz: number,
+      rotY: number,
+      scale = 1.4,
+      stacked = true,
+      withDrum = true,
+    ) => {
+      const p = map.cellToWorld(cx, cz);
+      const hx = 0.42 * scale;
+      const hz = 0.22 * scale;
+      if (!safeClear(p.x, p.z, hx, hz)) return;
+      addGroundShadow(p.x, p.z, 1.65, 1.15);
+      addRotCollider(p.x, p.z, hx, hz, rotY);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.wooden_crate;
+        if (!asset) return;
+        const bot = cloneNormalizedModel(asset, scale);
+        bot.position.set(p.x, 0, p.z);
+        bot.rotation.y = rotY;
+        root.add(bot);
+        if (stacked) {
+          const top = cloneNormalizedModel(asset, scale * 0.92);
+          top.position.set(p.x + 0.04, asset.size.y * scale, p.z - 0.02);
+          top.rotation.y = rotY + 0.16;
+          root.add(top);
+        }
+      });
+      if (withDrum) {
+        const dPos = localToWorld(p.x, p.z, rotY, hx + 0.48, 0.05);
+        placeBarrel(dPos.x, dPos.z, rotY + 0.5, 1.06);
+      }
+      const cbPos = localToWorld(p.x, p.z, rotY, -(hx + 0.18), 0.18);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.crowbar;
+        if (!asset) return;
+        const cb = cloneNormalizedModel(asset, 1.18);
+        cb.position.set(cbPos.x, 0, cbPos.z);
+        cb.rotation.set(-0.24, rotY + 0.35, 0.12);
+        root.add(cb);
+      });
+    };
+
+    // Vignette 4: Night Watch Burn-Barrel Post (lit barrel stove + crate + jerrycan + rusted trash can)
+    const addWatchPost = (wx: number, wz: number, rotY: number, lit: boolean) => {
+      if (!safeClear(wx, wz, 0.36, 0.36)) return;
+      addGroundShadow(wx, wz, 1.32, 1.32);
+      addCollider(wx, wz, 0.36, 0.36);
+      if (lit) {
+        animatedLights.push({
+          x: wx,
+          y: 1.38,
+          z: wz,
+          color: 0xff6a20,
+          distance: 10.5,
+          currentIntensity: 15,
+          currentColor: 0xff6a20,
+          kind: 'furnace',
+          baseIntensity: 15,
+          flickerSpeed: 3.6,
+          flickerSeed: wx * 0.19 + wz * 0.27,
+        });
+      }
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.barrel_stove;
+        if (!asset) return;
+        const st = cloneNormalizedModel(asset, 1.16);
+        st.position.set(wx, 0, wz);
+        st.rotation.y = rotY;
+        if (lit) {
+          const emberBed = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 12)),
+            stoveEmberMat,
+          );
+          emberBed.position.y = 0.62;
+          st.add(emberBed);
+        }
+        root.add(st);
+      });
+      const crPos = localToWorld(wx, wz, rotY, 0.92, -0.18);
+      if (safeClear(crPos.x, crPos.z, 0.52, 0.3)) {
+        addGroundShadow(crPos.x, crPos.z, 1.45, 1.0);
+        addRotCollider(crPos.x, crPos.z, 0.5, 0.28, rotY - 0.25);
+        modelUpgradeHooks.push((pack) => {
+          const asset = pack.models.wooden_crate;
+          if (!asset) return;
+          const cr = cloneNormalizedModel(asset, 1.24);
+          cr.position.set(crPos.x, 0, crPos.z);
+          cr.rotation.y = rotY - 0.25;
+          root.add(cr);
+        });
+      }
+      const jcPos = localToWorld(wx, wz, rotY, -0.68, 0.26);
+      placeJerrycan(jcPos.x, jcPos.z, rotY + 0.55, false, 1.1);
+    };
+
+    // --- Place Cohesive Bays Per Zone (central chase lanes kept 100% open!) ---
+
+    // 1. Exterior South Gate Courtyard (symmetric guard framing under gooseneck street lamps)
+    addWatchPost(map.gate.x + 5.8, map.gate.z + 8.6, 0.4, true);
+    addWatchPost(map.gate.x - 6.0, map.gate.z + 11.8, -0.7, true);
     {
       const gx = map.gate.x - 5.8;
       const gz = map.gate.z + 6.8;
@@ -5903,163 +6665,114 @@ export function buildFactoryScene(
         g.rotation.y = 0.6;
         root.add(g);
       });
+      placeJerrycan(gx + 0.95, gz + 0.32, 0.3, false, 1.14);
+      placeJerrycan(gx + 0.66, gz - 0.42, -0.5, true, 1.1);
+      placeToolCluster(gx - 0.45, gz + 0.72, 0.45, true);
     }
 
-    // Soviet burn-barrel stoves with warm glowing inner ember bed
-    const stoveEmberMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x2b1008,
-        emissive: new THREE.Color(0xff5b18),
-        emissiveIntensity: 3.6,
-        roughness: 0.7,
-        metalness: 0.1,
-      }),
-    );
-    const stoveSpots: Array<[number, number, number, boolean]> = [
-      // [cellX, cellZ, rotY, lit]
-      [15.6, 27.6, 0.4, true],     // Южная проходная
-      [3.6, 17.6, 1.1, true],      // Котельная
-      [12.6, 13.4, -0.5, true],    // Главный цех NW
-      [25.6, 17.8, 0.8, true],     // РМЦ
-      [24.4, 6.2, -0.3, false],    // Склад металла (cold)
-      [37.8, 18.2, 0.5, true],     // Узел КИПиА
-      [51.4, 8.2, 0.2, true],      // Слесарный цех
-      [46.2, 14.2, -0.8, false],   // Токарный цех (cold)
-      [45.8, 28.4, 0.9, true],     // Прессово-термический зал
-    ];
-    for (const [cx, cz, ry, lit] of stoveSpots) {
-      const p = map.cellToWorld(cx, cz);
-      if (!safeClear(p.x, p.z, 0.36, 0.36)) continue;
-      addGroundShadow(p.x, p.z, 1.28, 1.28);
-      addCollider(p.x, p.z, 0.36, 0.36);
-      if (lit) {
-        animatedLights.push({
-          x: p.x,
-          y: 1.35,
-          z: p.z,
-          color: 0xff6e24,
-          distance: 11.5,
-          currentIntensity: 18,
-          currentColor: 0xff6e24,
-          kind: 'furnace',
-          baseIntensity: 18,
-          flickerSpeed: 3.4,
-          flickerSeed: cx * 0.7 + cz * 1.1,
-        });
-      }
-      modelUpgradeHooks.push((pack) => {
-        const asset = pack.models.barrel_stove;
-        if (!asset) return;
-        const st = cloneNormalizedModel(asset, 1.16);
-        st.position.set(p.x, 0, p.z);
-        st.rotation.y = ry;
-        if (lit) {
-          const emberBed = new THREE.Mesh(
-            trackGeo(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 12)),
-            stoveEmberMat,
-          );
-          emberBed.position.y = 0.62;
-          st.add(emberBed);
-        }
-        root.add(st);
-      });
+    // 2. Южная проходная (South Lobby — grounded entry vignette flanking trench & doors)
+    addGeneratorBay(12.2, 29.0, 0.15, 1.38);
+    {
+      const wp = map.cellToWorld(16.3, 27.9);
+      addWatchPost(wp.x, wp.z, -2.3, true);
     }
-    // Exterior courtyard glowing burn barrels flanking the approach road
-    for (const [ox, oz, ry] of [
-      [map.gate.x + 5.8, map.gate.z + 8.6, 0.4],
-      [map.gate.x - 6.0, map.gate.z + 11.8, -0.7],
-    ] as const) {
-      addGroundShadow(ox, oz, 1.3, 1.3);
-      modelUpgradeHooks.push((pack) => {
-        const asset = pack.models.barrel_stove;
-        if (!asset) return;
-        const st = cloneNormalizedModel(asset, 1.18);
-        st.position.set(ox, 0, oz);
-        st.rotation.y = ry;
-        const emberBed = new THREE.Mesh(
-          trackGeo(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 12)),
-          stoveEmberMat,
-        );
-        emberBed.position.y = 0.62;
-        st.add(emberBed);
-        root.add(st);
-      });
+    addMaintenanceBay(11.1, 31.2, Math.PI / 2, true, false, 1);
+    addMaintenanceBay(18.0, 29.2, -Math.PI / 2, false, true, -1);
+
+    // 3. Главный цех (Main Hall — clear central crane avenue; bays anchored along outer pillar walls)
+    addGeneratorBay(17.1, 13.4, -Math.PI / 2, 1.42);
+    {
+      const wp = map.cellToWorld(12.1, 13.4);
+      addWatchPost(wp.x, wp.z, 0.65, true);
+    }
+    addCrateStorageBay(17.0, 22.0, -0.18, 1.38, true, true);
+    addCrateStorageBay(12.1, 21.8, 0.22, 1.35, true, false);
+    addMaintenanceBay(11.3, 18.0, Math.PI / 2, false, false, 1);
+    addMaintenanceBay(17.8, 18.0, -Math.PI / 2, true, true, -1);
+
+    // 4. Подстанция (Substation — twin backup diesel bays + breaker tool station)
+    addGeneratorBay(12.1, 3.3, 0.12, 1.42);
+    addGeneratorBay(17.4, 5.2, -Math.PI / 2, 1.36);
+    addMaintenanceBay(13.6, 1.3, 0, true, false, 1);
+    {
+      const brTools = map.cellToWorld(14.3, 2.7);
+      placeToolCluster(brTools.x, brTools.z, 0.35, true);
     }
 
-    // Galvanized & rusted Soviet metal trash cans scattered across every wing
-    const trashSpots: Array<[number, number, number, boolean]> = [
-      // [cellX, cellZ, rotY, rusted]
-      [11.3, 30.8, 0.2, false],
-      [18.1, 29.9, -0.4, true],
-      [12.4, 24.4, 1.2, true],
-      [17.6, 24.4, -0.9, false],
-      [11.4, 6.2, 0.5, false],
-      [6.9, 7.2, -0.3, true],
-      [7.4, 21.8, 0.8, true],
-      [11.4, 10.6, 0.15, false],
-      [17.6, 10.6, -1.1, true],
-      [21.6, 19.2, 0.4, false],
-      [27.4, 16.0, 2.0, true],
-      [22.6, 3.0, -0.2, false],
-      [31.8, 15.0, 0.3, false],
-      [39.4, 18.0, -0.7, true],
-      [43.7, 8.2, 0.9, true],
-      [44.2, 13.8, -0.5, false],
-      [55.2, 27.6, 1.4, true],
-    ];
-    for (const [cx, cz, ry, rusted] of trashSpots) {
-      const p = map.cellToWorld(cx, cz);
-      if (!safeClear(p.x, p.z, 0.31, 0.31)) continue;
-      addGroundShadow(p.x, p.z, 1.0, 1.0);
-      addCollider(p.x, p.z, 0.31, 0.31);
-      modelUpgradeHooks.push((pack) => {
-        const asset = rusted ? pack.models.trash_can_rust : pack.models.trash_can;
-        if (!asset) return;
-        const tc = cloneNormalizedModel(asset, 0.96);
-        tc.position.set(p.x, 0, p.z);
-        tc.rotation.y = ry;
-        root.add(tc);
-      });
+    // 5. Насосная станция (Pump Station)
+    addGeneratorBay(6.6, 5.0, -0.45, 1.38);
+    {
+      const pt = map.cellToWorld(4.3, 5.8);
+      placeToolCluster(pt.x, pt.z, -0.5, true);
     }
 
-    // Extra detailed wooden crate stacks in Storage, Fitters, Lathe, Press Hall & Exterior Yard
-    const extraCrateSpots: Array<[number, number, number, number, boolean]> = [
-      // [cellX, cellZ, rotY, scale, stacked]
-      [22.6, 5.8, 0.12, 1.42, true],
-      [26.2, 3.0, -0.35, 1.38, true],
-      [27.4, 7.6, 0.45, 1.35, false],
-      [16.8, 22.0, -0.2, 1.38, true],
-      [12.2, 21.8, 0.28, 1.34, false],
-      [46.8, 3.0, 0.18, 1.42, true],
-      [52.6, 3.2, -0.24, 1.38, true],
-      [48.2, 13.0, 0.32, 1.36, false],
-      [53.0, 29.8, -0.15, 1.44, true],
-      [34.4, 20.6, 0.1, 1.35, false],
-    ];
-    for (const [cx, cz, ry, scale, stacked] of extraCrateSpots) {
-      const p = map.cellToWorld(cx, cz);
-      const hx = 0.42 * scale;
-      const hz = 0.22 * scale;
-      if (!safeClear(p.x, p.z, hx, hz)) continue;
-      addGroundShadow(p.x, p.z, 1.6, 1.15);
-      addRotCollider(p.x, p.z, hx, hz, ry);
-      modelUpgradeHooks.push((pack) => {
-        const asset = pack.models.wooden_crate;
-        if (!asset) return;
-        const bot = cloneNormalizedModel(asset, scale);
-        bot.position.set(p.x, 0, p.z);
-        bot.rotation.y = ry;
-        root.add(bot);
-        if (stacked) {
-          const top = cloneNormalizedModel(asset, scale * 0.92);
-          top.position.set(p.x + 0.03, asset.size.y * scale, p.z - 0.02);
-          top.rotation.y = ry + 0.18;
-          root.add(top);
-        }
-      });
+    // 6. Котельная (Boiler Room)
+    addGeneratorBay(2.5, 12.1, 0.35, 1.4);
+    {
+      const wp = map.cellToWorld(3.5, 17.6);
+      addWatchPost(wp.x, wp.z, 1.1, true);
+    }
+    addMaintenanceBay(1.2, 14.6, Math.PI / 2, false, true, -1);
+    {
+      const bt = map.cellToWorld(4.3, 19.2);
+      placeToolCluster(bt.x, bt.z, 0.55, true);
     }
 
-    // Extra wall-mounted Soviet power boxes flanking key doors, breaker, relays & corridors
+    // 7. Склад металла & РМЦ (Storage & Repair Workshop)
+    addCrateStorageBay(22.6, 5.8, 0.12, 1.42, true, true);
+    addCrateStorageBay(26.4, 3.2, -0.25, 1.38, true, true);
+    addCrateStorageBay(27.2, 7.6, 0.42, 1.35, false, false);
+    addGeneratorBay(26.2, 13.0, -0.45, 1.36);
+    {
+      const wp = map.cellToWorld(25.5, 17.9);
+      addWatchPost(wp.x, wp.z, 0.85, true);
+    }
+    addMaintenanceBay(27.7, 11.7, -Math.PI / 2, true, true, 1);
+
+    // 8. Узел КИПиА (Puzzle Wing)
+    addGeneratorBay(33.1, 18.6, 0.25, 1.36);
+    {
+      const wp = map.cellToWorld(37.9, 18.1);
+      addWatchPost(wp.x, wp.z, 0.45, true);
+    }
+    addCrateStorageBay(34.5, 20.5, 0.08, 1.35, true, false);
+    addMaintenanceBay(39.7, 19.3, -Math.PI / 2, false, false, -1);
+    {
+      const vt1 = map.cellToWorld(33.6, 13.0);
+      const vt2 = map.cellToWorld(35.6, 13.0);
+      placeToolCluster(vt1.x, vt1.z, -0.2, true);
+      placeToolCluster(vt2.x, vt2.z, 0.4, false);
+    }
+
+    // 9. Слесарный цех (Fitters)
+    addGeneratorBay(46.0, 8.6, 0.05, 1.4);
+    addCrateStorageBay(46.8, 3.0, 0.16, 1.42, true, true);
+    addCrateStorageBay(52.6, 3.2, -0.2, 1.38, true, false);
+    {
+      const wp = map.cellToWorld(51.6, 8.1);
+      addWatchPost(wp.x, wp.z, 0.25, true);
+    }
+    addMaintenanceBay(43.2, 5.2, Math.PI / 2, true, true, 1);
+
+    // 10. Токарный цех (Lathe Hall)
+    addGeneratorBay(54.2, 15.8, -Math.PI / 2, 1.42);
+    addCrateStorageBay(48.0, 13.2, 0.25, 1.36, true, true);
+    addMaintenanceBay(44.2, 13.8, Math.PI / 2, false, false, -1);
+
+    // 11. Прессово-термический зал (Press Hall)
+    addGeneratorBay(54.5, 24.9, -0.35, 1.44);
+    {
+      const wp = map.cellToWorld(45.8, 28.4);
+      addWatchPost(wp.x, wp.z, 0.9, true);
+    }
+    addCrateStorageBay(53.0, 29.8, -0.15, 1.44, true, true);
+    addMaintenanceBay(55.7, 25.8, -Math.PI / 2, false, true, -1);
+    {
+      const prTools = map.cellToWorld(49.8, 25.2);
+      placeToolCluster(prTools.x, prTools.z, -0.35, true);
+    }
+
+    // Wall-mounted Soviet power boxes flanking key doors, breaker, relays & maintenance bays
     const extraPowerBoxes: Array<{ x: number; z: number; y: number; rotY: number }> = [
       { x: 10.5 * CELL_SIZE + 0.04, z: 29.8 * CELL_SIZE, y: 1.55, rotY: Math.PI / 2 },
       { x: 18.5 * CELL_SIZE - 0.04, z: 30.8 * CELL_SIZE, y: 1.55, rotY: -Math.PI / 2 },
@@ -6091,33 +6804,55 @@ export function buildFactoryScene(
       });
     }
 
-    // Extra grounded metal toolboxes & heavy pipe wrenches near objective valves, breaker & press
-    const floorToolSpots: Array<[number, number, number]> = [
-      [14.2, 2.8, 0.35],   // Substation in front of breaker
-      [33.5, 13.0, -0.2],  // Puzzle Wing valve I
-      [35.5, 13.0, 0.4],   // Puzzle Wing valve II
-      [4.4, 5.8, -0.6],    // Pump Station manifold
-      [4.2, 19.2, 0.5],    // Boiler Room
-      [49.8, 25.2, -0.35], // Press Hall console
-      [14.0, 29.8, 0.15],  // South Lobby trench edge
+    // Industrial Caged Bulkhead Wall Lamps mounted intentionally above bays, doors & corridors
+    const wallLampSpots: Array<{ x: number; z: number; y: number; rotY: number }> = [
+      { x: 10.5 * CELL_SIZE + 0.02, z: 28.8 * CELL_SIZE, y: 3.15, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.02, z: 28.8 * CELL_SIZE, y: 3.15, rotY: -Math.PI / 2 },
+      { x: 10.5 * CELL_SIZE + 0.02, z: 14.5 * CELL_SIZE, y: 3.4, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.02, z: 14.5 * CELL_SIZE, y: 3.4, rotY: -Math.PI / 2 },
+      { x: 10.5 * CELL_SIZE + 0.02, z: 19.5 * CELL_SIZE, y: 3.4, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.02, z: 19.5 * CELL_SIZE, y: 3.4, rotY: -Math.PI / 2 },
+      { x: 14.5 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.02, y: 3.5, rotY: 0 },
+      { x: 0.5 * CELL_SIZE + 0.02, z: 16.5 * CELL_SIZE, y: 3.1, rotY: Math.PI / 2 },
+      { x: 0.5 * CELL_SIZE + 0.02, z: 5.5 * CELL_SIZE, y: 3.1, rotY: Math.PI / 2 },
+      { x: 28.5 * CELL_SIZE - 0.02, z: 14.0 * CELL_SIZE, y: 3.1, rotY: -Math.PI / 2 },
+      { x: 28.5 * CELL_SIZE - 0.02, z: 6.0 * CELL_SIZE, y: 3.1, rotY: -Math.PI / 2 },
+      { x: 30.5 * CELL_SIZE + 0.02, z: 14.2 * CELL_SIZE, y: 3.1, rotY: Math.PI / 2 },
+      { x: 40.5 * CELL_SIZE - 0.02, z: 17.0 * CELL_SIZE, y: 3.1, rotY: -Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.02, z: 6.0 * CELL_SIZE, y: 3.1, rotY: Math.PI / 2 },
+      { x: 56.5 * CELL_SIZE - 0.02, z: 16.5 * CELL_SIZE, y: 3.2, rotY: -Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.02, z: 27.5 * CELL_SIZE, y: 3.2, rotY: Math.PI / 2 },
+      { x: 58.0 * CELL_SIZE, z: 25.5 * CELL_SIZE + 0.02, y: 2.95, rotY: 0 },
+      { x: 59.5 * CELL_SIZE, z: 27.5 * CELL_SIZE - 0.02, y: 2.95, rotY: Math.PI },
     ];
-    for (const [cx, cz, ry] of floorToolSpots) {
-      const p = map.cellToWorld(cx, cz);
+    for (const wl of wallLampSpots) {
       modelUpgradeHooks.push((pack) => {
-        const tbAsset = pack.models.metal_toolbox;
-        if (tbAsset) {
-          const tb = cloneNormalizedModel(tbAsset, 1.38);
-          tb.position.set(p.x, 0, p.z);
-          tb.rotation.y = ry;
-          root.add(tb);
-        }
-        const pwAsset = pack.models.pipe_wrench;
-        if (pwAsset) {
-          const pw = cloneNormalizedModel(pwAsset, 1.25);
-          pw.position.set(p.x + 0.42, 0.025, p.z + 0.18);
-          pw.rotation.set(Math.PI / 2, 0, ry + 1.05);
-          root.add(pw);
-        }
+        const asset = pack.models.industrial_wall_lamp;
+        if (!asset) return;
+        const lamp = cloneNormalizedModel(asset, 1.48);
+        lamp.position.set(wl.x, wl.y, wl.z);
+        lamp.rotation.y = wl.rotY;
+        root.add(lamp);
+      });
+    }
+
+    // Gooseneck Industrial Street Lamps flanking the Exterior Gate Portal & Main Hall
+    const streetLampSpots: Array<{ x: number; z: number; y: number; rotY: number }> = [
+      { x: map.gate.x - 7.62, z: map.gate.z + 15.8, y: 4.35, rotY: Math.PI / 2 },
+      { x: map.gate.x + 7.62, z: map.gate.z + 15.8, y: 4.35, rotY: -Math.PI / 2 },
+      { x: map.gate.x - 9.4, z: map.gate.z + 1.15, y: 4.15, rotY: 0 },
+      { x: map.gate.x + 9.4, z: map.gate.z + 1.15, y: 4.15, rotY: 0 },
+      { x: 10.5 * CELL_SIZE + 0.04, z: 16.5 * CELL_SIZE, y: 5.85, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.04, z: 16.5 * CELL_SIZE, y: 5.85, rotY: -Math.PI / 2 },
+    ];
+    for (const sl of streetLampSpots) {
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.street_lamp;
+        if (!asset) return;
+        const lamp = cloneNormalizedModel(asset, 1.28);
+        lamp.position.set(sl.x, sl.y, sl.z);
+        lamp.rotation.y = sl.rotY;
+        root.add(lamp);
       });
     }
   }
@@ -6143,6 +6878,7 @@ export function buildFactoryScene(
     lockerRigs,
     fuseMeshes,
     batteryMeshes,
+    boltMeshes,
     noteMeshes,
     tapeRigs,
     breakerLever,
@@ -6157,6 +6893,7 @@ export function buildFactoryScene(
     steamParticles,
     steamData,
     dustParticles,
+    smokeSprites,
     sparkSystems,
     waterDrips,
     setTrenchBreak,
@@ -6192,6 +6929,8 @@ export function buildFactoryScene(
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());
       signTextures.forEach((t) => t.dispose());
+      boltAssets.dispose();
+      sparkTex.dispose();
     },
   };
 }

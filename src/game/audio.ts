@@ -378,7 +378,7 @@ export class HorrorAudioEngine {
       scareClip.connect(scareLimiter);
 
       this.scareGain = ctx.createGain();
-      this.scareGain.gain.value = Math.min(1.85, this.volume * 1.55);
+      this.scareGain.gain.value = Math.min(1.57, this.volume * 1.32);
       this.scareGain.connect(scareClip);
 
       this.scareBus = ctx.createGain();
@@ -742,7 +742,7 @@ export class HorrorAudioEngine {
     }
     if (this.scareGain && this.ctx) {
       this.scareGain.gain.setTargetAtTime(
-        Math.min(1.85, this.volume * 1.55),
+        Math.min(1.57, this.volume * 1.32),
         this.ctx.currentTime,
         0.04,
       );
@@ -1853,43 +1853,43 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     const out = this.scareBus ?? this.masterGain;
 
-    // 1. Massive primary ElevenLabs slam + scream straight through hot scareBus (WAY louder!)
+    // 1. Primary ElevenLabs slam + scream straight through scareBus (~15% softer than peak)
     const playedSlam = this.playSample('jumpscareSlam', {
-      volume: isMonster ? 1.85 : 1.7,
+      volume: isMonster ? 1.57 : 1.45,
       rate: isMonster ? 0.88 : 1.0,
       bus: out,
     });
     const playedScream = this.playSample('jumpscareScream', {
-      volume: isMonster ? 1.82 : 1.72,
+      volume: isMonster ? 1.55 : 1.46,
       rate: isMonster ? 0.82 : 1.03,
       delay: 0.008,
       bus: out,
     });
     // Subtle echoing hall tail so it still feels trapped inside the cavernous Soviet plant
     this.playSample('jumpscareScream', {
-      volume: isMonster ? 0.72 : 0.62,
+      volume: isMonster ? 0.61 : 0.53,
       rate: isMonster ? 0.82 : 1.03,
       wet: 0.65,
       delay: 0.025,
     });
 
-    // 2. Unnatural pitch-shifted horror scream chorus layer (makes the shriek truly terrifying!)
+    // 2. Unnatural pitch-shifted horror scream chorus layer
     this.playSample('jumpscareScream', {
-      volume: isMonster ? 1.25 : 1.08,
+      volume: isMonster ? 1.06 : 0.92,
       rate: isMonster ? 0.65 : 1.27,
       delay: 0.042,
       bus: out,
     });
 
-    // 3. Relentless roaring/growling surge filling the gap right into the camera slap!
+    // 3. Roaring/growling surge filling the gap right into the camera slap
     this.playSample('transformRoar', {
-      volume: isMonster ? 1.4 : 1.05,
+      volume: isMonster ? 1.19 : 0.89,
       rate: isMonster ? 0.84 : 1.08,
       delay: 0.14,
       bus: out,
     });
     this.playSample('monsterGrowl', {
-      volume: isMonster ? 1.32 : 1.05,
+      volume: isMonster ? 1.12 : 0.89,
       rate: isMonster ? 0.78 : 0.96,
       delay: 0.34,
       bus: out,
@@ -1905,7 +1905,7 @@ export class HorrorAudioEngine {
       bp.frequency.exponentialRampToValueAtTime(420, now + 0.19);
       bp.Q.value = 1.1;
       const bg = ctx.createGain();
-      bg.gain.setValueAtTime(1.1, now);
+      bg.gain.setValueAtTime(0.94, now);
       bg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       burst.connect(bp);
       bp.connect(bg);
@@ -1973,29 +1973,29 @@ export class HorrorAudioEngine {
     const now = ctx.currentTime;
     const out = this.scareBus ?? this.masterGain;
 
-    // 1. Heavy meaty hand-smack across the camera!
+    // 1. Heavy meaty hand-smack across the camera (~15% softer)
     this.playSample('trenchImpact', {
-      volume: isMonster ? 1.85 : 1.7,
+      volume: isMonster ? 1.57 : 1.45,
       rate: isMonster ? 0.88 : 1.08,
       bus: out,
     });
     // Metallic crunch / cracked camera housing snap
     this.playSample('trenchCollapse', {
-      volume: 1.05,
+      volume: 0.89,
       rate: 1.62,
       highpassHz: 1450,
       delay: 0.008,
       bus: out,
     });
     this.playSample('boltClang', {
-      volume: 0.72,
+      volume: 0.61,
       rate: 1.38,
       highpassHz: 1200,
       delay: 0.018,
       wet: 0.4,
     });
 
-    // 2. Razor-sharp palm-slap transient crack (white noise smack!)
+    // 2. Razor-sharp palm-slap transient crack (white noise smack)
     if (this.noiseBuffer) {
       const slap = ctx.createBufferSource();
       slap.buffer = this.noiseBuffer;
@@ -2008,7 +2008,7 @@ export class HorrorAudioEngine {
       peak.gain.value = 11;
       peak.Q.value = 1.4;
       const sg = ctx.createGain();
-      sg.gain.setValueAtTime(1.65, now);
+      sg.gain.setValueAtTime(1.4, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       slap.connect(hp);
       hp.connect(peak);

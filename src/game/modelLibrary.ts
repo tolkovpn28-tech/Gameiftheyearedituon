@@ -10,7 +10,17 @@ export type FactoryModelKey =
   | 'pipe_wrench'
   | 'portable_generator'
   | 'power_box'
-  | 'wooden_crate';
+  | 'wooden_crate'
+  | 'cross_pein_hammer'
+  | 'crowbar'
+  | 'industrial_wall_lamp'
+  | 'jerrycan'
+  | 'jerrycan_green'
+  | 'sledgehammer'
+  | 'street_lamp'
+  | 'tool_cart'
+  | 'utility_box_1'
+  | 'utility_box_2';
 
 export interface NormalizedModelAsset {
   key: FactoryModelKey;
@@ -35,6 +45,16 @@ const GLTF_URLS: Record<
   portable_generator: '/assets/models/portable_generator/portable_generator_2k.gltf',
   power_box: '/assets/models/power_box_01/power_box_01_1k.gltf',
   wooden_crate: '/assets/models/wooden_crate_01/wooden_crate_01_2k.gltf',
+  cross_pein_hammer: '/assets/models/cross_pein_hammer/cross_pein_hammer_1k.gltf',
+  crowbar: '/assets/models/crowbar_01/crowbar_01_1k.gltf',
+  industrial_wall_lamp: '/assets/models/industrial_wall_lamp/industrial_wall_lamp_1k.gltf',
+  jerrycan: '/assets/models/metal_jerrycan/metal_jerrycan_1k.gltf',
+  jerrycan_green: '/assets/models/metal_jerrycan_green/metal_jerrycan_green_1k.gltf',
+  sledgehammer: '/assets/models/sledgehammer_01/sledgehammer_01_1k.gltf',
+  street_lamp: '/assets/models/street_lamp_02/street_lamp_02_1k.gltf',
+  tool_cart: '/assets/models/tool_cart/tool_cart_1k.gltf',
+  utility_box_1: '/assets/models/utility_box_01/utility_box_01_1k.gltf',
+  utility_box_2: '/assets/models/utility_box_02/utility_box_02_1k.gltf',
 };
 
 const TRASH_CAN_URL = '/assets/models/metal_trash_can/metal_trash_can_1k.gltf';
@@ -42,29 +62,87 @@ const UTILITY_BOX_TEX_URL = '/assets/models/utility_box_01/utility_box_01_diff_1
 
 /**
  * Normalizes a GLTF mesh subtree: applies anisotropy, proper color spaces,
- * strips costly transmission passes on tiny glass lenses, sets shadow flags,
- * and re-pivots at bottom-center (x=0, y=0, z=0) so every prop sits flush.
+ * strips costly transmission passes on tiny glass lenses, tunes emissive lamp bulbs,
+ * sets shadow flags, and re-pivots at bottom-center (or wall-flush z=0 for lamps).
  */
+const SMALL_NO_SHADOW_KEYS = new Set<FactoryModelKey>([
+  'power_box',
+  'metal_toolbox',
+  'pipe_wrench',
+  'crowbar',
+  'cross_pein_hammer',
+  'sledgehammer',
+  'jerrycan',
+  'jerrycan_green',
+  'trash_can',
+  'trash_can_rust',
+  'industrial_wall_lamp',
+  'street_lamp',
+]);
+
 function normalizeModelGroup(
   raw: THREE.Object3D,
   anisotropy: number,
   isSoftwareGl: boolean,
-  envIntensity = 1.25,
+  isTouchHardware: boolean,
+  envIntensity = 1.15,
   centerZ = true,
+  key?: FactoryModelKey,
 ): { group: THREE.Group; size: THREE.Vector3 } {
   raw.updateMatrixWorld(true);
+  const allowCastShadow =
+    !isSoftwareGl && !isTouchHardware && !(key && SMALL_NO_SHADOW_KEYS.has(key));
   raw.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.castShadow = !isSoftwareGl;
+    mesh.castShadow = allowCastShadow;
     mesh.receiveShadow = true;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const upgraded = mats.map((m) => {
       if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+      const matName = (m.name || '').toLowerCase();
+
+      // Glowing bulb inside street lamp
+      if (matName.includes('bulb')) {
+        return new THREE.MeshStandardMaterial({
+          color: 0xffd596,
+          emissive: new THREE.Color(0xffaa44),
+          emissiveIntensity: 4.5,
+          roughness: 0.15,
+          metalness: 0.05,
+        });
+      }
+
+      // Frosted industrial caged sconce / street lamp glass (avoid costly transmission pass)
+      if (matName.includes('wall_lamp_glass')) {
+        return new THREE.MeshStandardMaterial({
+          color: 0xffe4bc,
+          emissive: new THREE.Color(0xffb454),
+          emissiveIntensity: 2.2,
+          transparent: true,
+          opacity: 0.88,
+          roughness: 0.25,
+          metalness: 0.05,
+        });
+      }
+
+      if (matName.includes('street_lamp_02_glass')) {
+        return new THREE.MeshStandardMaterial({
+          color: 0xffe7c2,
+          emissive: new THREE.Color(0xffa942),
+          emissiveIntensity: 0.9,
+          transparent: true,
+          opacity: 0.34,
+          roughness: 0.15,
+          metalness: 0.1,
+          depthWrite: false,
+        });
+      }
+
       // Avoid extra full-scene render pass from KHR_materials_transmission on small gauge glass
       if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0.05) {
-        const glassMat = new THREE.MeshPhysicalMaterial({
+        return new THREE.MeshPhysicalMaterial({
           color: 0xbcd0d8,
           transparent: true,
           opacity: 0.36,
@@ -75,7 +153,6 @@ function normalizeModelGroup(
           envMapIntensity: 1.8,
           depthWrite: false,
         });
-        return glassMat;
       }
 
       if (m.map) {
@@ -96,6 +173,9 @@ function normalizeModelGroup(
       if (m.aoMap) {
         m.aoMap.anisotropy = anisotropy;
       }
+      if (key === 'industrial_wall_lamp' && m.emissiveMap) {
+        m.emissiveIntensity = 1.65;
+      }
       m.envMapIntensity = envIntensity;
       m.needsUpdate = true;
       return m;
@@ -114,6 +194,9 @@ function normalizeModelGroup(
   raw.position.y -= box.min.y;
   if (centerZ) {
     raw.position.z -= center.z;
+  } else {
+    // Keep wall-mount back flush at z=0
+    raw.position.z -= box.min.z;
   }
   wrapper.add(raw);
   wrapper.updateMatrixWorld(true);
@@ -155,6 +238,7 @@ function splitTrashCans(
   scene: THREE.Group,
   anisotropy: number,
   isSoftwareGl: boolean,
+  isTouchHardware: boolean,
 ): { clean: NormalizedModelAsset | null; rust: NormalizedModelAsset | null } {
   const cleanGroup = new THREE.Group();
   const rustGroup = new THREE.Group();
@@ -174,11 +258,27 @@ function splitTrashCans(
   let rust: NormalizedModelAsset | null = null;
 
   if (cleanGroup.children.length > 0) {
-    const norm = normalizeModelGroup(cleanGroup, anisotropy, isSoftwareGl, 1.35);
+    const norm = normalizeModelGroup(
+      cleanGroup,
+      anisotropy,
+      isSoftwareGl,
+      isTouchHardware,
+      1.15,
+      true,
+      'trash_can',
+    );
     clean = { key: 'trash_can', scene: norm.group, size: norm.size };
   }
   if (rustGroup.children.length > 0) {
-    const norm = normalizeModelGroup(rustGroup, anisotropy, isSoftwareGl, 1.25);
+    const norm = normalizeModelGroup(
+      rustGroup,
+      anisotropy,
+      isSoftwareGl,
+      isTouchHardware,
+      1.1,
+      true,
+      'trash_can_rust',
+    );
     rust = { key: 'trash_can_rust', scene: norm.group, size: norm.size };
   }
 
@@ -188,8 +288,10 @@ function splitTrashCans(
 export async function loadFactoryModels(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
+  isTouchHardware = false,
 ): Promise<ModelAssetPack> {
-  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+  const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
+  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
   const gltfLoader = new GLTFLoader();
   const texLoader = new THREE.TextureLoader();
 
@@ -204,11 +306,26 @@ export async function loadFactoryModels(
       gltfLoader.load(
         url,
         (gltf) => {
+          const isWallLamp = key === 'industrial_wall_lamp' || key === 'street_lamp';
           const env =
-            key === 'portable_generator' || key === 'metal_toolbox' || key === 'pipe_wrench'
+            key === 'portable_generator' ||
+            key === 'metal_toolbox' ||
+            key === 'pipe_wrench' ||
+            key === 'tool_cart' ||
+            key === 'crowbar' ||
+            key === 'cross_pein_hammer' ||
+            key === 'sledgehammer'
               ? 1.45
               : 1.2;
-          const norm = normalizeModelGroup(gltf.scene, anisotropy, isSoftwareGl, env);
+          const norm = normalizeModelGroup(
+            gltf.scene,
+            anisotropy,
+            isSoftwareGl,
+            isTouchHardware,
+            env,
+            !isWallLamp,
+            key,
+          );
           models[key] = { key, scene: norm.group, size: norm.size };
           resolve();
         },
@@ -225,7 +342,12 @@ export async function loadFactoryModels(
       gltfLoader.load(
         TRASH_CAN_URL,
         (gltf) => {
-          const { clean, rust } = splitTrashCans(gltf.scene, anisotropy, isSoftwareGl);
+          const { clean, rust } = splitTrashCans(
+            gltf.scene,
+            anisotropy,
+            isSoftwareGl,
+            isTouchHardware,
+          );
           if (clean) models.trash_can = clean;
           if (rust) models.trash_can_rust = rust;
           resolve();

@@ -1,6 +1,17 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCharacterTextures } from './textures';
+import { createSharedBoltAssets, spawnDetailedHexBolt } from './propModels';
+import {
+  SANYA_MODEL_URL,
+  computeSanyaPlacement,
+  computeSanyaPose,
+  createSanyaRigController,
+  type SanyaArmIKTargets,
+  type SanyaRigController,
+} from './sanyaRig';
 
+import { computeRadarBlipSweepState } from './radarSweep';
 import type { RadarBlip } from './types';
 
 export interface PlayerRadarFeed {
@@ -14,7 +25,7 @@ export interface PlayerRadarFeed {
 export interface PlayerBodyRig {
   /** World-space lower body (torso, belt, legs, laced boots, swinging left arm) synced to player position/yaw. */
   root: THREE.Group;
-  /** Camera-space right forearm (flashlight) + left forearm (live Soviet CRT radar «МД-13»). */
+  /** Camera-space right forearm (flashlight) + left forearm (live Soviet CRT radar «МД-13») + throw hand. */
   handGroup: THREE.Group;
   update: (
     time: number,
@@ -29,8 +40,59 @@ export interface PlayerBodyRig {
     visible: boolean,
     bobPhase: number,
     radarFeed?: PlayerRadarFeed,
+    radarEquipped?: boolean,
+    throwProgress?: number,
+    dt?: number,
   ) => void;
+  applySanyaModel: (
+    rawScene: THREE.Group,
+    renderer: THREE.WebGLRenderer,
+    isSoftwareGl: boolean,
+    isTouchHardware?: boolean,
+  ) => void;
+  hasLoadedModel: () => boolean;
   dispose: () => void;
+}
+
+/**
+ * Loads Sanya's uploaded rigged Mixamo GLTF body asynchronously.
+ * Returns null gracefully if the asset fails to load so the procedural fallback stays active.
+ */
+export async function loadSanyaModel(): Promise<THREE.Group | null> {
+  const loader = new GLTFLoader();
+  return new Promise((resolve) => {
+    loader.load(
+      SANYA_MODEL_URL,
+      (gltf) => resolve(gltf.scene),
+      undefined,
+      (err) => {
+        console.warn('[PlayerBody] Failed to load Sanya GLTF model:', err);
+        resolve(null);
+      },
+    );
+  });
+}
+
+function disposeObjectSubtree(obj: THREE.Object3D) {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  const texs = new Set<THREE.Texture>();
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) geos.add(mesh.geometry);
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of list) {
+      if (!m) continue;
+      mats.add(m);
+      for (const value of Object.values(m)) {
+        if (value instanceof THREE.Texture) texs.add(value);
+      }
+    }
+  });
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+  texs.forEach((t) => t.dispose());
 }
 
 /**
@@ -238,6 +300,30 @@ export function createPlayerBody(): PlayerBodyRig {
   const bodyCore = new THREE.Group();
   bodyCore.position.set(0, 0, 0.11);
   root.add(bodyCore);
+
+  // Uploaded rigged GLTF body anchor (full replacement of old procedural body, arms & hands!)
+  const sanyaAnchor = new THREE.Group();
+  sanyaAnchor.position.set(0, 0, 0.085);
+  sanyaAnchor.visible = false;
+  root.add(sanyaAnchor);
+
+  // World-space 1:1 meter equipment mount synced live to Billy's real Mixamo hand bones
+  const sanyaPropsGroup = new THREE.Group();
+  sanyaPropsGroup.visible = false;
+  root.add(sanyaPropsGroup);
+
+  let sanyaRigCtrl: SanyaRigController | null = null;
+  let loadedSanyaScene: THREE.Group | null = null;
+  let smoothedMoveSpeed = 0;
+
+  // Scratch vectors for zero-allocation real-hand IK & prop sync
+  const _rightWristTarget = new THREE.Vector3();
+  const _leftWristTarget = new THREE.Vector3();
+  const _rightPole = new THREE.Vector3();
+  const _leftPole = new THREE.Vector3();
+  const _handWorld = new THREE.Vector3();
+  const _propLocal = new THREE.Vector3();
+  const _armIK: SanyaArmIKTargets = {};
 
   // --- TORSO (starts below collarbone so nothing clips the camera when looking forward) ---
   const torso = new THREE.Mesh(
@@ -583,16 +669,20 @@ export function createPlayerBody(): PlayerBodyRig {
   lSleeveGroup.add(lSleeveCuff);
   leftRadarRig.add(lSleeveGroup);
 
+  // Dedicated radar hardware group (reparented onto Billy's real LeftHand once GLTF loads!)
+  const radarPropGroup = new THREE.Group();
+  leftRadarRig.add(radarPropGroup);
+
   // Heavy Soviet industrial steel radar body («МД-13»)
   const radarBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.145, 0.168, 0.044)), radarCaseMat);
   radarBody.position.set(0.015, 0.015, -0.015);
-  leftRadarRig.add(radarBody);
+  radarPropGroup.add(radarBody);
 
   // Rubber side bumper guards
   for (const bx of [-0.058, 0.088]) {
     const bumper = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.014, 0.172, 0.052)), rubberMat);
     bumper.position.set(bx, 0.015, -0.015);
-    leftRadarRig.add(bumper);
+    radarPropGroup.add(bumper);
   }
   // Recessed dark bezel hood framing CRT glass
   const bezelTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.132, 0.016, 0.022)), gunmetalMat);
@@ -603,20 +693,20 @@ export function createPlayerBody(): PlayerBodyRig {
   bezelL.position.set(-0.044, 0.016, 0.012);
   const bezelR = bezelL.clone();
   bezelR.position.set(0.074, 0.016, 0.012);
-  leftRadarRig.add(bezelTop, bezelBot, bezelL, bezelR);
+  radarPropGroup.add(bezelTop, bezelBot, bezelL, bezelR);
 
   // Corner brass bolts on front housing
   for (const [cx, cy] of [[-0.048, 0.088], [0.078, 0.088], [-0.048, -0.058], [0.078, -0.058]] as const) {
     const bolt = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0045, 0.0045, 0.008, 6)), brassMat);
     bolt.rotation.x = Math.PI / 2;
     bolt.position.set(cx, cy, 0.009);
-    leftRadarRig.add(bolt);
+    radarPropGroup.add(bolt);
   }
 
   // Live CRT phosphor screen plane
   const radarScreen = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.108, 0.108)), radarScreenMat);
   radarScreen.position.set(0.015, 0.016, 0.01);
-  leftRadarRig.add(radarScreen);
+  radarPropGroup.add(radarScreen);
 
   // Top telescopic antenna stub + amber/red threat LED + rotary gain dial
   const antennaBase = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.009, 0.011, 0.02, 10)), gunmetalMat);
@@ -625,7 +715,7 @@ export function createPlayerBody(): PlayerBodyRig {
   antennaRod.position.set(-0.03, 0.175, -0.02);
   const antennaTip = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), rubberMat);
   antennaTip.position.set(-0.03, 0.24, -0.02);
-  leftRadarRig.add(antennaBase, antennaRod, antennaTip);
+  radarPropGroup.add(antennaBase, antennaRod, antennaTip);
 
   const pwrLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0055, 8, 8)), radarLedMat);
   pwrLed.position.set(0.055, 0.082, 0.024);
@@ -634,7 +724,7 @@ export function createPlayerBody(): PlayerBodyRig {
   const knob = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.018, 12)), gunmetalMat);
   knob.rotation.z = Math.PI / 2;
   knob.position.set(0.098, 0.05, -0.01);
-  leftRadarRig.add(pwrLed, threatLed, knob);
+  radarPropGroup.add(pwrLed, threatLed, knob);
 
   // Sculpted gloved left hand gripping the bottom-left casing edge
   const lPalm = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.042, 0.068, 0.052)), gloveLeatherMat);
@@ -652,83 +742,185 @@ export function createPlayerBody(): PlayerBodyRig {
     leftRadarRig.add(fg);
   }
 
+  // --- DEDICATED BOLT-THROWING HAND WITH DETAILED SOVIET M24 HEX BOLT ---
+  const boltAssets = createSharedBoltAssets();
+  const throwHandRig = new THREE.Group();
+  throwHandRig.visible = false;
+  handGroup.add(throwHandRig);
+
+  const tPalm = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.056, 0.044, 0.088)), gloveLeatherMat);
+  tPalm.position.set(0.01, -0.022, 0.036);
+  tPalm.rotation.set(0.22, -0.18, 0.14);
+  throwHandRig.add(tPalm);
+  const tCuff = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.038, 0.046, 0.14, 12)), jacketMat);
+  tCuff.rotation.set(Math.PI / 2 - 0.18, 0, -0.22);
+  tCuff.position.set(0.028, -0.042, 0.125);
+  throwHandRig.add(tCuff);
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.0085, 0.034, 5, 8)), skinMat);
+    f.position.set(-0.016 + i * 0.016, 0.008, -0.002 + i * 0.004);
+    f.rotation.set(1.05, 0.06, -0.2 + i * 0.1);
+    throwHandRig.add(f);
+  }
+  const tThumb = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.0095, 0.03, 5, 8)), skinMat);
+  tThumb.position.set(-0.03, -0.004, 0.022);
+  tThumb.rotation.set(0.6, 0.35, -0.85);
+  throwHandRig.add(tThumb);
+
+  const heldBolt = spawnDetailedHexBolt(boltAssets, 0.85, true);
+  heldBolt.position.set(-0.004, 0.028, -0.016);
+  heldBolt.rotation.set(Math.PI * 0.38, 0.25, -0.55);
+  throwHandRig.add(heldBolt);
+
+  // Smooth equip/stow animation states (0 = stowed, 1 = raised)
+  let flashlightDeploy = 1;
+  let radarDeploy = 1;
+
   let lastRadarDrawTime = -1;
   const drawRadarScreen = (time: number, feed?: PlayerRadarFeed) => {
     const ctx = radarCtx;
     const danger = feed?.danger ?? 0;
-    const sweep = feed?.sweepAngle ?? (time * 2.5) % (Math.PI * 2);
+    const sweep = feed?.sweepAngle ?? (time * 1.65) % (Math.PI * 2);
     const denisDist = feed?.denisDist ?? 99;
     const powerOn = feed?.powerRestored ?? false;
 
-    // Deep CRT phosphor dark green background
-    ctx.fillStyle = '#03120b';
+    const cx = 128;
+    const cy = 128;
+    const outerR = 108;
+
+    // Deep P39 CRT phosphor dark glass background
+    ctx.fillStyle = '#020f09';
     ctx.fillRect(0, 0, 256, 256);
-    const bgGrad = ctx.createRadialGradient(128, 128, 14, 128, 128, 126);
-    bgGrad.addColorStop(0, powerOn ? 'rgba(32, 118, 72, 0.26)' : 'rgba(22, 92, 54, 0.24)');
-    bgGrad.addColorStop(0.75, 'rgba(5, 32, 18, 0.45)');
-    bgGrad.addColorStop(1, 'rgba(1, 6, 4, 0.96)');
+    const bgGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 126);
+    bgGrad.addColorStop(0, powerOn ? 'rgba(34, 124, 78, 0.28)' : 'rgba(20, 96, 56, 0.26)');
+    bgGrad.addColorStop(0.68, 'rgba(4, 30, 17, 0.42)');
+    bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 256, 256);
 
-    // Subtle concentric range rings & crosshair
-    const cx = 128;
-    const cy = 128;
-    ctx.strokeStyle = 'rgba(84, 228, 142, 0.28)';
-    ctx.lineWidth = 1.5;
-    for (const r of [36, 72, 108]) {
+    // Subtle concentric range rings (15м / 30м / 45м) & fine crosshair axes
+    ctx.save();
+    ctx.strokeStyle = 'rgba(84, 228, 142, 0.22)';
+    ctx.lineWidth = 1.2;
+    for (const r of [36, 72]) {
+      ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(98, 240, 156, 0.38)';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(cx, 18); ctx.lineTo(cx, 238);
-    ctx.moveTo(18, cy); ctx.lineTo(238, cy);
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Sweeping phosphor cone wedge
+    ctx.strokeStyle = 'rgba(84, 228, 142, 0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - outerR); ctx.lineTo(cx, cy + outerR);
+    ctx.moveTo(cx - outerR, cy); ctx.lineTo(cx + outerR, cy);
+    ctx.stroke();
+
+    // Fine outer compass/azimuth degree tick marks (every 15°, bold at 45°/90°)
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const major = deg % 90 === 0;
+      const mid = deg % 45 === 0;
+      const inner = major ? outerR - 9 : mid ? outerR - 6 : outerR - 3.5;
+      ctx.strokeStyle = major ? 'rgba(130, 252, 178, 0.65)' : 'rgba(90, 225, 145, 0.28)';
+      ctx.lineWidth = major ? 1.8 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Smooth layered real-radar phosphor persistence trail (~1.55 rad exponential afterglow)
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(sweep - Math.PI * 0.5);
-    const wedge = ctx.createLinearGradient(0, -108, -68, -40);
-    wedge.addColorStop(0, danger > 0.5 ? 'rgba(255, 112, 82, 0.44)' : 'rgba(116, 255, 166, 0.42)');
-    wedge.addColorStop(1, 'rgba(40, 200, 110, 0)');
-    ctx.fillStyle = wedge;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 108, -0.78, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = danger > 0.5 ? 'rgba(255, 148, 120, 0.92)' : 'rgba(150, 255, 188, 0.95)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(108, 0); ctx.stroke();
+    const trailArc = 1.55;
+    const slices = 22;
+    for (let i = 0; i < slices; i++) {
+      const t0 = i / slices;
+      const t1 = (i + 1) / slices;
+      const a0 = -trailArc * (1 - t0);
+      const a1 = -trailArc * (1 - t1);
+      const intensity = Math.pow(t1, 2.3);
+      const alpha = 0.015 + intensity * (danger > 0.55 ? 0.34 : 0.3);
+      ctx.fillStyle = danger > 0.55
+        ? `rgba(255, 96, 68, ${alpha.toFixed(3)})`
+        : `rgba(92, 248, 152, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, outerR - 1, a0, a1 + 0.004);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Soft bloom halo behind leading scan beam
+    ctx.strokeStyle = danger > 0.55 ? 'rgba(255, 118, 90, 0.4)' : 'rgba(130, 255, 180, 0.38)';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 1, 0); ctx.stroke();
+    // Crisp white-hot leading scan beam
+    ctx.strokeStyle = danger > 0.55 ? 'rgba(255, 200, 185, 0.96)' : 'rgba(210, 255, 228, 0.96)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 1, 0); ctx.stroke();
     ctx.restore();
 
-    // Live target blips relative to player heading
+    // Live target blips with true phosphor persistence, beam-crossing flare & expanding echo rings
     const blips = feed?.blips ?? [];
     for (const b of blips) {
-      const bx = cx + b.relX * 102;
-      const by = cy + b.relZ * 102;
+      const bx = cx + b.relX * 100;
+      const by = cy + b.relZ * 100;
+      const sw = computeRadarBlipSweepState(sweep, b.relX, b.relZ);
+      const p = sw.persistence;
+      const flash = sw.flash;
+
       if (b.kind === 'denis') {
-        const pulse = 0.65 + 0.35 * Math.sin(time * 12);
-        ctx.fillStyle = `rgba(255, 62, 42, ${0.42 * pulse})`;
-        ctx.beginPath(); ctx.arc(bx, by, 14 + pulse * 6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff3f2b';
-        ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ffe5db';
-        ctx.beginPath(); ctx.arc(bx, by, 2.8, 0, Math.PI * 2); ctx.fill();
+        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.35);
+        if (sw.ringProgress !== null) {
+          const rRing = 6 + sw.ringProgress * 22;
+          const rAlpha = (1 - sw.ringProgress) * 0.72;
+          ctx.strokeStyle = `rgba(255, 86, 62, ${rAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(255, 58, 40, ${(0.34 * alpha + flash * 0.25).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 10 + flash * 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 68, 48, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 236, 228, ${(0.45 * p + flash * 0.55).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 2.4 + flash * 1.1, 0, Math.PI * 2); ctx.fill();
       } else if (b.kind === 'fuse') {
-        ctx.fillStyle = '#ffbe4a';
+        const alpha = Math.min(1, 0.26 + p * 0.74 + flash * 0.35);
+        if (sw.ringProgress !== null) {
+          const rRing = 5 + sw.ringProgress * 15;
+          ctx.strokeStyle = `rgba(255, 200, 96, ${((1 - sw.ringProgress) * 0.6).toFixed(3)})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(255, 194, 82, ${alpha.toFixed(3)})`;
+        const s = 4.2 + flash * 2.0;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-4.5, -4.5, 9, 9);
+        ctx.fillRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (b.kind === 'trap_part' || b.kind === 'press_console' || b.kind === 'kill_zone') {
-        ctx.fillStyle = '#4cf0ff';
+        const alpha = Math.min(1, 0.28 + p * 0.72 + flash * 0.35);
+        if (sw.ringProgress !== null) {
+          ctx.strokeStyle = `rgba(80, 240, 255, ${((1 - sw.ringProgress) * 0.62).toFixed(3)})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(bx, by, 5 + sw.ringProgress * 16, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(76, 240, 255, ${alpha.toFixed(3)})`;
+        const s = 4.4 + flash * 2.1;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-4.8, -4.8, 9.6, 9.6);
+        ctx.fillRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (
         b.kind === 'puzzle_valve' ||
@@ -737,60 +929,83 @@ export function createPlayerBody(): PlayerBodyRig {
         b.kind === 'relay' ||
         b.kind === 'code_plaque'
       ) {
-        ctx.fillStyle = b.kind === 'puzzle_gear' ? '#f2cb79' : b.kind === 'relay' ? '#d98a4a' : '#c49650';
+        const alpha = Math.min(1, 0.26 + p * 0.74 + flash * 0.3);
+        const rgb = b.kind === 'puzzle_gear' ? '242,203,121' : b.kind === 'relay' ? '217,138,74' : '196,150,80';
+        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        const s = 4.4 + flash * 1.8;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-5, -5, 10, 10);
+        ctx.fillRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (b.kind === 'descent') {
-        const pulse = 0.65 + 0.35 * Math.sin(time * 8);
-        ctx.fillStyle = `rgba(255, 62, 46, ${0.42 * pulse})`;
-        ctx.beginPath(); ctx.arc(bx, by, 11 + pulse * 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff4a38';
-        ctx.beginPath(); ctx.arc(bx, by, 5.8, 0, Math.PI * 2); ctx.fill();
+        const alpha = Math.min(1, 0.35 + p * 0.65 + flash * 0.35);
+        if (sw.ringProgress !== null) {
+          ctx.strokeStyle = `rgba(255, 86, 68, ${((1 - sw.ringProgress) * 0.7).toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(bx, by, 6 + sw.ringProgress * 20, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(255, 74, 56, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 5.2 + flash * 2.2, 0, Math.PI * 2); ctx.fill();
       } else if (b.kind === 'exit' || b.kind === 'breaker') {
-        ctx.fillStyle = '#7dffb3';
-        ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
+        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.35);
+        if (sw.ringProgress !== null) {
+          ctx.strokeStyle = `rgba(125, 255, 179, ${((1 - sw.ringProgress) * 0.65).toFixed(3)})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(bx, by, 5 + sw.ringProgress * 18, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = `rgba(125, 255, 179, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.0, 0, Math.PI * 2); ctx.fill();
       } else {
-        ctx.fillStyle = 'rgba(120, 212, 232, 0.85)';
-        ctx.beginPath(); ctx.arc(bx, by, 3.8, 0, Math.PI * 2); ctx.fill();
+        const alpha = Math.min(1, 0.22 + p * 0.72 + flash * 0.3);
+        ctx.fillStyle = `rgba(120, 212, 232, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 3.2 + flash * 1.5, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // Player heading triangle at center
-    ctx.fillStyle = '#e5ffef';
+    // Center player heading marker & faint phosphor origin dot
+    ctx.fillStyle = 'rgba(229, 255, 239, 0.92)';
     ctx.beginPath();
     ctx.moveTo(cx, cy - 8);
-    ctx.lineTo(cx - 5.5, cy + 6);
-    ctx.lineTo(cx + 5.5, cy + 6);
+    ctx.lineTo(cx - 5, cy + 5.5);
+    ctx.lineTo(cx + 5, cy + 5.5);
     ctx.closePath();
     ctx.fill();
 
+    // Subtle diagonal CRT glass reflection arc
+    ctx.strokeStyle = 'rgba(210, 255, 230, 0.08)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 90, -Math.PI * 0.85, -Math.PI * 0.58);
+    ctx.stroke();
+
     // EMI static interference bars when Denis stalks close!
     if (danger > 0.35) {
-      const nBars = Math.floor(danger * 7);
+      const nBars = Math.floor(danger * 6);
       for (let i = 0; i < nBars; i++) {
         const sy = Math.random() * 256;
-        ctx.fillStyle = `rgba(255, 110, 82, ${0.14 + Math.random() * 0.22})`;
-        ctx.fillRect(0, sy, 256, 2 + Math.random() * 5);
+        ctx.fillStyle = `rgba(255, 108, 82, ${(0.12 + Math.random() * 0.2).toFixed(3)})`;
+        ctx.fillRect(0, sy, 256, 2 + Math.random() * 4);
       }
     }
 
-    // Subtle CRT scanlines + Soviet «МД-13» & distance readout
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-    for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 256, 1.5);
+    // Delicate CRT scanlines + Soviet «МД-13» & range/status readout
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 256, 1.4);
 
-    ctx.font = 'bold 18px monospace';
-    ctx.fillStyle = danger > 0.5 ? '#ff7c63' : '#8ef5b4';
+    ctx.font = 'bold 17px monospace';
+    ctx.fillStyle = danger > 0.5 ? '#ff7c63' : '#94f7ba';
     ctx.textAlign = 'left';
-    ctx.fillText('МД-13', 14, 28);
+    ctx.fillText('МД-13', 14, 26);
     ctx.textAlign = 'right';
-    ctx.fillText(denisDist < 42 ? `${Math.round(denisDist)}м` : '---', 242, 28);
+    ctx.fillText(denisDist < 46 ? `${Math.round(denisDist)}м` : '>46м', 242, 26);
     ctx.textAlign = 'left';
-    ctx.font = 'bold 14px monospace';
-    ctx.fillStyle = 'rgba(130, 232, 168, 0.72)';
-    ctx.fillText(powerOn ? 'ВЫХОД' : 'ПОИСК', 14, 240);
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = danger > 0.5 ? 'rgba(255, 130, 106, 0.88)' : 'rgba(130, 232, 168, 0.78)';
+    ctx.fillText(powerOn ? 'ВЫХОД' : danger > 0.5 ? 'ТРЕВОГА' : 'ПОИСК', 14, 240);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(130, 232, 168, 0.52)';
+    ctx.fillText('46м', 242, 240);
 
     radarTex.needsUpdate = true;
   };
@@ -801,7 +1016,7 @@ export function createPlayerBody(): PlayerBodyRig {
     playerX: number,
     playerZ: number,
     yaw: number,
-    _pitch: number,
+    pitch: number,
     moveSpeed: number,
     crouchAmount: number,
     sprinting: boolean,
@@ -809,59 +1024,246 @@ export function createPlayerBody(): PlayerBodyRig {
     visible: boolean,
     bobPhase: number,
     radarFeed?: PlayerRadarFeed,
+    radarEquipped = true,
+    throwProgress = 0,
+    dt = 0.016,
   ) => {
+    const usingSanyaModel = sanyaRigCtrl !== null;
     root.visible = visible;
-    handGroup.visible = visible;
+    handGroup.visible = visible && !usingSanyaModel;
+    sanyaPropsGroup.visible = visible && usingSanyaModel;
     if (!visible) return;
 
     root.position.set(playerX, 0, playerZ);
     root.rotation.y = yaw;
 
-    // Lower torso & bend knees smoothly when crouching
-    bodyCore.position.y = -crouchAmount * 0.56;
-    bodyCore.position.z = 0.11 + crouchAmount * 0.08;
-    torso.rotation.x = -crouchAmount * 0.24;
+    // Smooth deploy/stow & movement blending
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    smoothedMoveSpeed = THREE.MathUtils.damp(smoothedMoveSpeed, moveSpeed, 11, safeDt);
+    const moveFactor = Math.min(1, smoothedMoveSpeed / 4.2);
 
-    const moveFactor = Math.min(1, moveSpeed / 5.2);
-    const swing = Math.sin(bobPhase) * (sprinting ? 0.62 : 0.42) * moveFactor;
+    const flTarget = flashlightOn ? 1 : 0;
+    const radTarget = radarEquipped ? 1 : 0;
+    flashlightDeploy = THREE.MathUtils.damp(flashlightDeploy, flTarget, flashlightOn ? 10.5 : 8.5, safeDt);
+    radarDeploy = THREE.MathUtils.damp(radarDeploy, radTarget, radarEquipped ? 9.5 : 8.2, safeDt);
 
-    leftLegRig.leg.rotation.x = swing + crouchAmount * 0.55;
-    rightLegRig.leg.rotation.x = -swing + crouchAmount * 0.55;
-    leftLegRig.knee.rotation.x = -Math.max(0, swing * 0.8) - crouchAmount * 0.95;
-    rightLegRig.knee.rotation.x = -Math.max(0, -swing * 0.8) - crouchAmount * 0.95;
+    const flHide = 1 - flashlightDeploy;
+    const flHideEase = flHide * flHide * (3 - 2 * flHide);
+    const radHide = 1 - radarDeploy;
+    const radHideEase = radHide * radHide * (3 - 2 * radHide);
 
-    // Keep lower-body left arm tucked out of frame since left hand now raises the CRT radar
-    leftArm.visible = false;
+    const throwing = throwProgress > 0.001 && throwProgress < 1;
+    const throwDip = throwing ? Math.sin(throwProgress * Math.PI) : 0;
 
-    // Natural subtle breathing, sprint dip & horizontal sway
-    const breathY = Math.sin(time * 2.2) * 0.0055;
-    const bobX = Math.cos(bobPhase * 0.5) * (sprinting ? 0.02 : 0.008) * moveFactor;
-    const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.022 : 0.009) * moveFactor;
-    rightHandRig.position.set(
-      0.245 + bobX,
-      -0.24 + breathY - bobY - (sprinting ? 0.035 : 0),
-      -0.41,
-    );
-    rightHandRig.rotation.set(
-      (sprinting ? -0.2 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor,
-      bobX * 1.25,
-      0,
-    );
+    const breathY = Math.sin(time * 2.2) * 0.008;
+    const bobX = Math.cos(bobPhase * 0.5) * (sprinting ? 0.026 : 0.012) * moveFactor;
+    const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.028 : 0.014) * moveFactor;
 
-    // Subtle opposite sway for left-hand Soviet motion radar
-    leftRadarRig.position.set(
-      -0.275 + bobX * 0.72,
-      -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0),
-      -0.43,
-    );
-    leftRadarRig.rotation.set(
-      -0.26 - (sprinting ? 0.22 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
-      0.42 - bobX * 0.8,
-      -0.08,
-    );
+    if (sanyaRigCtrl) {
+      // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam
+      const crouchDrop = crouchAmount * 0.44;
+      sanyaAnchor.position.set(0, 0, 0.085 + crouchAmount * 0.08);
 
-    // Redraw CRT radar canvas at ~18 Hz (sharp motion, zero CPU drag!)
-    if (time - lastRadarDrawTime >= 0.055) {
+      // Clamp IK vertical follow so arms always look natural even when looking straight down or up
+      const pitchFollow = THREE.MathUtils.clamp(pitch, -0.58, 0.65);
+
+      // Right wrist IK target: clearly visible lower-right hand holding Soviet flashlight, or whips during bolt throw
+      if (throwing) {
+        if (throwProgress < 0.32) {
+          const e = 1 - Math.pow(1 - throwProgress / 0.32, 2);
+          _rightWristTarget.set(
+            THREE.MathUtils.lerp(0.24, 0.27, e),
+            THREE.MathUtils.lerp(1.50, 1.61, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.26, -0.11, e),
+          );
+          heldBolt.visible = true;
+        } else if (throwProgress < 0.5) {
+          const k = (throwProgress - 0.32) / 0.18;
+          const e = k * k * (3 - 2 * k);
+          _rightWristTarget.set(
+            THREE.MathUtils.lerp(0.27, 0.08, e),
+            THREE.MathUtils.lerp(1.61, 1.55, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.11, -0.29, e),
+          );
+          heldBolt.visible = k < 0.38;
+        } else {
+          const e = (throwProgress - 0.5) / 0.5;
+          _rightWristTarget.set(
+            THREE.MathUtils.lerp(0.08, 0.24, e),
+            THREE.MathUtils.lerp(1.55, 1.50, e) - crouchDrop,
+            THREE.MathUtils.lerp(-0.29, -0.26, e),
+          );
+          heldBolt.visible = false;
+        }
+        _armIK.rightWristRoot = _rightWristTarget;
+      } else if (flashlightDeploy > 0.03) {
+        _rightWristTarget.set(
+          0.24 + bobX + flHideEase * 0.06,
+          1.50 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
+          -0.26 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+        );
+        _armIK.rightWristRoot = _rightWristTarget;
+        heldBolt.visible = false;
+      } else {
+        _armIK.rightWristRoot = null;
+        heldBolt.visible = false;
+      }
+
+      // Left wrist IK target: raises CRT «МД-13» radar naturally in lower-left view
+      if (radarDeploy > 0.03) {
+        _leftWristTarget.set(
+          -0.18 + bobX * 0.7 - radHideEase * 0.06,
+          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
+          -0.25 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+        );
+        _armIK.leftWristRoot = _leftWristTarget;
+      } else {
+        _armIK.leftWristRoot = null;
+      }
+
+      _rightPole.set(0.42, 1.12 - crouchDrop * 0.65, 0.08);
+      _leftPole.set(-0.42, 1.12 - crouchDrop * 0.65, 0.08);
+      _armIK.rightElbowPoleRoot = _rightPole;
+      _armIK.leftElbowPoleRoot = _leftPole;
+      _armIK.rightGripCurl = throwing ? 0.82 : 0.78;
+      _armIK.leftGripCurl = 0.8;
+
+      // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
+      sanyaRigCtrl.applyPose(
+        computeSanyaPose({
+          time,
+          moveSpeed: smoothedMoveSpeed,
+          crouchAmount,
+          sprinting,
+          bobPhase,
+          hideHead: true,
+          firstPersonArms: true,
+        }),
+        _armIK,
+      );
+
+      // Update world matrices once so live hand positions are 100% current on this exact frame!
+      root.updateMatrixWorld(true);
+
+      // Snap heavy Soviet flashlight snugly into Billy's real right palm (1:1 meter scale!)
+      flGroup.visible = !throwing && flashlightDeploy > 0.03;
+      if (flGroup.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
+        _propLocal.copy(_handWorld);
+        root.worldToLocal(_propLocal);
+        flGroup.position.set(_propLocal.x - 0.008, _propLocal.y + 0.012, _propLocal.z - 0.072);
+        flGroup.rotation.set(
+          THREE.MathUtils.clamp(pitch, -0.75, 0.75) + (sprinting ? -0.18 : 0) + Math.sin(bobPhase) * 0.035 * moveFactor,
+          0.11 + bobX * 1.1,
+          0.06,
+        );
+      }
+
+      // Snap live Soviet CRT radar «МД-13» squarely into Billy's left fingers
+      radarPropGroup.visible = radarDeploy > 0.03;
+      if (radarPropGroup.visible && sanyaRigCtrl.getHandWorldPosition('left', _handWorld)) {
+        _propLocal.copy(_handWorld);
+        root.worldToLocal(_propLocal);
+        radarPropGroup.scale.setScalar(0.78);
+        radarPropGroup.position.set(_propLocal.x + 0.056, _propLocal.y + 0.068, _propLocal.z - 0.014);
+        radarPropGroup.rotation.set(
+          -0.2 + THREE.MathUtils.clamp(pitch * 0.55, -0.45, 0.45) - (sprinting ? 0.16 : 0) + Math.sin(bobPhase) * 0.025 * moveFactor,
+          0.32 - bobX * 0.9,
+          -0.04,
+        );
+      }
+
+      // Snap thrown M24 hex bolt straight into Billy's real right palm during throw animation
+      if (heldBolt.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
+        _propLocal.copy(_handWorld);
+        root.worldToLocal(_propLocal);
+        heldBolt.position.set(_propLocal.x, _propLocal.y + 0.028, _propLocal.z - 0.032);
+        heldBolt.rotation.set(Math.PI * 0.38, time * 1.4, -0.55);
+      }
+    } else {
+      // Fallback procedural body + procedural hands before uploaded GLTF finishes streaming
+      bodyCore.position.y = -crouchAmount * 0.56;
+      bodyCore.position.z = 0.11 + crouchAmount * 0.08;
+      torso.rotation.x = -crouchAmount * 0.24;
+
+      const swing = Math.sin(bobPhase) * (sprinting ? 0.62 : 0.42) * moveFactor;
+      leftLegRig.leg.rotation.x = swing + crouchAmount * 0.55;
+      rightLegRig.leg.rotation.x = -swing + crouchAmount * 0.55;
+      leftLegRig.knee.rotation.x = -Math.max(0, swing * 0.8) - crouchAmount * 0.95;
+      rightLegRig.knee.rotation.x = -Math.max(0, -swing * 0.8) - crouchAmount * 0.95;
+      leftArm.visible = false;
+
+      rightHandRig.visible = flashlightDeploy > 0.02;
+      rightHandRig.position.set(
+        0.245 + bobX + flHideEase * 0.14 + throwDip * 0.075,
+        -0.24 + breathY - bobY - (sprinting ? 0.035 : 0) - flHideEase * 0.34 - throwDip * 0.09,
+        -0.41 + flHideEase * 0.16,
+      );
+      rightHandRig.rotation.set(
+        (sprinting ? -0.2 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor - flHideEase * 0.92 - throwDip * 0.25,
+        bobX * 1.25 - flHideEase * 0.42,
+        -flHideEase * 0.38,
+      );
+
+      leftRadarRig.visible = radarDeploy > 0.02;
+      leftRadarRig.position.set(
+        -0.275 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04,
+        -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0) - radHideEase * 0.36 - throwDip * 0.05,
+        -0.43 + radHideEase * 0.18,
+      );
+      leftRadarRig.rotation.set(
+        -0.26 - (sprinting ? 0.22 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
+        0.42 - bobX * 0.8 + radHideEase * 0.48,
+        -0.08 + radHideEase * 0.34,
+      );
+
+      throwHandRig.visible = throwing;
+      if (throwing) {
+        let tx = 0.12;
+        let ty = -0.34;
+        let tz = -0.38;
+        let rx = -0.2;
+        let ry = 0;
+        let rz = 0;
+        if (throwProgress < 0.32) {
+          const k = throwProgress / 0.32;
+          const e = 1 - Math.pow(1 - k, 2);
+          tx = THREE.MathUtils.lerp(0.22, 0.11, e);
+          ty = THREE.MathUtils.lerp(-0.4, -0.09, e);
+          tz = THREE.MathUtils.lerp(-0.3, -0.33, e);
+          rx = THREE.MathUtils.lerp(-0.6, 0.46, e);
+          ry = THREE.MathUtils.lerp(0.2, -0.18, e);
+          rz = THREE.MathUtils.lerp(-0.2, -0.14, e);
+          heldBolt.visible = true;
+        } else if (throwProgress < 0.5) {
+          const k = (throwProgress - 0.32) / 0.18;
+          const e = k * k * (3 - 2 * k);
+          tx = THREE.MathUtils.lerp(0.11, -0.02, e);
+          ty = THREE.MathUtils.lerp(-0.09, -0.04, e);
+          tz = THREE.MathUtils.lerp(-0.33, -0.58, e);
+          rx = THREE.MathUtils.lerp(0.46, -0.78, e);
+          ry = THREE.MathUtils.lerp(-0.18, 0.24, e);
+          rz = THREE.MathUtils.lerp(-0.14, 0.28, e);
+          heldBolt.visible = k < 0.38;
+        } else {
+          const k = (throwProgress - 0.5) / 0.5;
+          const e = k * k * (3 - 2 * k);
+          tx = THREE.MathUtils.lerp(-0.02, 0.18, e);
+          ty = THREE.MathUtils.lerp(-0.04, -0.46, e);
+          tz = THREE.MathUtils.lerp(-0.58, -0.3, e);
+          rx = THREE.MathUtils.lerp(-0.78, -0.95, e);
+          ry = THREE.MathUtils.lerp(0.24, 0.1, e);
+          rz = THREE.MathUtils.lerp(0.28, 0.0, e);
+          heldBolt.visible = false;
+        }
+        throwHandRig.position.set(tx, ty, tz);
+        throwHandRig.rotation.set(rx, ry, rz);
+        heldBolt.rotation.y = time * 1.4;
+      }
+    }
+
+    // Redraw handheld CRT radar smoothly (~60 Hz) so the phosphor sweep beam glides continuously
+    const radarActive = usingSanyaModel ? radarPropGroup.visible : leftRadarRig.visible;
+    if (radarActive && time - lastRadarDrawTime >= 0.014) {
       lastRadarDrawTime = time;
       drawRadarScreen(time, radarFeed);
     }
@@ -873,11 +1275,118 @@ export function createPlayerBody(): PlayerBodyRig {
     lensMat.color.setHex(flashlightOn ? 0xfff4d9 : 0x22262a);
   };
 
+  const applySanyaModel = (
+    rawScene: THREE.Group,
+    renderer: THREE.WebGLRenderer,
+    _isSoftwareGl: boolean,
+    isTouchHardware = false,
+  ) => {
+    if (loadedSanyaScene) {
+      sanyaAnchor.clear();
+      disposeObjectSubtree(loadedSanyaScene);
+      loadedSanyaScene = null;
+      sanyaRigCtrl = null;
+    }
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
+    const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
+
+    // Normalize materials so photo-scanned denim overalls/skin react naturally to factory lighting
+    rawScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = false; // Prevent shoulder self-shadowing camera-attached flashlight
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false; // Keep skinned body visible when looking straight down
+
+      const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const upgraded = origMats.map((m) => {
+        const std = m as THREE.MeshStandardMaterial;
+        const baseMap = std?.map ?? null;
+        if (baseMap) {
+          baseMap.colorSpace = THREE.SRGBColorSpace;
+          baseMap.anisotropy = anisotropy;
+          baseMap.needsUpdate = true;
+        }
+        return new THREE.MeshStandardMaterial({
+          map: baseMap,
+          color: baseMap ? 0xc8c8c8 : 0x2d445d,
+          roughness: 0.88,
+          metalness: 0.04,
+          envMapIntensity: 0.65,
+          side: THREE.FrontSide,
+        });
+      });
+      mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0];
+    });
+
+    // Measure exact bind-pose bounds before rotating/scaling so proportions stay 100% intact
+    rawScene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(rawScene);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const { scale, groundOffsetY } = computeSanyaPlacement(box.min.y, box.max.y);
+
+    // Rotate PI around Y because Billy natively faces +Z while player camera faces -Z
+    const facingWrapper = new THREE.Group();
+    facingWrapper.rotation.y = Math.PI;
+    rawScene.scale.setScalar(scale);
+    rawScene.position.set(-center.x * scale, groundOffsetY, -center.z * scale);
+    facingWrapper.add(rawScene);
+    sanyaAnchor.add(facingWrapper);
+
+    sanyaRigCtrl = createSanyaRigController(rawScene);
+    const mappedCount = Object.keys(sanyaRigCtrl.bones).length;
+    if (mappedCount < 10) {
+      console.warn('[PlayerBody] Unexpectedly few Mixamo bones mapped:', mappedCount, Object.keys(sanyaRigCtrl.bones));
+    }
+    loadedSanyaScene = rawScene;
+
+    // Apply initial relaxed FP pose with real arms holding props immediately
+    sanyaRigCtrl.applyPose(
+      computeSanyaPose({
+        time: 0,
+        moveSpeed: 0,
+        crouchAmount: 0,
+        sprinting: false,
+        bobPhase: 0,
+        hideHead: true,
+        firstPersonArms: true,
+      }),
+      {
+        rightWristRoot: new THREE.Vector3(0.24, 1.50, -0.26),
+        leftWristRoot: new THREE.Vector3(-0.185, 1.49, -0.24),
+      },
+    );
+
+    // Full replacement: hide ALL old procedural body, sleeves, wrists, palms & fingers!
+    handGrip.visible = false;
+    bodyCore.visible = false;
+    handGroup.visible = false;
+
+    // Reparent ONLY equipment props onto Billy's 1:1 world-space prop mount
+    sanyaPropsGroup.add(flGroup);
+    sanyaPropsGroup.add(radarPropGroup);
+    sanyaPropsGroup.add(heldBolt);
+    heldBolt.visible = false;
+
+    sanyaAnchor.visible = true;
+    sanyaPropsGroup.visible = true;
+  };
+
   return {
     root,
     handGroup,
     update,
+    applySanyaModel,
+    hasLoadedModel: () => loadedSanyaScene !== null,
     dispose: () => {
+      if (loadedSanyaScene) {
+        disposeObjectSubtree(loadedSanyaScene);
+        loadedSanyaScene = null;
+        sanyaRigCtrl = null;
+      }
+      boltAssets.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

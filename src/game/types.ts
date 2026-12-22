@@ -100,6 +100,11 @@ export interface BatteryDef extends WorldPropDef {
   collected: boolean;
 }
 
+export interface BoltPickupDef extends WorldPropDef {
+  collected: boolean;
+  count: number;
+}
+
 export interface TapeDef extends WorldPropDef {
   title: string;
   speaker: string;

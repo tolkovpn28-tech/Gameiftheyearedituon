@@ -203,8 +203,17 @@ export function applyImageToPbrSet(
     const albedoSize = Math.min(1024, Math.max(512, opts.mapSize ?? 1024));
     const dataSize = 512;
 
+    const markCanvasResized = (tex: THREE.CanvasTexture, prevW: number, prevH: number, nextW: number, nextH: number) => {
+      if (prevW !== nextW || prevH !== nextH) {
+        tex.dispose();
+      }
+      tex.needsUpdate = true;
+    };
+
     // 1. High-resolution crisp albedo canvas (preserves real photo detail!)
     const albedoCanvas = set.map.image as HTMLCanvasElement;
+    const prevAW = albedoCanvas.width;
+    const prevAH = albedoCanvas.height;
     albedoCanvas.width = albedoSize;
     albedoCanvas.height = albedoSize;
     const aCtx = albedoCanvas.getContext('2d');
@@ -221,7 +230,7 @@ export function applyImageToPbrSet(
         }
         aCtx.putImageData(imgData, 0, 0);
       }
-      set.map.needsUpdate = true;
+      markCanvasResized(set.map, prevAW, prevAH, albedoSize, albedoSize);
     }
 
     // 2. Sample luminance & rust/chroma on 512x512 working buffer for Sobel PBR maps
@@ -290,34 +299,40 @@ export function applyImageToPbrSet(
       }
     }
     const normalCanvas = set.normalMap.image as HTMLCanvasElement;
+    const prevNW = normalCanvas.width;
+    const prevNH = normalCanvas.height;
     normalCanvas.width = dataSize;
     normalCanvas.height = dataSize;
     const nCtx = normalCanvas.getContext('2d');
     if (nCtx) {
       const bakedNormal = heightFieldToNormalCanvas(smoothH, dataSize, opts.normalStrength);
       nCtx.drawImage(bakedNormal, 0, 0);
-      set.normalMap.needsUpdate = true;
+      markCanvasResized(set.normalMap, prevNW, prevNH, dataSize, dataSize);
     }
 
     // 4. Bake roughness map in place
     const roughCanvas = set.roughnessMap.image as HTMLCanvasElement;
+    const prevRW = roughCanvas.width;
+    const prevRH = roughCanvas.height;
     roughCanvas.width = dataSize;
     roughCanvas.height = dataSize;
     const rCtx = roughCanvas.getContext('2d');
     if (rCtx) {
       rCtx.drawImage(writeGrayFieldToCanvas(rField, dataSize), 0, 0);
-      set.roughnessMap.needsUpdate = true;
+      markCanvasResized(set.roughnessMap, prevRW, prevRH, dataSize, dataSize);
     }
 
     // 5. Bake metalness map in place if present
     if (set.metalnessMap && mField) {
       const metalCanvas = set.metalnessMap.image as HTMLCanvasElement;
+      const prevMW = metalCanvas.width;
+      const prevMH = metalCanvas.height;
       metalCanvas.width = dataSize;
       metalCanvas.height = dataSize;
       const mCtx = metalCanvas.getContext('2d');
       if (mCtx) {
         mCtx.drawImage(writeGrayFieldToCanvas(mField, dataSize), 0, 0);
-        set.metalnessMap.needsUpdate = true;
+        markCanvasResized(set.metalnessMap, prevMW, prevMH, dataSize, dataSize);
       }
     }
   };

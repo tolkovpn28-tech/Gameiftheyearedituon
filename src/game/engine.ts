@@ -48,12 +48,18 @@ import {
   evaluateTransformCutscene,
 } from './cutscene';
 import { createDenisModel, type DenisRig } from './denisModel';
-import { createPlayerBody, type PlayerBodyRig } from './playerBody';
+import { createPlayerBody, loadSanyaModel, type PlayerBodyRig } from './playerBody';
 import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
 import { createFactoryMap, type FactoryMapData } from './factoryMap';
 import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
 import { loadFactoryModels, type ModelAssetPack } from './modelLibrary';
+import {
+  createSharedBoltAssets,
+  createSparkTexture,
+  spawnDetailedHexBolt,
+  type BoltGeometrySet,
+} from './propModels';
 import type {
   ActiveSubtitle,
   CheckpointStage,
@@ -208,6 +214,8 @@ export class FactoryGameEngine {
 
   private flashlight: THREE.SpotLight;
   private flashlightBounce: THREE.PointLight;
+  private flashlightBeamCone: THREE.Mesh;
+  private flashlightBeamMat: THREE.ShaderMaterial;
   private hemiLight: THREE.HemisphereLight;
   private dynamicLights: THREE.PointLight[] = [];
   private sparkPoolLight: THREE.PointLight;
@@ -253,6 +261,7 @@ export class FactoryGameEngine {
   private playerX = 0;
   private playerZ = 0;
   private playerEyeY = PLAYER_EYE_STAND;
+  private playerMoveSpeed = 0;
   private yaw = 0;
   private pitch = 0;
   private stamina = 100;
@@ -329,13 +338,17 @@ export class FactoryGameEngine {
   private gateOpen = false;
   private fusesCollected = 0;
   private tapesPlayed = 0;
-  private bolts = 3;
-  private readonly boltsMax = 3;
-  private boltRechargeTimer = 0;
+  private bolts = 2;
+  private readonly boltsMax = 5;
+  private radarEquipped = true;
+  private throwAnimActive = false;
+  private throwAnimTime = 0;
+  private throwBoltSpawned = false;
+  private readonly throwAnimDuration = 0.44;
   private camShake = 0;
   private monsterGrowlCooldown = 6.0;
   private activeBolts: Array<{
-    mesh: THREE.Mesh;
+    mesh: THREE.Object3D;
     vx: number;
     vy: number;
     vz: number;
@@ -348,8 +361,13 @@ export class FactoryGameEngine {
     age: number;
     maxAge: number;
   }> = [];
-  private boltGeo: THREE.CylinderGeometry;
-  private boltMat: THREE.MeshStandardMaterial;
+  private boltAssets: BoltGeometrySet;
+  private boltSparkTex: THREE.CanvasTexture;
+  private boltSparkPts: THREE.Points;
+  private boltSparkMat: THREE.PointsMaterial;
+  private boltSparkPos: Float32Array;
+  private boltSparkVel: Float32Array;
+  private boltSparkLife: Float32Array;
   private ringGeo: THREE.RingGeometry;
 
   // Denis AI state
@@ -440,23 +458,25 @@ export class FactoryGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.quality !== 'low';
+    this.renderer.shadowMap.enabled =
+      !this.isSoftwareGl &&
+      (this.isTouchHardware ? this.settings.quality === 'high' : this.settings.quality !== 'low');
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene + deep atmospheric Soviet night industrial fog (clearer monumental silhouettes down long halls)
+    // Scene + thick atmospheric Soviet night industrial gloom
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060c11);
-    this.scene.fog = new THREE.FogExp2(0x060c11, 0.0168);
+    this.scene.background = new THREE.Color(0x030608);
+    this.scene.fog = new THREE.FogExp2(0x030608, 0.032);
 
-    // Custom moody night industrial PMREM map (makes brushed steel, brass, puddles & painted brick pop)
+    // Custom moody night industrial PMREM map (subtle specular glints without brightening dark rooms)
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.78;
+      this.scene.environmentIntensity = 0.48;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
@@ -466,22 +486,22 @@ export class FactoryGameEngine {
     this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
     this.scene.add(this.camera);
 
-    // Moody cool steel-blue skylight ambient vs warm furnace bounce (crisper chiaroscuro contrast)
-    this.hemiLight = new THREE.HemisphereLight(0x3b6891, 0x2b170b, 0.21);
+    // Deep chiaroscuro cool skylight ambient vs faint warm furnace bounce
+    this.hemiLight = new THREE.HemisphereLight(0x1f3a52, 0x140b05, 0.075);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x6ca2cf, 0.18);
+    const moonKey = new THREE.DirectionalLight(0x5280a8, 0.065);
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
-    // Fast dynamic light pool (4 on touch GPUs, 5 on desktop — big FPS win in PBR halls!)
-    const lightPoolCount = this.isTouchHardware ? 4 : 5;
+    // Fast dynamic light pool (3 on touch GPUs like iQOO 15R, 5 on desktop!)
+    const lightPoolCount = this.isTouchHardware ? 3 : 5;
     for (let i = 0; i < lightPoolCount; i++) {
-      const pl = new THREE.PointLight(0xffffff, 0, 32, 1.8);
+      const pl = new THREE.PointLight(0xffffff, 0, 22, 1.9);
       this.scene.add(pl);
       this.dynamicLights.push(pl);
     }
-    this.sparkPoolLight = new THREE.PointLight(0xffb552, 0, 12, 2);
+    this.sparkPoolLight = new THREE.PointLight(0xffb552, 0, 11, 2);
     this.scene.add(this.sparkPoolLight);
 
     // Build factory map, PBR materials, 3D scene & Denis model
@@ -492,7 +512,7 @@ export class FactoryGameEngine {
     this.scene.add(this.factory.root);
 
     // Stream real GLTF hero models & PBR utility box textures asynchronously (zero boot stall!)
-    void loadFactoryModels(this.renderer, this.isSoftwareGl).then((pack) => {
+    void loadFactoryModels(this.renderer, this.isSoftwareGl, this.isTouchHardware).then((pack) => {
       if (this.disposed) {
         pack.dispose();
         return;
@@ -509,6 +529,27 @@ export class FactoryGameEngine {
     this.scene.add(this.playerBody.root);
     this.camera.add(this.playerBody.handGroup);
 
+    // Stream uploaded Mixamo-rigged Sanya GLTF body asynchronously (zero boot stall!)
+    void loadSanyaModel().then((sanyaScene) => {
+      if (!sanyaScene) return;
+      if (this.disposed) {
+        sanyaScene.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry?.dispose();
+          const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          list.forEach((m) => m?.dispose());
+        });
+        return;
+      }
+      this.playerBody.applySanyaModel(
+        sanyaScene,
+        this.renderer,
+        this.isSoftwareGl,
+        this.isTouchHardware,
+      );
+    });
+
     // Subtle cold-air breath puff sprite attached below the player's camera view
     this.breathPuffMat = new THREE.SpriteMaterial({
       map: this.mats.softParticleTex,
@@ -523,37 +564,107 @@ export class FactoryGameEngine {
     this.breathPuffSprite.scale.set(0.38, 0.24, 1);
     this.camera.add(this.breathPuffSprite);
 
-    // Reusable steel bolt distraction geometry & sound-ring geometry
-    this.boltGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.24, 6);
-    this.boltMat = new THREE.MeshStandardMaterial({
-      color: 0xd8a84e,
-      emissive: new THREE.Color(0x5a3e10),
-      emissiveIntensity: 0.55,
-      metalness: 0.85,
-      roughness: 0.3,
+    // Reusable machined M24 hex-bolt kit, impact spark burst & sound-ring geometry
+    this.boltAssets = createSharedBoltAssets();
+    this.boltSparkTex = createSparkTexture();
+    const bsCount = 20;
+    this.boltSparkPos = new Float32Array(bsCount * 3);
+    this.boltSparkVel = new Float32Array(bsCount * 3);
+    this.boltSparkLife = new Float32Array(bsCount);
+    for (let i = 0; i < bsCount; i++) this.boltSparkPos[i * 3 + 1] = -20;
+    const bsGeo = new THREE.BufferGeometry();
+    bsGeo.setAttribute('position', new THREE.BufferAttribute(this.boltSparkPos, 3));
+    this.boltSparkMat = new THREE.PointsMaterial({
+      map: this.boltSparkTex,
+      color: 0xffd782,
+      size: 0.34,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
+    this.boltSparkPts = new THREE.Points(bsGeo, this.boltSparkMat);
+    this.boltSparkPts.frustumCulled = false;
+    this.scene.add(this.boltSparkPts);
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // Realistic high-output Soviet aluminum-reflector flashlight — rich warm tungsten beam pops PBR relief!
-    this.flashlight = new THREE.SpotLight(0xfff1dc, 225, 62, Math.PI / 3.7, 0.68, 1.30);
+    // High-contrast Soviet aluminum-reflector flashlight — crisp warm tungsten throw + volumetric dust shaft
+    this.flashlight = new THREE.SpotLight(0xffe8c6, 155, 48, Math.PI / 4.7, 0.74, 1.52);
     this.flashlightCookieTex = createFlashlightCookieTexture();
     this.flashlight.map = this.flashlightCookieTex;
     this.flashlight.position.set(0.24, -0.22, -0.64);
     this.flashlight.target.position.set(0, -0.06, -10);
-    if (!this.isSoftwareGl && this.settings.quality !== 'low') {
+    const allowFlashShadow =
+      !this.isSoftwareGl &&
+      (this.isTouchHardware ? this.settings.quality === 'high' : this.settings.quality !== 'low');
+    if (allowFlashShadow) {
       this.flashlight.castShadow = true;
-      const sm = 512;
+      const sm = this.isTouchHardware ? 256 : 512;
       this.flashlight.shadow.mapSize.set(sm, sm);
       this.flashlight.shadow.camera.near = 0.28;
-      this.flashlight.shadow.camera.far = 42;
-      this.flashlight.shadow.bias = -0.00045;
+      this.flashlight.shadow.camera.far = 36;
+      this.flashlight.shadow.bias = -0.0005;
       this.flashlight.shadow.normalBias = 0.025;
       this.flashlight.shadow.focus = 1;
     }
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
 
-    this.flashlightBounce = new THREE.PointLight(0xdcc3a2, 3.6, 8.8, 1.82);
+    // 1-draw-call Fresnel-faded volumetric dust shaft cutting through dark smoky factory air
+    const beamLen = 11.5;
+    const beamGeo = new THREE.ConeGeometry(Math.tan(Math.PI / 4.8) * beamLen * 0.78, beamLen, 20, 1, true);
+    beamGeo.translate(0, -beamLen * 0.5, 0);
+    beamGeo.rotateX(Math.PI / 2);
+    this.flashlightBeamMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0xffe4bc) },
+        uOpacity: { value: 0.068 },
+        uTime: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        varying vec3 vLocalPos;
+        void main() {
+          vUv = uv;
+          vLocalPos = position;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        varying vec3 vLocalPos;
+        void main() {
+          vec3 n = normalize(vNormalView);
+          vec3 v = normalize(vViewPos);
+          float fresnel = pow(abs(dot(n, v)), 3.2);
+          float distFade = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+          float dust = 0.86 + 0.14 * sin(vLocalPos.z * 1.9 + uTime * 0.85) * cos(vLocalPos.x * 2.8 - uTime * 0.55);
+          float alpha = uOpacity * fresnel * distFade * dust;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.flashlightBeamCone = new THREE.Mesh(beamGeo, this.flashlightBeamMat);
+    this.flashlightBeamCone.frustumCulled = false;
+    this.flashlightBeamCone.position.copy(this.flashlight.position);
+    this.flashlightBeamCone.renderOrder = 3;
+    this.camera.add(this.flashlightBeamCone);
+
+    this.flashlightBounce = new THREE.PointLight(0xd2b38c, 1.55, 7.2, 2.0);
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
 
@@ -596,9 +707,9 @@ export class FactoryGameEngine {
   private getTargetPixelRatio(): number {
     const dpr = window.devicePixelRatio || 1;
     if (this.isTouchHardware) {
-      if (this.settings.quality === 'low') return Math.min(0.8, dpr);
-      if (this.settings.quality === 'medium') return Math.min(0.95, dpr);
-      return Math.min(1.15, dpr);
+      if (this.settings.quality === 'low') return Math.min(0.72, dpr);
+      if (this.settings.quality === 'medium') return Math.min(0.85, dpr);
+      return Math.min(1.0, dpr);
     }
     if (this.settings.quality === 'low') return Math.min(0.85, dpr);
     if (this.settings.quality === 'medium') return Math.min(1.0, dpr);
@@ -781,8 +892,15 @@ export class FactoryGameEngine {
       if (sock) sock.visible = false;
     });
     this.clearPowerOnTimer();
-    this.bolts = this.boltsMax;
-    this.boltRechargeTimer = 0;
+    this.bolts = 2;
+    this.radarEquipped = true;
+    this.throwAnimActive = false;
+    this.throwAnimTime = 0;
+    this.throwBoltSpawned = false;
+    for (let i = 0; i < this.boltSparkLife.length; i++) {
+      this.boltSparkLife[i] = 0;
+      this.boltSparkPos[i * 3 + 1] = -20;
+    }
     this.camShake = 0;
     this.camRoll = 0;
     this.flashLagX = 0;
@@ -814,9 +932,9 @@ export class FactoryGameEngine {
     this.activeNote = null;
     this.subtitle = null;
     this.subtitleTimer = 0;
-    this.scene.fog = new THREE.FogExp2(0x020508, 0.028);
-    this.hemiLight.intensity = 0.13;
-    this.hemiLight.color.setHex(0x1e344a);
+    this.scene.fog = new THREE.FogExp2(0x020407, 0.036);
+    this.hemiLight.intensity = 0.072;
+    this.hemiLight.color.setHex(0x1b3248);
     this.factory.setTrenchBreak(1.0);
 
     // Reset collectibles, cassettes & props
@@ -828,6 +946,11 @@ export class FactoryGameEngine {
     this.map.batteries.forEach((b) => {
       b.collected = false;
       const m = this.factory.batteryMeshes.get(b.id);
+      if (m) m.visible = true;
+    });
+    this.map.bolts.forEach((bp) => {
+      bp.collected = false;
+      const m = this.factory.boltMeshes.get(bp.id);
       if (m) m.visible = true;
     });
     this.map.tapes.forEach((tp) => {
@@ -1116,15 +1239,15 @@ export class FactoryGameEngine {
       }
     });
 
-    // Restore atmosphere & Denis
+    // Restore atmosphere & Denis (kept moody & smoky in every act!)
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.scene.fog = new THREE.FogExp2(0x0b0a12, 0.02);
-      this.hemiLight.intensity = 0.24;
-      this.hemiLight.color.setHex(0x554d75);
+      this.scene.fog = new THREE.FogExp2(0x06060b, 0.031);
+      this.hemiLight.intensity = 0.11;
+      this.hemiLight.color.setHex(0x3a3454);
     } else if (this.eastUnlocked || this.powerRestored) {
-      this.scene.fog = new THREE.FogExp2(0x0c0606, 0.023);
-      this.hemiLight.intensity = 0.28;
-      this.hemiLight.color.setHex(0x6e3a34);
+      this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
+      this.hemiLight.intensity = 0.12;
+      this.hemiLight.color.setHex(0x4c2824);
     }
 
     if (data.denisForm === 'monster' || this.transformTriggered || this.puzzleEntered || this.eastUnlocked) {
@@ -1373,15 +1496,8 @@ export class FactoryGameEngine {
   }
 
   public toggleMapExpanded() {
-    if (this.phase !== 'playing') return;
-    this.mapExpanded = !this.mapExpanded;
-    if (this.mapExpanded) {
-      this.radarMode = 'map';
-      this.exitPointerLockSafe();
-    } else {
-      this.requestPointerLockSafe();
-    }
-    this.emitHud();
+    // Only the handheld CRT «МД-13» radar is used in gameplay (HUD minimap/map disabled).
+    this.mapExpanded = false;
   }
 
   public setTouchMove(x: number, z: number) {
@@ -1435,8 +1551,9 @@ export class FactoryGameEngine {
       const w = this.container.clientWidth || window.innerWidth;
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
       this.renderer.setPixelRatio(pr);
-      this.renderer.shadowMap.enabled = next.quality !== 'low';
-      this.flashlight.castShadow = next.quality !== 'low';
+      const allowShadow = this.isTouchHardware ? next.quality === 'high' : next.quality !== 'low';
+      this.renderer.shadowMap.enabled = allowShadow;
+      this.flashlight.castShadow = allowShadow;
       if (this.composer) {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
@@ -1586,8 +1703,11 @@ export class FactoryGameEngine {
       } else {
         this.handleInteract();
       }
-    } else if (e.code === 'KeyM' || e.code === 'Tab') {
-      this.toggleMapExpanded();
+    } else if (e.code === 'KeyR') {
+      if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
+        this.radarEquipped = !this.radarEquipped;
+        this.audio.playFlashlightClick();
+      }
     } else if (e.code === 'KeyQ') {
       this.throwBolt();
     } else if (e.code === 'KeyG') {
@@ -1597,21 +1717,36 @@ export class FactoryGameEngine {
 
   public throwBolt() {
     if (this.phase !== 'playing' || this.hidingLocker || this.activeNote || this.mapExpanded) return;
+    if (this.throwAnimActive) return;
     if (this.bolts <= 0) {
-      this.showSubtitle('Завод', 'Болты кончились — подождите пару секунд, Саня найдёт ещё.');
+      this.showSubtitle('Завод', 'Болты кончились — поищите запасные на верстаках, у генераторов и ящиков.');
       return;
     }
     this.audio.unlock();
+    this.throwAnimActive = true;
+    this.throwAnimTime = 0;
+    this.throwBoltSpawned = false;
+  }
+
+  private releaseThrownBolt() {
+    if (this.bolts <= 0) return;
     this.bolts--;
     this.boltsThrownCount++;
     this.actionKickPitch = -0.028;
     this.camShake = Math.max(this.camShake, 0.022);
     this.audio.playBoltThrow();
-    const mesh = new THREE.Mesh(this.boltGeo, this.boltMat);
+    const mesh = spawnDetailedHexBolt(this.boltAssets, 1.05, true);
     const fx = -Math.sin(this.yaw) * Math.cos(this.pitch);
     const fy = Math.sin(this.pitch);
     const fz = -Math.cos(this.yaw) * Math.cos(this.pitch);
-    mesh.position.set(this.playerX + fx * 0.65, this.playerEyeY - 0.14 + fy * 0.35, this.playerZ + fz * 0.65);
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    mesh.position.set(
+      this.playerX + fx * 0.62 + rx * 0.16,
+      this.playerEyeY - 0.12 + fy * 0.3,
+      this.playerZ + fz * 0.62 + rz * 0.16,
+    );
+    mesh.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
     this.scene.add(mesh);
     const throwSpeed = 16.5;
     this.activeBolts.push({
@@ -1620,7 +1755,7 @@ export class FactoryGameEngine {
       vy: fy * throwSpeed + 3.2,
       vz: fz * throwSpeed,
       bounced: false,
-      life: 3.4,
+      life: 3.6,
     });
     this.emitHud();
   }
@@ -1723,6 +1858,7 @@ export class FactoryGameEngine {
     | { kind: 'trap_part'; id: string; prompt: string }
     | { kind: 'press_console'; prompt: string }
     | { kind: 'battery'; id: string; prompt: string }
+    | { kind: 'bolt'; id: string; prompt: string }
     | { kind: 'tape'; id: string; prompt: string }
     | { kind: 'note'; id: string; prompt: string }
     | { kind: 'locker'; locker: LockerDef; prompt: string }
@@ -1825,6 +1961,18 @@ export class FactoryGameEngine {
         return { kind: 'battery', id: b.id, prompt: '[E] Взять батарею Д-37 (+100%)' };
       }
     }
+    for (const bp of this.map.bolts) {
+      if (!bp.collected && canReach(bp.x, bp.z, 2.4)) {
+        return {
+          kind: 'bolt',
+          id: bp.id,
+          prompt:
+            this.bolts >= this.boltsMax
+              ? `Карманы полны: болты ${this.bolts}/${this.boltsMax}`
+              : `[E] Подобрать болты М24 (+${bp.count})`,
+        };
+      }
+    }
     for (const tp of this.map.tapes) {
       if (canReach(tp.x, tp.z, 2.75)) {
         return {
@@ -1913,9 +2061,9 @@ export class FactoryGameEngine {
       this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
       this.audio.playBreakerClunk();
       this.audio.playBlastDoorOpen();
-      this.scene.fog = new THREE.FogExp2(0x0c0606, 0.024);
-      this.hemiLight.intensity = 0.28;
-      this.hemiLight.color.setHex(0x6e3a34);
+      this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
+      this.hemiLight.intensity = 0.12;
+      this.hemiLight.color.setHex(0x4c2824);
       this.showSubtitle('Завод', BLAST_DOORS_OPEN_LINE, false);
       this.saveProgress();
       this.clearPowerOnTimer();
@@ -2023,9 +2171,9 @@ export class FactoryGameEngine {
         });
         this.audio.playGearMechanism();
         this.audio.playBlastDoorOpen();
-        this.scene.fog = new THREE.FogExp2(0x0c0606, 0.023);
-        this.hemiLight.intensity = 0.28;
-        this.hemiLight.color.setHex(0x6e3a34);
+        this.scene.fog = new THREE.FogExp2(0x070404, 0.033);
+        this.hemiLight.intensity = 0.12;
+        this.hemiLight.color.setHex(0x4c2824);
         // Bring Denis straight back into the chase right behind the player!
         const reenter = this.map.cellToWorld(32.5, 15.5);
         if (Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) > 16) {
@@ -2145,6 +2293,28 @@ export class FactoryGameEngine {
         if (mesh) mesh.visible = false;
         this.audio.playPickup('battery');
         this.showSubtitle('Завод', 'Батарея Д-37 установлена — фонарик заряжен на 100%.');
+      }
+      return;
+    }
+
+    if (target.kind === 'bolt') {
+      const bp = this.map.bolts.find((item) => item.id === target.id);
+      if (bp && !bp.collected) {
+        if (this.bolts >= this.boltsMax) {
+          this.showSubtitle('Завод', `Больше не унести — болтов максимум (${this.bolts}/${this.boltsMax}).`);
+          return;
+        }
+        const added = Math.min(bp.count, this.boltsMax - this.bolts);
+        bp.collected = true;
+        this.bolts += added;
+        const mesh = this.factory.boltMeshes.get(bp.id);
+        if (mesh) mesh.visible = false;
+        this.audio.playPickup('battery');
+        this.showSubtitle(
+          'Завод',
+          `Подобраны болты М24 (+${added}). Теперь в кармане: ${this.bolts}/${this.boltsMax}.`,
+        );
+        this.emitHud();
       }
       return;
     }
@@ -2345,9 +2515,9 @@ export class FactoryGameEngine {
       if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0x52eb94);
     });
     this.audio.playBlastDoorOpen();
-    this.scene.fog = new THREE.FogExp2(0x0a0507, 0.022);
-    this.hemiLight.intensity = 0.28;
-    this.hemiLight.color.setHex(0x4c2d30);
+    this.scene.fog = new THREE.FogExp2(0x060305, 0.031);
+    this.hemiLight.intensity = 0.12;
+    this.hemiLight.color.setHex(0x3a2024);
     this.phase = 'playing';
     this.playerX = this.map.pressConsole.x;
     this.playerZ = this.map.pressConsole.z - 1.8;
@@ -2896,7 +3066,10 @@ export class FactoryGameEngine {
       _vecMove.set(0, 0, 0);
       _vecMove.addScaledVector(_vecForward, fwd);
       _vecMove.addScaledVector(_vecRight, strafe);
+      let actualMovedDist = 0;
       if (_vecMove.lengthSq() > 0.001) {
+        const startX = this.playerX;
+        const startZ = this.playerZ;
         _vecMove.normalize();
         const totalDist = speed * dt;
         // Substepped anti-tunneling collision resolution so sprinting diagonally can never clip thin walls/corners
@@ -2909,8 +3082,9 @@ export class FactoryGameEngine {
           const nz = this.playerZ + stepDz;
           if (!this.map.isSolidWorld(this.playerX, nz, PLAYER_RADIUS)) this.playerZ = nz;
         }
+        actualMovedDist = Math.hypot(this.playerX - startX, this.playerZ - startZ);
 
-        this.headBobPhase += dt * (this.sprinting ? 13.5 : isCrouch ? 6.2 : 9.2);
+        this.headBobPhase += dt * (this.sprinting ? 13.5 : isCrouch ? 6.8 : 9.6);
         this.footstepTimer -= dt;
         if (this.footstepTimer <= 0) {
           this.footstepTimer = this.sprinting ? 0.28 : isCrouch ? 0.62 : 0.44;
@@ -2941,6 +3115,7 @@ export class FactoryGameEngine {
           }
         }
       }
+      this.playerMoveSpeed = dt > 1e-4 ? Math.min(SPRINT_SPEED, actualMovedDist / dt) : 0;
 
       const targetNoise = this.sprinting ? 0.92 : moving ? (isCrouch ? 0.08 : 0.34) : 0.02;
       this.noiseLevel = THREE.MathUtils.damp(this.noiseLevel, targetNoise, 6, dt);
@@ -2966,9 +3141,9 @@ export class FactoryGameEngine {
         this.audio.playDoorSlam();
         this.denisDanger = 0;
         this.denisState = 'patrol';
-        this.scene.fog = new THREE.FogExp2(0x0b0a12, 0.02);
-        this.hemiLight.intensity = 0.24;
-        this.hemiLight.color.setHex(0x554d75);
+        this.scene.fog = new THREE.FogExp2(0x06060b, 0.031);
+        this.hemiLight.intensity = 0.11;
+        this.hemiLight.color.setHex(0x3a3454);
         this.showSubtitle('Завод', PUZZLE_LOCKED_IN_LINE, false);
         this.saveProgress();
         this.emitHud();
@@ -3006,20 +3181,22 @@ export class FactoryGameEngine {
         : 1;
     this.flashWarmup = THREE.MathUtils.damp(this.flashWarmup, 0, 12, dt);
     const lightMult = lowFlicker * emiWave * (1 + this.flashWarmup * 0.42);
-    this.flashlight.intensity = this.flashlightOn ? 185 * lightMult : 0;
-    this.flashlightBounce.intensity = this.flashlightOn ? 2.8 * lightMult : 0.08;
+    this.flashlight.intensity = this.flashlightOn ? 155 * lightMult : 0;
+    this.flashlightBounce.intensity = this.flashlightOn ? 1.55 * lightMult : 0.04;
 
-    // Cooldowns & bolt auto-recharge
+    // Cooldowns & bolt throw wind-up/release animation (no auto-recharge: collect bolts on the map!)
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
-    if (this.bolts < this.boltsMax) {
-      this.boltRechargeTimer += dt;
-      if (this.boltRechargeTimer >= (this.settings.difficulty === 'nightmare' ? 19.0 : 14.0)) {
-        this.boltRechargeTimer = 0;
-        this.bolts++;
-        this.audio.playFlashlightClick();
+    if (this.throwAnimActive) {
+      this.throwAnimTime += dt;
+      if (!this.throwBoltSpawned && this.throwAnimTime >= 0.165) {
+        this.throwBoltSpawned = true;
+        this.releaseThrownBolt();
       }
-    } else {
-      this.boltRechargeTimer = 0;
+      if (this.throwAnimTime >= this.throwAnimDuration) {
+        this.throwAnimActive = false;
+        this.throwAnimTime = 0;
+        this.throwBoltSpawned = false;
+      }
     }
     this.camShake = THREE.MathUtils.damp(this.camShake, 0, 10, dt);
     this.footDip = THREE.MathUtils.damp(this.footDip, 0, 14, dt);
@@ -3057,6 +3234,13 @@ export class FactoryGameEngine {
       -0.06 + this.flashLagY * 5.2,
       -10,
     );
+    this.flashlightBeamCone.position.copy(this.flashlight.position);
+    // Keep volumetric beam shaft aligned cleanly in camera local space toward target
+    this.flashlightBeamCone.rotation.set(
+      THREE.MathUtils.clamp((this.flashlight.target.position.y - this.flashlight.position.y) * 0.1, -0.25, 0.25),
+      THREE.MathUtils.clamp(-(this.flashlight.target.position.x - this.flashlight.position.x) * 0.1, -0.25, 0.25),
+      0,
+    );
 
     _vecRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     this.camera.position.set(
@@ -3090,11 +3274,10 @@ export class FactoryGameEngine {
       0,
       1,
     );
-    const bodyMoveSpeed = this.hidingLocker
-      ? 0
-      : this.noiseLevel > 0.1
-        ? this.sprinting ? SPRINT_SPEED : this.crouching ? CROUCH_SPEED : WALK_SPEED
-        : 0;
+    const bodyMoveSpeed = this.hidingLocker ? 0 : this.playerMoveSpeed;
+    const throwProgress = this.throwAnimActive
+      ? Math.min(1, this.throwAnimTime / this.throwAnimDuration)
+      : 0;
     this.playerBody.update(
       this.simTime,
       this.playerX,
@@ -3114,6 +3297,9 @@ export class FactoryGameEngine {
         denisDist: Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
         powerRestored: this.powerRestored,
       },
+      this.radarEquipped && !this.mapExpanded,
+      throwProgress,
+      dt,
     );
 
     this.camera.updateMatrixWorld();
@@ -3126,16 +3312,25 @@ export class FactoryGameEngine {
     for (const entry of this.factory.animatedLights) {
       if (entry.kind === 'emergency' || entry.kind === 'gate') {
         const pulse = Math.sin(this.simTime * (this.powerRestored ? 7.2 : entry.flickerSpeed) + entry.flickerSeed) * 0.5 + 0.5;
-        const mult = 0.25 + pulse * 0.95;
+        const mult = 0.18 + pulse * 0.92;
         entry.currentIntensity = entry.baseIntensity * mult;
         // South Gate stays permanently sealed red even after power is restored
         entry.currentColor = entry.kind === 'gate' ? 0xe62d22 : entry.color;
         if (entry.kind === 'gate') {
           entry.bulbMat?.emissive.setHex(0xe62d22);
         }
-        if (entry.bulbMat) entry.bulbMat.emissiveIntensity = 1.2 + pulse * 3.0;
+        if (entry.bulbMat) entry.bulbMat.emissiveIntensity = 0.75 + pulse * 2.75;
+        if (entry.haloMat && entry.baseHaloOpacity !== undefined) {
+          entry.haloMat.opacity = entry.baseHaloOpacity * (0.25 + pulse * 0.95);
+        }
+        if (entry.coneMat && entry.baseConeOpacity !== undefined) {
+          entry.coneMat.uniforms.uOpacity.value = entry.baseConeOpacity * (0.2 + pulse * 0.95);
+        }
+        if (entry.poolMat && entry.basePoolOpacity !== undefined) {
+          entry.poolMat.opacity = entry.basePoolOpacity * (0.2 + pulse * 0.95);
+        }
       } else if (entry.kind === 'furnace') {
-        const f = 0.85 + Math.sin(this.simTime * 5.2 + entry.flickerSeed) * 0.12 + Math.sin(this.simTime * 11.7) * 0.06;
+        const f = 0.84 + Math.sin(this.simTime * 5.2 + entry.flickerSeed) * 0.14 + Math.sin(this.simTime * 11.7) * 0.08;
         entry.currentIntensity = entry.baseIntensity * f;
         entry.currentColor = entry.color;
       } else if (entry.kind === 'fluorescent') {
@@ -3147,9 +3342,32 @@ export class FactoryGameEngine {
         if (isPopped || isBlackout) {
           entry.currentIntensity = 0;
           entry.currentColor = entry.color;
-          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = 0.05;
+          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = 0.04;
+          if (entry.haloMat) entry.haloMat.opacity = 0;
+          if (entry.coneMat) entry.coneMat.uniforms.uOpacity.value = 0;
+          if (entry.poolMat) entry.poolMat.opacity = 0;
         } else {
-          const n = Math.sin(this.simTime * entry.flickerSpeed + entry.flickerSeed) * Math.sin(this.simTime * 19.3 + entry.flickerSeed);
+          // ~50% of Soviet factory fluorescent tubes have dying ballasts with erratic stutter/buzz!
+          const isDyingBallast = Math.sin(entry.flickerSeed * 17.3) > -0.05;
+          let flickerFactor = 1.0;
+          if (isDyingBallast) {
+            const w1 = Math.sin(this.simTime * (entry.flickerSpeed * 0.85 + 2.4) + entry.flickerSeed);
+            const w2 = Math.sin(this.simTime * (entry.flickerSpeed * 2.1 + 11.3) + entry.flickerSeed * 1.9);
+            const w3 = Math.sin(this.simTime * 1.45 + entry.flickerSeed * 3.1);
+            if (w3 > 0.35 && w1 * w2 > 0.42) {
+              flickerFactor = 0.06;
+            } else if (w1 * w2 > 0.62) {
+              flickerFactor = 0.24;
+            } else if (w3 > 0.72) {
+              flickerFactor = 0.52;
+            }
+          } else {
+            const n =
+              Math.sin(this.simTime * entry.flickerSpeed + entry.flickerSeed) *
+              Math.sin(this.simTime * 19.3 + entry.flickerSeed);
+            if (!this.powerRestored && n > 0.84) flickerFactor = 0.18;
+          }
+
           // Diegetic Denis EMF brownout: overhead ceiling tubes nervously sag & die as he walks underneath
           const ddx = entry.x - this.denisX;
           const ddz = entry.z - this.denisZ;
@@ -3157,20 +3375,32 @@ export class FactoryGameEngine {
           let emfDrop = 1.0;
           if (!this.denisKilled && dDist2 < 15 * 15) {
             const prox = 1 - Math.sqrt(dDist2) / 15;
-            const stutter = Math.sin(this.simTime * (28 + prox * 26) + entry.flickerSeed) * Math.sin(this.simTime * 14.3);
-            if (stutter > 0.62 - prox * 0.42) emfDrop = 0.08;
-            else emfDrop = 1.0 - prox * 0.35;
+            const stutter =
+              Math.sin(this.simTime * (28 + prox * 26) + entry.flickerSeed) *
+              Math.sin(this.simTime * 14.3);
+            if (stutter > 0.58 - prox * 0.42) emfDrop = 0.05;
+            else emfDrop = 1.0 - prox * 0.38;
           }
-          const drop = (!this.powerRestored && n > 0.82 ? 0.22 : 1.0) * emfDrop;
-          const mult = this.powerRestored ? 1.38 : 1.0;
+          const drop = flickerFactor * emfDrop;
+          const mult = this.powerRestored ? 1.24 : 1.0;
           entry.currentIntensity = entry.baseIntensity * drop * mult;
           entry.currentColor = entry.color;
-          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 2.6 : 0.28) * mult;
+          const visMult = THREE.MathUtils.clamp(drop, 0.03, 1.0) * (this.powerRestored ? 1.15 : 1.0);
+          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 2.3 : drop > 0.2 ? 0.65 : 0.08) * mult;
+          if (entry.haloMat && entry.baseHaloOpacity !== undefined) {
+            entry.haloMat.opacity = entry.baseHaloOpacity * visMult;
+          }
+          if (entry.coneMat && entry.baseConeOpacity !== undefined) {
+            entry.coneMat.uniforms.uOpacity.value = entry.baseConeOpacity * visMult;
+          }
+          if (entry.poolMat && entry.basePoolOpacity !== undefined) {
+            entry.poolMat.opacity = entry.basePoolOpacity * visMult;
+          }
         }
       } else if (entry.kind === 'substation') {
         if (this.powerRestored) {
           entry.currentColor = 0x6fe39c;
-          entry.currentIntensity = entry.baseIntensity * 1.4;
+          entry.currentIntensity = entry.baseIntensity * 1.28;
         } else {
           entry.currentColor = entry.color;
           entry.currentIntensity = entry.baseIntensity;
@@ -3178,11 +3408,14 @@ export class FactoryGameEngine {
       }
     }
 
-    // Re-sort nearest active light fixtures ~4.5x/sec instead of allocating/sorting every single frame!
+    // Re-sort nearest active light fixtures ~4.5x/sec in-place (zero GC array spread allocation!)
     this.lightSortAccum += dt;
-    if (this.lightSortAccum >= 0.22 || this.sortedLightEntries.length === 0) {
+    if (this.lightSortAccum >= 0.22 || this.sortedLightEntries.length !== this.factory.animatedLights.length) {
       this.lightSortAccum = 0;
-      this.sortedLightEntries = [...this.factory.animatedLights].sort((a, b) => {
+      if (this.sortedLightEntries.length !== this.factory.animatedLights.length) {
+        this.sortedLightEntries = this.factory.animatedLights.slice();
+      }
+      this.sortedLightEntries.sort((a, b) => {
         const da = (a.x - cx) * (a.x - cx) + (a.z - cz) * (a.z - cz);
         const db = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
         return da - db;
@@ -3194,7 +3427,7 @@ export class FactoryGameEngine {
       if (i < this.sortedLightEntries.length) {
         const e = this.sortedLightEntries[i];
         const d2 = (e.x - cx) * (e.x - cx) + (e.z - cz) * (e.z - cz);
-        if (d2 < 38 * 38) {
+        if (d2 < 32 * 32) {
           pl.position.set(e.x, e.y, e.z);
           pl.color.setHex(e.currentColor);
           pl.intensity = e.currentIntensity;
@@ -3337,6 +3570,20 @@ export class FactoryGameEngine {
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
 
+    // Slow drifting industrial floor smoke & mist haze
+    for (let i = 0; i < this.factory.smokeSprites.length; i++) {
+      const sm = this.factory.smokeSprites[i];
+      const t = this.simTime * sm.speed + sm.phase;
+      sm.sprite.position.set(
+        sm.ox + Math.sin(t) * sm.driftAmp,
+        sm.oy + Math.cos(t * 0.65) * 0.22,
+        sm.oz + Math.cos(t * 0.8) * sm.driftAmp * 0.7,
+      );
+      const breathe = 0.94 + Math.sin(t * 0.7) * 0.08;
+      sm.sprite.scale.set(sm.baseScaleX * breathe, sm.baseScaleY * breathe, 1);
+      sm.mat.opacity = sm.baseOpacity * (0.85 + Math.sin(t * 0.9) * 0.15);
+    }
+
     // Rising glowing molten embers around the blast furnaces
     const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
     const eArr = emberAttr.array as Float32Array;
@@ -3396,6 +3643,12 @@ export class FactoryGameEngine {
         }
       }
       sys.burstIntensity = THREE.MathUtils.damp(sys.burstIntensity, 0, 14, dt);
+      if (sys.flashMat && sys.flashSprite) {
+        const fk = Math.min(1, sys.burstIntensity / 12);
+        sys.flashMat.opacity = fk * fk * 0.92;
+        const fs = 0.65 + fk * 0.95;
+        sys.flashSprite.scale.set(fs, fs, 1);
+      }
       if (sys.burstIntensity > bestSparkIntensity) {
         bestSparkIntensity = sys.burstIntensity;
         bestSparkOrigin = sys.origin;
@@ -3414,6 +3667,26 @@ export class FactoryGameEngine {
       }
       attr.needsUpdate = true;
     }
+
+    // Update thrown-bolt metallic concrete impact sparks
+    let bsDirty = false;
+    for (let i = 0; i < this.boltSparkLife.length; i++) {
+      if (this.boltSparkLife[i] > 0) {
+        bsDirty = true;
+        this.boltSparkLife[i] -= dt;
+        this.boltSparkVel[i * 3 + 1] -= 11.5 * dt;
+        this.boltSparkPos[i * 3] += this.boltSparkVel[i * 3] * dt;
+        this.boltSparkPos[i * 3 + 1] = Math.max(0.04, this.boltSparkPos[i * 3 + 1] + this.boltSparkVel[i * 3 + 1] * dt);
+        this.boltSparkPos[i * 3 + 2] += this.boltSparkVel[i * 3 + 2] * dt;
+      } else if (this.boltSparkPos[i * 3 + 1] > -10) {
+        bsDirty = true;
+        this.boltSparkPos[i * 3 + 1] = -20;
+      }
+    }
+    if (bsDirty) {
+      (this.boltSparkPts.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    }
+
     if (this.flashSparkTimer > 0) {
       this.flashSparkTimer = Math.max(0, this.flashSparkTimer - dt);
       const k = this.flashSparkTimer / 0.28;
@@ -3497,17 +3770,30 @@ export class FactoryGameEngine {
     }
   }
 
-  private triggerBoltImpact(b: { mesh: THREE.Mesh; bounced: boolean }) {
+  private triggerBoltImpact(b: { mesh: THREE.Object3D; bounced: boolean }) {
     b.bounced = true;
     const x = b.mesh.position.x;
+    const y = Math.max(0.08, b.mesh.position.y);
     const z = b.mesh.position.z;
     const distP = Math.hypot(x - this.playerX, z - this.playerZ);
     const prox = Math.max(0.15, 1 - distP / 34);
     this.audio.playBoltClang(prox);
-    // Bright metallic impact spark flash so player clearly sees decoy landing in darkness
+    // Bright metallic impact spark flash + flying spark shower so player clearly sees decoy landing in darkness
     this.flashSparkPos.set(x, 0.22, z);
     this.flashSparkIntensity = 36;
     this.flashSparkTimer = 0.28;
+    for (let i = 0; i < this.boltSparkLife.length; i++) {
+      const ang = (i / this.boltSparkLife.length) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 1.6 + Math.random() * 3.8;
+      this.boltSparkLife[i] = 0.18 + Math.random() * 0.34;
+      this.boltSparkPos[i * 3] = x;
+      this.boltSparkPos[i * 3 + 1] = y;
+      this.boltSparkPos[i * 3 + 2] = z;
+      this.boltSparkVel[i * 3] = Math.cos(ang) * spd;
+      this.boltSparkVel[i * 3 + 1] = 1.8 + Math.random() * 3.6;
+      this.boltSparkVel[i * 3 + 2] = Math.sin(ang) * spd;
+    }
+    (this.boltSparkPts.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xf2be54,
@@ -4185,7 +4471,7 @@ export class FactoryGameEngine {
       }
     } else if (this.phase === 'playing' && !this.activeNote && !this.mapExpanded) {
       this.elapsedSeconds += dt;
-      this.radarSweepAngle = (this.radarSweepAngle + dt * 2.5) % (Math.PI * 2);
+      this.radarSweepAngle = (this.radarSweepAngle + dt * 1.65) % (Math.PI * 2);
       this.updatePlayer(dt);
       this.updateDenis(dt);
       this.updateWorldEffects(dt);
@@ -4324,11 +4610,11 @@ export class FactoryGameEngine {
 
       if (!this.jumpscareSlapPlayed && t >= SLAP_TIME) {
         this.jumpscareSlapPlayed = true;
-        this.jumpscareSlap = 1.0;
-        this.jumpscareFlash = 1.0;
+        this.jumpscareSlap = 0.85;
+        this.jumpscareFlash = 0.85;
         this.audio.playJumpscareSlap(isM);
         try {
-          navigator.vibrate?.([260, 35, 340]);
+          navigator.vibrate?.([220, 30, 290]);
         } catch {
           // ignore
         }
@@ -4337,7 +4623,7 @@ export class FactoryGameEngine {
         this.jumpscareThudPlayed = true;
         this.audio.playJumpscareFloorThud();
         try {
-          navigator.vibrate?.([140]);
+          navigator.vibrate?.([115]);
         } catch {
           // ignore
         }
@@ -4385,18 +4671,18 @@ export class FactoryGameEngine {
         baseDist + pulseZoom + windupPull + whipEase * 0.46 + fallEase * 0.25,
       );
 
-      // Decay slap shock intensity rapidly after peak hit (keeps hairline cracks visible!)
+      // Decay slap shock intensity rapidly after peak hit (keeps hairline cracks visible, toned down ~15%)
       this.jumpscareSlap =
-        t >= SLAP_TIME ? Math.max(0.08, Math.exp(-postSlap * 3.1)) : 0;
+        t >= SLAP_TIME ? Math.max(0.068, Math.exp(-postSlap * 3.1) * 0.85) : 0;
 
       const shakeAmp =
         t < 0.16
-          ? 0.11
+          ? 0.094
           : t >= SLAP_TIME && postSlap < 0.22
-          ? 0.16 * (1 - postSlap / 0.22)
+          ? 0.136 * (1 - postSlap / 0.22)
           : t < SLAP_TIME
-          ? 0.036 + (1 - p) * 0.03
-          : 0.025 * (1 - Math.min(1, postSlap / 0.9));
+          ? 0.031 + (1 - p) * 0.025
+          : 0.021 * (1 - Math.min(1, postSlap / 0.9));
       const sx = (Math.random() - 0.5) * shakeAmp;
       const sy = (Math.random() - 0.5) * shakeAmp * 0.9;
 
@@ -4445,20 +4731,20 @@ export class FactoryGameEngine {
       const grabImpact = t < 0.065;
       const slapImpact = t >= SLAP_TIME && postSlap < 0.09;
       this.jumpscareFlash = slapImpact
-        ? 1.0
+        ? 0.85
         : grabImpact
-        ? 0.78
+        ? 0.66
         : t < SLAP_TIME
-        ? 0.22 + Math.sin(t * 34) * 0.11
-        : Math.max(0, 0.34 * Math.exp(-postSlap * 4.2));
+        ? 0.19 + Math.sin(t * 34) * 0.09
+        : Math.max(0, 0.29 * Math.exp(-postSlap * 4.2));
 
       this.jumpscareLight.position.set(0.32, 0.26, 0.18);
       this.jumpscareLight.color.setHex(slapImpact ? 0xffffff : 0xfff0dc);
       this.jumpscareLight.intensity =
-        (slapImpact ? 24 : grabImpact ? 19 : 12.5 * flutter) * (1 - fallEase * 0.52);
+        (slapImpact ? 20.4 : grabImpact ? 16.2 : 10.6 * flutter) * (1 - fallEase * 0.52);
       this.jumpscareRimLight.color.setHex(isM ? 0xff280c : 0xff461a);
       this.jumpscareRimLight.intensity =
-        (slapImpact ? 13 : isM ? 9.2 : 6.8) * flutter * (1 - fallEase * 0.45);
+        (slapImpact ? 11.0 : isM ? 7.8 : 5.8) * flutter * (1 - fallEase * 0.45);
 
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
@@ -4500,6 +4786,14 @@ export class FactoryGameEngine {
       this.playerBody.handGroup.visible = this.phase === 'paused' && !this.hidingLocker;
       this.updateWorldEffects(dt * 0.35);
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
+    }
+
+    // Sync volumetric flashlight dust shaft cone with actual flashlight intensity (cutscenes, flicker, EMI!)
+    const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 155, 0, 1.35);
+    this.flashlightBeamCone.visible = beamRatio > 0.01;
+    if (this.flashlightBeamCone.visible) {
+      this.flashlightBeamMat.uniforms.uOpacity.value = 0.068 * beamRatio;
+      this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 
     // Update post shader uniforms
@@ -4561,8 +4855,10 @@ export class FactoryGameEngine {
     window.removeEventListener('mouseup', this.onMouseUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.audio.dispose();
-    this.boltGeo.dispose();
-    this.boltMat.dispose();
+    this.boltAssets.dispose();
+    this.boltSparkTex.dispose();
+    this.boltSparkPts.geometry.dispose();
+    this.boltSparkMat.dispose();
     this.ringGeo.dispose();
     for (const r of this.noiseRings) r.mat.dispose();
     for (const bp of this.bootprints) this.scene.remove(bp);
@@ -4577,6 +4873,8 @@ export class FactoryGameEngine {
     this.mats.dispose();
     this.industrialEnv?.dispose();
     this.flashlightCookieTex?.dispose();
+    this.flashlightBeamCone.geometry.dispose();
+    this.flashlightBeamMat.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

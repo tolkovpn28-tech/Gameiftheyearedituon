@@ -1,13 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Flashlight, Map as MapIcon, Pause, Volume2 } from 'lucide-react';
+import { Flashlight, Pause, Volume2 } from 'lucide-react';
 import type { GameHudState } from '../game/types';
-import { RadarAndMap, type MapGridInfo } from './RadarAndMap';
 
 interface GameHudProps {
   hud: GameHudState;
-  grid: MapGridInfo | null;
-  onToggleRadar: () => void;
-  onToggleMapExpand: () => void;
   onPause: () => void;
   onCloseNote: () => void;
   onSkipCutscene: () => void;
@@ -48,9 +44,6 @@ function useIsTouchDevice(): boolean {
 
 export function GameHud({
   hud,
-  grid,
-  onToggleRadar,
-  onToggleMapExpand,
   onPause,
   onCloseNote,
   onSkipCutscene,
@@ -300,17 +293,6 @@ export function GameHud({
             </div>
           )}
 
-          {isTouch && (
-            <button
-              type="button"
-              onClick={onToggleMapExpand}
-              aria-label="Карта"
-              className="pointer-events-auto flex items-center justify-center w-9 h-9 rounded-full text-[#e6ddd0] border border-white/20 bg-[#0d1013]/80 active:scale-95 cursor-pointer shrink-0"
-            >
-              <MapIcon className="w-4 h-4" />
-            </button>
-          )}
-
           {!isTouch && (
             <button
               type="button"
@@ -405,30 +387,14 @@ export function GameHud({
             className="mt-6 text-xs text-[#e6ddd0]/70"
             style={{ textShadow: shadowText }}
           >
-            Нажмите для обзора мышью · M — карта
+            Нажмите для обзора мышью · R — радар
           </div>
         )}
       </div>
 
-      {/* Bottom row: radar + subtitle + whisper-thin meters */}
+      {/* Bottom row: subtitle + whisper-thin meters (only handheld МД-13 radar is active) */}
       <div className="relative z-20 flex items-end justify-between gap-4">
-        {!isTouch ? (
-          <div className="shrink-0">
-            <RadarAndMap
-              mode={hud.radarMode}
-              expanded={hud.mapExpanded}
-              blips={hud.radarBlips}
-              sweepAngle={hud.radarSweepAngle}
-              dangerLevel={hud.dangerLevel}
-              mapData={hud.mapData}
-              grid={grid}
-              onToggleMode={onToggleRadar}
-              onToggleExpand={onToggleMapExpand}
-            />
-          </div>
-        ) : (
-          <div className="w-24 shrink-0" />
-        )}
+        <div className="w-24 shrink-0" />
 
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
           {hud.subtitle && (
@@ -474,7 +440,7 @@ export function GameHud({
               <span aria-hidden="true">·</span>
               <span>Q болт</span>
               <span aria-hidden="true">·</span>
-              <span>M карта</span>
+              <span>R радар</span>
             </div>
           )}
         </div>
@@ -529,21 +495,6 @@ export function GameHud({
           </div>
         )}
       </div>
-
-      {/* Touch expanded map */}
-      {isTouch && hud.mapExpanded && (
-        <RadarAndMap
-          mode="map"
-          expanded={true}
-          blips={hud.radarBlips}
-          sweepAngle={hud.radarSweepAngle}
-          dangerLevel={hud.dangerLevel}
-          mapData={hud.mapData}
-          grid={grid}
-          onToggleMode={onToggleRadar}
-          onToggleExpand={onToggleMapExpand}
-        />
-      )}
 
       {/* Aged archival factory paper note modal */}
       {hud.activeNote && (

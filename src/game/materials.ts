@@ -193,7 +193,7 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         '#include <color_fragment>',
         /* glsl */ `
         #include <color_fragment>
-        float wMacro = fnFbm2(vec2(vIndWorldPos.x + vIndWorldPos.z, vIndWorldPos.y * 0.6) * 0.19);
+        float wMacro = fnNoise2(vec2(vIndWorldPos.x + vIndWorldPos.z, vIndWorldPos.y * 0.6) * 0.19);
         float wStreak = fnNoise2(vec2((vIndWorldPos.x + vIndWorldPos.z) * 1.4, vIndWorldPos.y * 0.18));
         // Break up identical neighboring wall blocks
         diffuseColor.rgb *= mix(0.72, 1.12, wMacro);
@@ -212,14 +212,14 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         #include <roughnessmap_fragment>
         // Subtle dampness along lower concrete/plaster base without making walls look slick or plastic
         float dampBand = 1.0 - smoothstep(0.0, 0.9, vIndWorldPos.y);
-        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.54), dampBand * 0.48);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.58), dampBand * 0.45);
         `,
       );
   };
 }
 
 function applyCeilingWeatheringShader(mat: THREE.MeshStandardMaterial) {
-  mat.customProgramCacheKey = () => 'ind_ceiling_v1';
+  mat.customProgramCacheKey = () => 'ind_ceiling_v2';
   mat.onBeforeCompile = (shader) => {
     injectWorldPosVertex(shader);
     shader.fragmentShader = shader.fragmentShader
@@ -235,7 +235,7 @@ function applyCeilingWeatheringShader(mat: THREE.MeshStandardMaterial) {
         '#include <color_fragment>',
         /* glsl */ `
         #include <color_fragment>
-        float cSoot = fnFbm2(vIndWorldPos.xz * 0.11 + 8.7);
+        float cSoot = fnNoise2(vIndWorldPos.xz * 0.11 + 8.7);
         diffuseColor.rgb *= mix(0.55, 1.18, cSoot);
         `,
       );
@@ -433,7 +433,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     color: 0x9aaab6,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.38,
+    envMapIntensity: 0.72,
   });
 
   const steelRusted = new THREE.MeshStandardMaterial({
@@ -444,7 +444,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: rustTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.32,
+    envMapIntensity: 0.68,
   });
 
   const diamondPlate = new THREE.MeshStandardMaterial({
@@ -455,7 +455,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: diamondTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.45,
+    envMapIntensity: 0.76,
   });
 
   const pipeWarm = new THREE.MeshStandardMaterial({
@@ -466,7 +466,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: pipeWarmTex.metalnessMap,
     roughness: 0.94,
     metalness: 0.92,
-    envMapIntensity: 1.48,
+    envMapIntensity: 0.74,
   });
 
   const pipeCool = new THREE.MeshStandardMaterial({
@@ -477,7 +477,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: pipeCoolTex.metalnessMap,
     roughness: 0.92,
     metalness: 0.94,
-    envMapIntensity: 1.55,
+    envMapIntensity: 0.76,
   });
 
   const hazard = new THREE.MeshStandardMaterial({
@@ -487,7 +487,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     roughnessMap: hazardPbr.roughnessMap,
     roughness: 1.0,
     metalness: 0.24,
-    envMapIntensity: 1.15,
+    envMapIntensity: 0.62,
   });
 
   const lockerBody = new THREE.MeshStandardMaterial({
@@ -499,7 +499,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     color: 0x627a86,
     roughness: 1.0,
     metalness: 0.92,
-    envMapIntensity: 1.35,
+    envMapIntensity: 0.72,
   });
 
   const lockerDoor = new THREE.MeshStandardMaterial({
@@ -510,7 +510,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: lockerPbr.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.42,
+    envMapIntensity: 0.74,
   });
 
   const gateMat = new THREE.MeshStandardMaterial({
@@ -521,7 +521,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: gatePbr.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.45,
+    envMapIntensity: 0.74,
   });
 
   const machineGreen = new THREE.MeshStandardMaterial({
@@ -532,7 +532,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: machineGreenTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.32,
+    envMapIntensity: 0.70,
   });
 
   const craneYellow = new THREE.MeshStandardMaterial({
@@ -543,7 +543,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: craneYellowTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.28,
+    envMapIntensity: 0.68,
   });
 
   const valveRed = new THREE.MeshStandardMaterial({
@@ -554,7 +554,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: valveRedTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.35,
+    envMapIntensity: 0.72,
   });
 
   const extinguisherRed = new THREE.MeshStandardMaterial({
@@ -565,7 +565,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: extRedTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.4,
+    envMapIntensity: 0.74,
   });
 
   const railYellow = new THREE.MeshStandardMaterial({
@@ -576,7 +576,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: railYellowTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.25,
+    envMapIntensity: 0.68,
   });
 
   const woodPlank = new THREE.MeshStandardMaterial({
@@ -586,7 +586,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     roughnessMap: woodPlankTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.03,
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.55,
   });
 
   const woodDark = new THREE.MeshStandardMaterial({
@@ -596,7 +596,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     roughnessMap: woodDarkTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.03,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.52,
   });
 
   const brass = new THREE.MeshStandardMaterial({
@@ -607,7 +607,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: brassTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.65,
+    envMapIntensity: 0.88,
   });
 
   const copper = new THREE.MeshStandardMaterial({
@@ -618,7 +618,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: copperTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.62,
+    envMapIntensity: 0.86,
   });
 
   const chrome = new THREE.MeshStandardMaterial({
@@ -629,7 +629,7 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     metalnessMap: chromeTex.metalnessMap,
     roughness: 1.0,
     metalness: 1.0,
-    envMapIntensity: 1.75,
+    envMapIntensity: 0.92,
   });
 
   const rubber = new THREE.MeshStandardMaterial({
@@ -639,49 +639,49 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
     roughnessMap: rubberTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.06,
-    envMapIntensity: 0.6,
+    envMapIntensity: 0.45,
   });
 
   const ceramic = new THREE.MeshStandardMaterial({
     color: 0x8f8a7d,
     normalMap: enamelSignPbr.normalMap,
     normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.24,
+    roughness: 0.34,
     metalness: 0.08,
-    envMapIntensity: 1.55,
+    envMapIntensity: 0.65,
   });
 
   const gaugeFace = new THREE.MeshStandardMaterial({
     map: gaugeFaceTex,
-    roughness: 0.28,
+    roughness: 0.36,
     metalness: 0.08,
     emissive: new THREE.Color(0x282112),
     emissiveIntensity: 0.22,
-    envMapIntensity: 1.35,
+    envMapIntensity: 0.60,
   });
 
   const furnaceGlow = new THREE.MeshStandardMaterial({
     color: 0x3b1708,
     emissive: new THREE.Color(0xff5a14),
-    emissiveIntensity: 5.4,
-    roughness: 0.35,
+    emissiveIntensity: 3.4,
+    roughness: 0.38,
     metalness: 0.15,
   });
 
   const fuseGlow = new THREE.MeshStandardMaterial({
     color: 0x302614,
     emissive: new THREE.Color(0xffb538),
-    emissiveIntensity: 2.8,
-    roughness: 0.28,
-    metalness: 0.55,
+    emissiveIntensity: 2.4,
+    roughness: 0.32,
+    metalness: 0.52,
   });
 
   const batteryGlow = new THREE.MeshStandardMaterial({
     color: 0x163827,
     emissive: new THREE.Color(0x52eb94),
-    emissiveIntensity: 2.2,
-    roughness: 0.32,
-    metalness: 0.45,
+    emissiveIntensity: 2.0,
+    roughness: 0.34,
+    metalness: 0.42,
   });
 
   const notePaper = new THREE.MeshStandardMaterial({
@@ -698,12 +698,12 @@ export function createFactoryMaterials(renderer: THREE.WebGLRenderer): FactoryMa
   const glassDirty = new THREE.MeshStandardMaterial({
     color: 0x627f8f,
     emissive: new THREE.Color(0x3a5469),
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.48,
     transparent: true,
     opacity: 0.48,
-    roughness: 0.14,
-    metalness: 0.25,
-    envMapIntensity: 1.8,
+    roughness: 0.32,
+    metalness: 0.16,
+    envMapIntensity: 0.65,
     depthWrite: false,
   });
 

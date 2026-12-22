@@ -176,7 +176,7 @@ export function createPlayerBody(): PlayerBodyRig {
       emissiveIntensity: 0.16,
       roughness: 0.42,
       metalness: 0.48,
-      envMapIntensity: 1.35,
+      envMapIntensity: 0.75,
     }),
   );
   const leatherMat = tMat(
@@ -186,7 +186,7 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0x241913,
       roughness: 0.56,
       metalness: 0.14,
-      envMapIntensity: 1.1,
+      envMapIntensity: 0.65,
     }),
   );
   const gloveLeatherMat = tMat(
@@ -197,7 +197,7 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0x332722,
       roughness: 0.82,
       metalness: 0.1,
-      envMapIntensity: 1.05,
+      envMapIntensity: 0.62,
     }),
   );
   const skinMat = tMat(
@@ -217,7 +217,7 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0xcab4a6,
       roughness: 0.36,
       metalness: 0.06,
-      envMapIntensity: 1.2,
+      envMapIntensity: 0.70,
     }),
   );
   const bootMat = tMat(
@@ -227,7 +227,7 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0x1a1718,
       roughness: 0.62,
       metalness: 0.18,
-      envMapIntensity: 1.1,
+      envMapIntensity: 0.65,
     }),
   );
   const brassMat = tMat(
@@ -237,7 +237,7 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0xc29842,
       roughness: 0.26,
       metalness: 0.92,
-      envMapIntensity: 1.65,
+      envMapIntensity: 0.88,
     }),
   );
   const watchDialMat = tMat(
@@ -247,7 +247,7 @@ export function createPlayerBody(): PlayerBodyRig {
       emissiveIntensity: 0.34,
       roughness: 0.18,
       metalness: 0.42,
-      envMapIntensity: 1.5,
+      envMapIntensity: 0.72,
     }),
   );
   const gunmetalMat = tMat(
@@ -257,15 +257,15 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0x4c565e,
       roughness: 0.3,
       metalness: 0.92,
-      envMapIntensity: 1.55,
+      envMapIntensity: 0.82,
     }),
   );
   const chromeMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xcbd4da,
-      roughness: 0.12,
+      roughness: 0.24,
       metalness: 0.98,
-      envMapIntensity: 1.85,
+      envMapIntensity: 0.92,
     }),
   );
   const rubberMat = tMat(
@@ -283,15 +283,15 @@ export function createPlayerBody(): PlayerBodyRig {
       color: 0xb82b20,
       roughness: 0.38,
       metalness: 0.18,
-      envMapIntensity: 1.2,
+      envMapIntensity: 0.72,
     }),
   );
   const lensMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xfff4d9,
       emissive: new THREE.Color(0xffdfa0),
-      emissiveIntensity: 3.8,
-      roughness: 0.12,
+      emissiveIntensity: 2.6,
+      roughness: 0.24,
       metalness: 0.05,
     }),
   );

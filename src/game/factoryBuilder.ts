@@ -1147,21 +1147,7 @@ export function buildFactoryScene(
     root.add(hook);
   });
 
-  // Reflective wet oil/water puddles across concrete floors
-  const puddleMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x0b1015,
-      roughness: 0.05,
-      metalness: 0.9,
-      transparent: true,
-      opacity: 0.76,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    }),
-  );
-  // (Old hard-edged metallic circle puddles replaced by soft organic iridescent puddle decals + drips in section 12)
-  void puddleMat;
+  // (Old hard-edged metallic circle puddles replaced by soft organic puddle decals + drips in section 12)
 
   // Spinning industrial exhaust fans MOUNTED STRICTLY FLUSH ON SOLID WALLS!
   const fanBlades: THREE.Group[] = [];
@@ -2179,8 +2165,8 @@ export function buildFactoryScene(
     new THREE.MeshStandardMaterial({
       color: 0x331210,
       emissive: new THREE.Color(0xe62d20),
-      emissiveIntensity: 3.8,
-      roughness: 0.2,
+      emissiveIntensity: 2.6,
+      roughness: 0.28,
     }),
   );
   const gateBeaconBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 0.16, 12)), mats.steelDark);
@@ -2210,8 +2196,8 @@ export function buildFactoryScene(
     new THREE.MeshStandardMaterial({
       color: 0xffd28c,
       emissive: new THREE.Color(0xff9c38),
-      emissiveIntensity: 4.0,
-      roughness: 0.16,
+      emissiveIntensity: 2.8,
+      roughness: 0.28,
     }),
   );
   const redBarrierMat = trackMat(
@@ -2387,10 +2373,7 @@ export function buildFactoryScene(
     addCollider(lx, lz, 0.28, 0.28);
   }
 
-  // One compact warm amber light illuminating the exterior entrance street & guardhouse
-  const streetLight = new THREE.PointLight(0xffa245, 36, 26, 1.5);
-  streetLight.position.set(map.gate.x + 4.5, 7.2, map.gate.z + 11.2);
-  root.add(streetLight);
+  // Exterior warm amber entrance light is pooled into animatedLights below to reduce NUM_POINT_LIGHTS in every shader.
 
   // Exterior distant night silhouette towers & aviation warning beacons beyond South Gate
   const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x090d11, roughness: 0.96 }));
@@ -2442,8 +2425,8 @@ export function buildFactoryScene(
   const pitWaterMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x0b1014,
-      roughness: 0.14,
-      metalness: 0.72,
+      roughness: 0.32,
+      metalness: 0.14,
       transparent: true,
       opacity: 0.72,
     }),
@@ -2511,9 +2494,7 @@ export function buildFactoryScene(
   );
   pitLampBulb.position.set(1.55, -0.78, -pitD * 0.5 + 0.15);
   trench.add(pitLampBulb);
-  const pitLight = new THREE.PointLight(0xd64830, 5.2, 6.2, 1.8);
-  pitLight.position.set(1.1, -0.95, -0.35);
-  trench.add(pitLight);
+  // Pit emergency bulkhead light is pooled into animatedLights below to reduce NUM_POINT_LIGHTS in every shader.
 
   // Heavy hazard steel curb framing the opening cleanly at y = 0
   for (const [bx, bz, bw, bd] of [
@@ -3682,6 +3663,35 @@ export function buildFactoryScene(
 
   // --- 9. SUSPENDED FLICKERING FLUORESCENT FIXTURES & EMERGENCY BEACONS (anchored to ceiling!) ---
   const animatedLights: AnimatedLightEntry[] = [];
+  // Pool static local accent lights (exterior street & maintenance pit) so every fragment shader evaluates fewer lights
+  animatedLights.push(
+    {
+      x: map.gate.x + 4.5,
+      y: 7.2,
+      z: map.gate.z + 11.2,
+      color: 0xffa245,
+      distance: 26,
+      currentIntensity: 36,
+      currentColor: 0xffa245,
+      kind: 'moon_window',
+      baseIntensity: 36,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    },
+    {
+      x: trenchPos.x + 1.1,
+      y: -0.95,
+      z: trenchPos.z - 0.35,
+      color: 0xd64830,
+      distance: 6.2,
+      currentIntensity: 5.2,
+      currentColor: 0xd64830,
+      kind: 'moon_window',
+      baseIntensity: 5.2,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    },
+  );
   for (const lf of map.lights) {
     const bulbMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -4855,9 +4865,19 @@ export function buildFactoryScene(
     mesh.position.y = 1.24;
     if (idx === 1) mesh.rotation.z = Math.PI / 3;
     g.add(mesh);
-    const halo = new THREE.PointLight(pColor, 6.5, 7.5, 1.8);
-    halo.position.y = 1.45;
-    g.add(halo);
+    animatedLights.push({
+      x: tp.x,
+      y: 1.45,
+      z: tp.z,
+      color: pColor,
+      distance: 7.5,
+      currentIntensity: 6.5,
+      currentColor: pColor,
+      kind: 'moon_window',
+      baseIntensity: 6.5,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    });
     root.add(g);
     addGroundShadow(tp.x, tp.z, 1.45, 1.45);
     addCollider(tp.x, tp.z, 0.5, 0.5);
@@ -4952,9 +4972,19 @@ export function buildFactoryScene(
     cg.add(led);
     clueLedMats.set(cl.id, ledMat);
 
-    const clLight = new THREE.PointLight(0xd4a359, 2.8, 7.5, 1.8);
-    clLight.position.set(0, 0.35, 0.9);
-    cg.add(clLight);
+    animatedLights.push({
+      x: cl.x + Math.sin(cl.rotY) * 0.9,
+      y: 2.3,
+      z: cl.z + Math.cos(cl.rotY) * 0.9,
+      color: 0xd4a359,
+      distance: 7.5,
+      currentIntensity: 2.8,
+      currentColor: 0xd4a359,
+      kind: 'moon_window',
+      baseIntensity: 2.8,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    });
     root.add(cg);
   });
 
@@ -5121,8 +5151,20 @@ export function buildFactoryScene(
   }
   const gearShaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 10)), chromeMat);
   gearShaft.rotation.x = Math.PI / 2;
-  const gearHalo = new THREE.PointLight(0xffb42e, 5.5, 6.5, 1.8);
-  puzzleGearMesh.add(gearCore, gearShaft, gearHalo);
+  animatedLights.push({
+    x: map.puzzleGear.x,
+    y: 1.48,
+    z: map.puzzleGear.z + 0.1,
+    color: 0xffb42e,
+    distance: 6.5,
+    currentIntensity: 5.5,
+    currentColor: 0xffb42e,
+    kind: 'moon_window',
+    baseIntensity: 5.5,
+    flickerSpeed: 0,
+    flickerSeed: 0,
+  });
+  puzzleGearMesh.add(gearCore, gearShaft);
   safeGroup.add(puzzleGearMesh);
   root.add(safeGroup);
   addGroundShadow(map.puzzleGear.x, map.puzzleGear.z, 2.3, 1.8);
@@ -5265,9 +5307,19 @@ export function buildFactoryScene(
     lever.rotation.x = -0.58;
     rg.add(lever);
 
-    const rLight = new THREE.PointLight(0xd9382c, 4.2, 8.5, 1.8);
-    rLight.position.set(0, 2.4, 0.9);
-    rg.add(rLight);
+    animatedLights.push({
+      x: rel.x + Math.sin(rel.rotY) * 0.9,
+      y: 2.4,
+      z: rel.z + Math.cos(rel.rotY) * 0.9,
+      color: 0xd9382c,
+      distance: 8.5,
+      currentIntensity: 4.2,
+      currentColor: 0xd9382c,
+      kind: 'moon_window',
+      baseIntensity: 4.2,
+      flickerSpeed: 0,
+      flickerSeed: 0,
+    });
 
     root.add(rg);
     addGroundShadow(rel.x, rel.z, 2.0, 1.5);
@@ -5518,7 +5570,7 @@ export function buildFactoryScene(
           color: 0x3b584d,
           roughness: 0.72,
           metalness: 0.45,
-          envMapIntensity: 1.15,
+          envMapIntensity: 0.62,
         }),
       );
       cabinetFaceMats.push(panelFaceMat);
@@ -6108,7 +6160,7 @@ export function buildFactoryScene(
           emissiveIntensity: 0.9,
           transparent: true,
           opacity: 0.58,
-          roughness: 0.18,
+          roughness: 0.30,
         }),
       ),
     );

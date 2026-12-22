@@ -59,7 +59,7 @@ export function createSharedBoltAssets(): BoltGeometrySet {
     color: 0xaab4bc,
     metalness: 0.92,
     roughness: 0.28,
-    envMapIntensity: 1.4,
+    envMapIntensity: 0.75,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xc99c4a,
@@ -67,7 +67,7 @@ export function createSharedBoltAssets(): BoltGeometrySet {
     emissiveIntensity: 0.35,
     metalness: 0.88,
     roughness: 0.3,
-    envMapIntensity: 1.45,
+    envMapIntensity: 0.80,
   });
   const threadMat = new THREE.MeshStandardMaterial({
     color: 0x5c646b,

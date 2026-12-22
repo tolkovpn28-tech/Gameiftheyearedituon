@@ -108,8 +108,8 @@ function normalizeModelGroup(
         return new THREE.MeshStandardMaterial({
           color: 0xffd596,
           emissive: new THREE.Color(0xffaa44),
-          emissiveIntensity: 4.5,
-          roughness: 0.15,
+          emissiveIntensity: 3.0,
+          roughness: 0.28,
           metalness: 0.05,
         });
       }
@@ -119,10 +119,10 @@ function normalizeModelGroup(
         return new THREE.MeshStandardMaterial({
           color: 0xffe4bc,
           emissive: new THREE.Color(0xffb454),
-          emissiveIntensity: 2.2,
+          emissiveIntensity: 2.0,
           transparent: true,
           opacity: 0.88,
-          roughness: 0.25,
+          roughness: 0.30,
           metalness: 0.05,
         });
       }
@@ -131,26 +131,24 @@ function normalizeModelGroup(
         return new THREE.MeshStandardMaterial({
           color: 0xffe7c2,
           emissive: new THREE.Color(0xffa942),
-          emissiveIntensity: 0.9,
+          emissiveIntensity: 0.8,
           transparent: true,
           opacity: 0.34,
-          roughness: 0.15,
-          metalness: 0.1,
+          roughness: 0.30,
+          metalness: 0.08,
           depthWrite: false,
         });
       }
 
-      // Avoid extra full-scene render pass from KHR_materials_transmission on small gauge glass
+      // Avoid costly transmission & clearcoat passes on small gauge glass
       if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0.05) {
-        return new THREE.MeshPhysicalMaterial({
+        return new THREE.MeshStandardMaterial({
           color: 0xbcd0d8,
           transparent: true,
           opacity: 0.36,
-          roughness: 0.14,
-          metalness: 0.18,
-          clearcoat: 0.8,
-          clearcoatRoughness: 0.12,
-          envMapIntensity: 1.8,
+          roughness: 0.30,
+          metalness: 0.14,
+          envMapIntensity: 0.65,
           depthWrite: false,
         });
       }

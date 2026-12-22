@@ -131,8 +131,8 @@ export function buildCncCenter(ctx: MachineAssetContext): {
   const windowGlass = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1b2d30,
-      roughness: 0.16,
-      metalness: 0.25,
+      roughness: 0.32,
+      metalness: 0.18,
       transparent: true,
       opacity: 0.42,
     }),

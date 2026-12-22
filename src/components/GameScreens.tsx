@@ -7,6 +7,7 @@ interface GameScreensProps {
   onStartGame: (withCutscene: boolean) => void;
   onContinueSaved: () => void;
   onRestartCheckpoint: () => void;
+  onSaveGame: () => boolean;
   onResume: () => void;
   onReturnToMenu: () => void;
   onUpdateSettings: (next: GameSettings) => void;
@@ -24,11 +25,20 @@ export function GameScreens({
   onStartGame,
   onContinueSaved,
   onRestartCheckpoint,
+  onSaveGame,
   onResume,
   onReturnToMenu,
   onUpdateSettings,
 }: GameScreensProps) {
   const [showSettings, setShowSettings] = useState(false);
+  const [savedToast, setSavedToast] = useState(false);
+
+  const handleSaveClick = () => {
+    if (onSaveGame()) {
+      setSavedToast(true);
+      window.setTimeout(() => setSavedToast(false), 1800);
+    }
+  };
 
   const renderSettingsPanel = () => (
     <div
@@ -277,7 +287,7 @@ export function GameScreens({
   // Pause menu
   if (hud.phase === 'paused') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/72 backdrop-blur-[3px] p-4">
+      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4">
         {showSettings ? (
           renderSettingsPanel()
         ) : (
@@ -300,6 +310,13 @@ export function GameScreens({
               className="py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer"
             >
               Продолжить
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveClick}
+              className="py-2.5 text-sm text-[#e6ddd0] border border-[#e6ddd0]/20 hover:border-[#69b88a] transition-colors cursor-pointer"
+            >
+              {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
             </button>
             {hud.checkpointAvailable && (
               <button

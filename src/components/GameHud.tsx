@@ -498,7 +498,7 @@ export function GameHud({
 
       {/* Aged archival factory paper note modal */}
       {hud.activeNote && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/78 backdrop-blur-[2px] p-4">
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-4">
           <div className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45">
             <div className="border border-[#1c1814]/15 p-4 sm:p-5">
               <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">

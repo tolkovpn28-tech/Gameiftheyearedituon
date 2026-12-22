@@ -315,6 +315,7 @@ export function createPlayerBody(): PlayerBodyRig {
   let sanyaRigCtrl: SanyaRigController | null = null;
   let loadedSanyaScene: THREE.Group | null = null;
   let smoothedMoveSpeed = 0;
+  let isTouchSanya = false;
 
   // Scratch vectors for zero-allocation real-hand IK & prop sync
   const _rightWristTarget = new THREE.Vector3();
@@ -1145,38 +1146,38 @@ export function createPlayerBody(): PlayerBodyRig {
       // Update world matrices once so live hand positions are 100% current on this exact frame!
       root.updateMatrixWorld(true);
 
-      // Snap heavy Soviet flashlight snugly into Billy's real right palm (1:1 meter scale!)
+      // Seat heavy Soviet flashlight snugly along Billy's inner right palm/thumb crease (zero clipping!)
       flGroup.visible = !throwing && flashlightDeploy > 0.03;
       if (flGroup.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        flGroup.position.set(_propLocal.x - 0.008, _propLocal.y + 0.012, _propLocal.z - 0.072);
+        flGroup.position.set(_propLocal.x - 0.074, _propLocal.y + 0.024, _propLocal.z - 0.108);
         flGroup.rotation.set(
-          THREE.MathUtils.clamp(pitch, -0.75, 0.75) + (sprinting ? -0.18 : 0) + Math.sin(bobPhase) * 0.035 * moveFactor,
-          0.11 + bobX * 1.1,
+          THREE.MathUtils.clamp(pitch * 0.45, -0.34, 0.38) + (sprinting ? -0.14 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor,
+          0.11 + bobX * 0.9,
           0.06,
         );
       }
 
-      // Snap live Soviet CRT radar «МД-13» squarely into Billy's left fingers
+      // Rest live Soviet CRT radar «МД-13» cleanly on top of Billy's left palm/fingers (zero clipping!)
       radarPropGroup.visible = radarDeploy > 0.03;
       if (radarPropGroup.visible && sanyaRigCtrl.getHandWorldPosition('left', _handWorld)) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        radarPropGroup.scale.setScalar(0.78);
-        radarPropGroup.position.set(_propLocal.x + 0.056, _propLocal.y + 0.068, _propLocal.z - 0.014);
+        radarPropGroup.scale.setScalar(0.74);
+        radarPropGroup.position.set(_propLocal.x + 0.040, _propLocal.y + 0.130, _propLocal.z - 0.080);
         radarPropGroup.rotation.set(
-          -0.2 + THREE.MathUtils.clamp(pitch * 0.55, -0.45, 0.45) - (sprinting ? 0.16 : 0) + Math.sin(bobPhase) * 0.025 * moveFactor,
-          0.32 - bobX * 0.9,
+          -0.20 + THREE.MathUtils.clamp(pitch * 0.35, -0.22, 0.22) - (sprinting ? 0.12 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
+          0.32 - bobX * 0.75,
           -0.04,
         );
       }
 
-      // Snap thrown M24 hex bolt straight into Billy's real right palm during throw animation
+      // Position thrown M24 hex bolt at Billy's right fingertips during throw animation
       if (heldBolt.visible && sanyaRigCtrl.getHandWorldPosition('right', _handWorld)) {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
-        heldBolt.position.set(_propLocal.x, _propLocal.y + 0.028, _propLocal.z - 0.032);
+        heldBolt.position.set(_propLocal.x - 0.038, _propLocal.y + 0.056, _propLocal.z - 0.115);
         heldBolt.rotation.set(Math.PI * 0.38, time * 1.4, -0.55);
       }
     } else {
@@ -1261,9 +1262,10 @@ export function createPlayerBody(): PlayerBodyRig {
       }
     }
 
-    // Redraw handheld CRT radar smoothly (~60 Hz) so the phosphor sweep beam glides continuously
+    // Throttle handheld CRT radar canvas texture uploads (~20 Hz) to cut GPU upload stalls
     const radarActive = usingSanyaModel ? radarPropGroup.visible : leftRadarRig.visible;
-    if (radarActive && time - lastRadarDrawTime >= 0.014) {
+    const radarInterval = isTouchSanya ? 0.09 : 0.05;
+    if (radarActive && time - lastRadarDrawTime >= radarInterval) {
       lastRadarDrawTime = time;
       drawRadarScreen(time, radarFeed);
     }
@@ -1281,6 +1283,7 @@ export function createPlayerBody(): PlayerBodyRig {
     _isSoftwareGl: boolean,
     isTouchHardware = false,
   ) => {
+    isTouchSanya = isTouchHardware;
     if (loadedSanyaScene) {
       sanyaAnchor.clear();
       disposeObjectSubtree(loadedSanyaScene);

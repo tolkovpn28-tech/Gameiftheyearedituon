@@ -1031,11 +1031,12 @@ export class FactoryGameEngine {
     }
   }
 
-  private saveProgress() {
-    if (this.denisKilled && this.phase === 'escaped') return;
+  private saveProgress(): boolean {
+    if (this.denisKilled && this.phase === 'escaped') return false;
     try {
       const payload = {
         v: 1,
+        savedAt: Date.now(),
         checkpointStage: this.checkpointStage,
         elapsedSeconds: Math.round(this.elapsedSeconds),
         powerRestored: this.powerRestored,
@@ -1048,6 +1049,7 @@ export class FactoryGameEngine {
         bossPhase: this.bossPhase,
         denisForm: this.denisForm,
         battery: Math.round(this.battery),
+        bolts: this.bolts,
         fusesCollected: this.map.fuses.filter((f) => f.collected).map((f) => f.id),
         batteriesCollected: this.map.batteries.filter((b) => b.collected).map((b) => b.id),
         tapesPlayed: this.map.tapes.filter((t) => t.played).map((t) => t.id),
@@ -1058,9 +1060,17 @@ export class FactoryGameEngine {
       };
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
       this.hasSaveFlag = true;
+      return true;
     } catch {
-      // ignore storage quota errors
+      return false;
     }
+  }
+
+  public saveGame(): boolean {
+    if (this.phase !== 'playing' && this.phase !== 'paused') return false;
+    const ok = this.saveProgress();
+    if (ok) this.emitHud();
+    return ok;
   }
 
   public continueSavedRun() {
@@ -1079,6 +1089,7 @@ export class FactoryGameEngine {
       bossPhase?: 0 | 1 | 2;
       denisForm?: DenisForm;
       battery?: number;
+      bolts?: number;
       fusesCollected?: string[];
       batteriesCollected?: string[];
       tapesPlayed?: string[];
@@ -1103,6 +1114,9 @@ export class FactoryGameEngine {
     this.factory.setTrenchBreak(1);
     this.elapsedSeconds = Math.max(0, Number(data.elapsedSeconds) || 0);
     this.battery = Math.min(100, Math.max(35, Number(data.battery) || 100));
+    if (typeof data.bolts === 'number' && Number.isFinite(data.bolts)) {
+      this.bolts = Math.max(0, Math.min(this.boltsMax, Math.round(data.bolts)));
+    }
     this.transformTriggered = Boolean(data.transformTriggered);
     this.powerRestored = Boolean(data.powerRestored);
     this.blastDoorsOpen = Boolean(data.blastDoorsOpen);
@@ -3310,6 +3324,10 @@ export class FactoryGameEngine {
     const cx = this.camera.position.x;
     const cz = this.camera.position.z;
     for (const entry of this.factory.animatedLights) {
+      // Skip material & uniform churn for distant fixtures outside active fog range
+      const lx = entry.x - cx;
+      const lz = entry.z - cz;
+      if (lx * lx + lz * lz > 50 * 50) continue;
       if (entry.kind === 'emergency' || entry.kind === 'gate') {
         const pulse = Math.sin(this.simTime * (this.powerRestored ? 7.2 : entry.flickerSpeed) + entry.flickerSeed) * 0.5 + 0.5;
         const mult = 0.18 + pulse * 0.92;
@@ -4787,6 +4805,10 @@ export class FactoryGameEngine {
       this.updateWorldEffects(dt * 0.35);
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
     }
+
+    // Toggle flashlight node visibility so Three.js skips its full shadow-map pass during cutscenes/menu/off
+    const flashActive = this.flashlight.intensity > 0.01;
+    this.flashlight.visible = flashActive;
 
     // Sync volumetric flashlight dust shaft cone with actual flashlight intensity (cutscenes, flicker, EMI!)
     const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 155, 0, 1.35);

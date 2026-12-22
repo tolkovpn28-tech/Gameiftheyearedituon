@@ -283,6 +283,7 @@ export default function App() {
         onStartGame={handleStartWithTransition}
         onContinueSaved={handleContinueSaved}
         onRestartCheckpoint={() => engineRef.current?.restartFromCheckpoint()}
+        onSaveGame={() => engineRef.current?.saveGame() ?? false}
         onResume={() => engineRef.current?.resumeGame()}
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onUpdateSettings={handleUpdateSettings}

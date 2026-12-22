@@ -269,6 +269,9 @@ export class HorrorAudioEngine {
   private activeClickOscs: OscillatorNode[] = [];
   private lastFlashlightClickMs = 0;
 
+  private activePlayerStepSource: AudioBufferSourceNode | null = null;
+  private activePlayerStepGain: GainNode | null = null;
+
   private volume = 0.72;
   private ambienceVolume = 1.0;
   private voiceEnabled = true;
@@ -1372,16 +1375,30 @@ export class HorrorAudioEngine {
         return;
       }
     } else {
+      this.stopPlayerFootsteps();
       const key: AudioKey = heavy ? 'stepHeavy' : 'stepPlayer';
-      if (
-        this.playSample(key, {
-          volume: heavy ? 0.46 : 0.34,
-          rate: (heavy ? 1.0 : 0.94) + Math.random() * 0.12,
-          wet: 0.16,
-        })
-      ) {
+      const buf = this.buffers.get(key);
+      if (buf) {
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = (heavy ? 1.0 : 0.94) + Math.random() * 0.12;
+        const stepGain = this.ctx.createGain();
+        stepGain.gain.setValueAtTime(heavy ? 0.46 : 0.34, now);
+        src.connect(stepGain);
+        this.route(stepGain, 0.16);
+        this.activePlayerStepSource = src;
+        this.activePlayerStepGain = stepGain;
+        src.onended = () => {
+          if (this.activePlayerStepSource === src) {
+            this.activePlayerStepSource = null;
+            this.activePlayerStepGain = null;
+          }
+        };
+        src.start(now);
         return;
       }
+      void this.loadBuffer(key);
     }
 
     // Procedural fallback if sample not decoded yet
@@ -1409,6 +1426,25 @@ export class HorrorAudioEngine {
     this.route(g, isDenis ? 0.55 : 0.16);
     osc.start(now);
     osc.stop(now + 0.22);
+  }
+
+  public stopPlayerFootsteps() {
+    const src = this.activePlayerStepSource;
+    const g = this.activePlayerStepGain;
+    this.activePlayerStepSource = null;
+    this.activePlayerStepGain = null;
+    if (!src || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    try {
+      if (g) {
+        g.gain.cancelScheduledValues(now);
+        g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+      }
+      src.stop(now + 0.045);
+    } catch {
+      // Source may have already ended
+    }
   }
 
   public playSpottedSting() {

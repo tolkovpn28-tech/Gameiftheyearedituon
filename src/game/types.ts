@@ -366,6 +366,7 @@ export interface GameHudState {
   subtitle: ActiveSubtitle | null;
   cutscene: CutsceneFrame | null;
   radarMode: 'radar' | 'map';
+  radarTargetMode?: 'all' | 'denis';
   mapExpanded: boolean;
   radarBlips: RadarBlip[];
   radarSweepAngle: number;

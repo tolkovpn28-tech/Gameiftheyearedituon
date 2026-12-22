@@ -20,6 +20,7 @@ export interface PlayerRadarFeed {
   danger: number;
   denisDist: number;
   powerRestored: boolean;
+  denisOnly?: boolean;
 }
 
 export interface PlayerBodyRig {
@@ -661,12 +662,14 @@ export function createPlayerBody(): PlayerBodyRig {
 
   // --- CAMERA-ATTACHED LEFT FOREARM & LIVE SOVIET CRT MOTION RADAR («МД-13») ---
   const radarCanvas = document.createElement('canvas');
-  radarCanvas.width = 256;
-  radarCanvas.height = 256;
+  radarCanvas.width = 512;
+  radarCanvas.height = 512;
   const radarCtx = radarCanvas.getContext('2d')!;
   const radarTex = new THREE.CanvasTexture(radarCanvas);
   radarTex.colorSpace = THREE.SRGBColorSpace;
-  radarTex.anisotropy = 4;
+  radarTex.anisotropy = 8;
+  radarTex.minFilter = THREE.LinearMipmapLinearFilter;
+  radarTex.magFilter = THREE.LinearFilter;
   textures.push(radarTex);
 
   const radarCaseMat = tMat(
@@ -854,41 +857,47 @@ export function createPlayerBody(): PlayerBodyRig {
   let flashlightDeploy = 1;
   let radarDeploy = 1;
 
-  const buildStaticRadarBg = (powerOn: boolean) => {
+  const buildStaticRadarBg = (powerOn: boolean, denisOnly: boolean) => {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
+    c.width = 512;
+    c.height = 512;
     const g = c.getContext('2d')!;
-    const cx = 128;
-    const cy = 128;
-    const outerR = 108;
+    const cx = 256;
+    const cy = 256;
+    const outerR = 212;
 
-    g.fillStyle = '#020f09';
-    g.fillRect(0, 0, 256, 256);
-    const bgGrad = g.createRadialGradient(cx, cy, 8, cx, cy, 126);
-    bgGrad.addColorStop(0, powerOn ? 'rgba(34, 124, 78, 0.28)' : 'rgba(20, 96, 56, 0.26)');
-    bgGrad.addColorStop(0.68, 'rgba(4, 30, 17, 0.42)');
-    bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
+    g.fillStyle = denisOnly ? '#090304' : '#020c07';
+    g.fillRect(0, 0, 512, 512);
+    const bgGrad = g.createRadialGradient(cx, cy, 16, cx, cy, 248);
+    if (denisOnly) {
+      bgGrad.addColorStop(0, 'rgba(130, 32, 24, 0.32)');
+      bgGrad.addColorStop(0.68, 'rgba(34, 8, 8, 0.45)');
+      bgGrad.addColorStop(1, 'rgba(6, 2, 2, 0.98)');
+    } else {
+      bgGrad.addColorStop(0, powerOn ? 'rgba(36, 138, 86, 0.30)' : 'rgba(22, 108, 62, 0.26)');
+      bgGrad.addColorStop(0.68, 'rgba(4, 28, 16, 0.44)');
+      bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
+    }
     g.fillStyle = bgGrad;
-    g.fillRect(0, 0, 256, 256);
+    g.fillRect(0, 0, 512, 512);
 
-    g.strokeStyle = 'rgba(84, 228, 142, 0.22)';
-    g.lineWidth = 1.2;
-    for (const r of [36, 72]) {
-      g.setLineDash([4, 4]);
+    g.strokeStyle = denisOnly ? 'rgba(255, 112, 92, 0.32)' : 'rgba(98, 242, 156, 0.30)';
+    g.lineWidth = 2.2;
+    for (const r of [70, 140]) {
+      g.setLineDash([8, 8]);
       g.beginPath();
       g.arc(cx, cy, r, 0, Math.PI * 2);
       g.stroke();
     }
     g.setLineDash([]);
-    g.strokeStyle = 'rgba(98, 240, 156, 0.38)';
-    g.lineWidth = 1.8;
+    g.strokeStyle = denisOnly ? 'rgba(255, 128, 104, 0.72)' : 'rgba(116, 250, 172, 0.62)';
+    g.lineWidth = 3.5;
     g.beginPath();
     g.arc(cx, cy, outerR, 0, Math.PI * 2);
     g.stroke();
 
-    g.strokeStyle = 'rgba(84, 228, 142, 0.16)';
-    g.lineWidth = 1.2;
+    g.strokeStyle = denisOnly ? 'rgba(255, 112, 92, 0.24)' : 'rgba(96, 236, 152, 0.24)';
+    g.lineWidth = 2.0;
     g.beginPath();
     g.moveTo(cx, cy - outerR); g.lineTo(cx, cy + outerR);
     g.moveTo(cx - outerR, cy); g.lineTo(cx + outerR, cy);
@@ -898,9 +907,11 @@ export function createPlayerBody(): PlayerBodyRig {
       const a = (deg * Math.PI) / 180;
       const major = deg % 90 === 0;
       const mid = deg % 45 === 0;
-      const inner = major ? outerR - 9 : mid ? outerR - 6 : outerR - 3.5;
-      g.strokeStyle = major ? 'rgba(130, 252, 178, 0.65)' : 'rgba(90, 225, 145, 0.28)';
-      g.lineWidth = major ? 1.8 : 1.0;
+      const inner = major ? outerR - 18 : mid ? outerR - 12 : outerR - 7;
+      g.strokeStyle = denisOnly
+        ? major ? 'rgba(255, 168, 150, 0.85)' : 'rgba(255, 110, 92, 0.40)'
+        : major ? 'rgba(164, 255, 200, 0.85)' : 'rgba(104, 238, 158, 0.40)';
+      g.lineWidth = major ? 3.4 : 2.0;
       g.beginPath();
       g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
       g.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
@@ -908,117 +919,154 @@ export function createPlayerBody(): PlayerBodyRig {
     }
     return c;
   };
-  const staticRadarBgNormal = buildStaticRadarBg(false);
-  const staticRadarBgPower = buildStaticRadarBg(true);
+  const staticRadarBgNormal = buildStaticRadarBg(false, false);
+  const staticRadarBgPower = buildStaticRadarBg(true, false);
+  const staticRadarBgDenis = buildStaticRadarBg(false, true);
 
+  // Subtle crisp CRT glass sheen & ultra-light scanlines so radar stays razor-sharp!
   const staticRadarOverlay = document.createElement('canvas');
-  staticRadarOverlay.width = 256;
-  staticRadarOverlay.height = 256;
+  staticRadarOverlay.width = 512;
+  staticRadarOverlay.height = 512;
   {
     const g = staticRadarOverlay.getContext('2d')!;
-    g.strokeStyle = 'rgba(210, 255, 230, 0.08)';
-    g.lineWidth = 10;
+    g.strokeStyle = 'rgba(225, 255, 240, 0.06)';
+    g.lineWidth = 14;
     g.beginPath();
-    g.arc(128, 128, 90, -Math.PI * 0.85, -Math.PI * 0.58);
+    g.arc(256, 256, 182, -Math.PI * 0.84, -Math.PI * 0.58);
     g.stroke();
-    g.fillStyle = 'rgba(0, 0, 0, 0.14)';
-    for (let y = 0; y < 256; y += 4) g.fillRect(0, y, 256, 1.4);
+    g.fillStyle = 'rgba(0, 0, 0, 0.065)';
+    for (let y = 0; y < 512; y += 8) g.fillRect(0, y, 512, 1.5);
   }
 
   let lastRadarDrawTime = -1;
+  let lastDenisOnly = false;
+  let lastPowerOn = false;
   const drawRadarScreen = (time: number, feed?: PlayerRadarFeed) => {
     const ctx = radarCtx;
     const danger = feed?.danger ?? 0;
     const sweep = feed?.sweepAngle ?? (time * 1.65) % (Math.PI * 2);
     const denisDist = feed?.denisDist ?? 99;
     const powerOn = feed?.powerRestored ?? false;
+    const denisOnly = feed?.denisOnly ?? false;
 
-    const cx = 128;
-    const cy = 128;
-    const outerR = 108;
+    const cx = 256;
+    const cy = 256;
+    const outerR = 212;
 
-    ctx.drawImage(powerOn ? staticRadarBgPower : staticRadarBgNormal, 0, 0);
+    ctx.drawImage(
+      denisOnly ? staticRadarBgDenis : powerOn ? staticRadarBgPower : staticRadarBgNormal,
+      0,
+      0,
+    );
 
-    // Smooth layered real-radar phosphor persistence trail (~1.55 rad exponential afterglow)
+    // Smooth layered phosphor persistence trail (~1.35 rad crisp afterglow)
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(sweep - Math.PI * 0.5);
-    const trailArc = 1.55;
-    const slices = 14;
+    const trailArc = 1.35;
+    const slices = 12;
+    const isRed = denisOnly || danger > 0.55;
     for (let i = 0; i < slices; i++) {
       const t0 = i / slices;
       const t1 = (i + 1) / slices;
       const a0 = -trailArc * (1 - t0);
       const a1 = -trailArc * (1 - t1);
       const intensity = Math.pow(t1, 2.3);
-      const alpha = 0.015 + intensity * (danger > 0.55 ? 0.34 : 0.3);
-      ctx.fillStyle = danger > 0.55
-        ? `rgba(255, 96, 68, ${alpha.toFixed(3)})`
-        : `rgba(92, 248, 152, ${alpha.toFixed(3)})`;
+      const alpha = 0.015 + intensity * (isRed ? 0.28 : 0.24);
+      ctx.fillStyle = isRed
+        ? `rgba(255, 92, 68, ${alpha.toFixed(3)})`
+        : `rgba(92, 248, 156, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.arc(0, 0, outerR - 1, a0, a1 + 0.004);
+      ctx.arc(0, 0, outerR - 2, a0, a1 + 0.004);
       ctx.closePath();
       ctx.fill();
     }
-    // Soft bloom halo behind leading scan beam
-    ctx.strokeStyle = danger > 0.55 ? 'rgba(255, 118, 90, 0.4)' : 'rgba(130, 255, 180, 0.38)';
-    ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 1, 0); ctx.stroke();
-    // Crisp white-hot leading scan beam
-    ctx.strokeStyle = danger > 0.55 ? 'rgba(255, 200, 185, 0.96)' : 'rgba(210, 255, 228, 0.96)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 1, 0); ctx.stroke();
+    // Crisp high-contrast leading scan beam
+    ctx.strokeStyle = isRed ? 'rgba(255, 130, 108, 0.42)' : 'rgba(130, 255, 184, 0.36)';
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 2, 0); ctx.stroke();
+    ctx.strokeStyle = isRed ? 'rgba(255, 224, 214, 0.98)' : 'rgba(222, 255, 236, 0.98)';
+    ctx.lineWidth = 4.0;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 2, 0); ctx.stroke();
     ctx.restore();
 
-    // Live target blips with true phosphor persistence, beam-crossing flare & expanding echo rings
+    // Live target blips with crisp phosphor persistence & echo rings
     const blips = feed?.blips ?? [];
     for (const b of blips) {
-      const bx = cx + b.relX * 100;
-      const by = cy + b.relZ * 100;
+      if (denisOnly && b.kind !== 'denis') continue;
+      const bx = cx + b.relX * 196;
+      const by = cy + b.relZ * 196;
       const sw = computeRadarBlipSweepState(sweep, b.relX, b.relZ);
       const p = sw.persistence;
       const flash = sw.flash;
 
       if (b.kind === 'denis') {
-        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.35);
+        const alpha = denisOnly ? 1 : Math.min(1, 0.42 + p * 0.58 + flash * 0.35);
         if (sw.ringProgress !== null) {
-          const rRing = 6 + sw.ringProgress * 22;
-          const rAlpha = (1 - sw.ringProgress) * 0.72;
-          ctx.strokeStyle = `rgba(255, 86, 62, ${rAlpha.toFixed(3)})`;
-          ctx.lineWidth = 1.8;
+          const rRing = 14 + sw.ringProgress * 46;
+          const rAlpha = (1 - sw.ringProgress) * 0.85;
+          ctx.strokeStyle = `rgba(255, 96, 72, ${rAlpha.toFixed(3)})`;
+          ctx.lineWidth = 3.8;
           ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = `rgba(255, 58, 40, ${(0.34 * alpha + flash * 0.25).toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 10 + flash * 7, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(255, 68, 48, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(255, 236, 228, ${(0.45 * p + flash * 0.55).toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 2.4 + flash * 1.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 58, 40, ${(0.38 * alpha + flash * 0.25).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 22 + flash * 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 72, 52, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, (denisOnly ? 13 : 11) + flash * 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 245, 240, ${(0.65 * p + flash * 0.55).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.2, 0, Math.PI * 2); ctx.fill();
+        if (denisOnly) {
+          // Crisp rim chevron when Denis is beyond 46m radar range
+          if (denisDist > 46) {
+            const ang = Math.atan2(b.relZ, b.relX);
+            ctx.save();
+            ctx.translate(cx + Math.cos(ang) * (outerR - 6), cy + Math.sin(ang) * (outerR - 6));
+            ctx.rotate(ang);
+            ctx.fillStyle = '#ffe5de';
+            ctx.beginPath();
+            ctx.moveTo(10, 0);
+            ctx.lineTo(-7, -8);
+            ctx.lineTo(-7, 8);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          // Clamped crisp meter tag right beside Denis's blip (never clipped off CRT edge)
+          ctx.font = 'bold 28px monospace';
+          ctx.textAlign = 'center';
+          const tagX = Math.max(76, Math.min(436, bx));
+          const tagY = Math.max(92, Math.min(414, by < cy ? by + 38 : by - 22));
+          const tagText = denisDist < 99 ? `${Math.round(denisDist)}м` : '>46м';
+          ctx.fillStyle = '#060202';
+          ctx.fillText(tagText, tagX + 2, tagY + 2);
+          ctx.fillStyle = '#ffe5de';
+          ctx.fillText(tagText, tagX, tagY);
+        }
       } else if (b.kind === 'fuse') {
-        const alpha = Math.min(1, 0.26 + p * 0.74 + flash * 0.35);
+        const alpha = Math.min(1, 0.36 + p * 0.64 + flash * 0.35);
         if (sw.ringProgress !== null) {
-          const rRing = 5 + sw.ringProgress * 15;
-          ctx.strokeStyle = `rgba(255, 200, 96, ${((1 - sw.ringProgress) * 0.6).toFixed(3)})`;
-          ctx.lineWidth = 1.4;
+          const rRing = 10 + sw.ringProgress * 30;
+          ctx.strokeStyle = `rgba(255, 206, 98, ${((1 - sw.ringProgress) * 0.7).toFixed(3)})`;
+          ctx.lineWidth = 2.8;
           ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = `rgba(255, 194, 82, ${alpha.toFixed(3)})`;
-        const s = 4.2 + flash * 2.0;
+        ctx.fillStyle = `rgba(255, 202, 86, ${alpha.toFixed(3)})`;
+        const s = 9 + flash * 3.8;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
         ctx.fillRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (b.kind === 'trap_part' || b.kind === 'press_console' || b.kind === 'kill_zone') {
-        const alpha = Math.min(1, 0.28 + p * 0.72 + flash * 0.35);
+        const alpha = Math.min(1, 0.38 + p * 0.62 + flash * 0.35);
         if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(80, 240, 255, ${((1 - sw.ringProgress) * 0.62).toFixed(3)})`;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(bx, by, 5 + sw.ringProgress * 16, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = `rgba(92, 244, 255, ${((1 - sw.ringProgress) * 0.72).toFixed(3)})`;
+          ctx.lineWidth = 3.0;
+          ctx.beginPath(); ctx.arc(bx, by, 10 + sw.ringProgress * 32, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = `rgba(76, 240, 255, ${alpha.toFixed(3)})`;
-        const s = 4.4 + flash * 2.1;
+        ctx.fillStyle = `rgba(88, 244, 255, ${alpha.toFixed(3)})`;
+        const s = 9.2 + flash * 4.0;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
@@ -1031,75 +1079,94 @@ export function createPlayerBody(): PlayerBodyRig {
         b.kind === 'relay' ||
         b.kind === 'code_plaque'
       ) {
-        const alpha = Math.min(1, 0.26 + p * 0.74 + flash * 0.3);
-        const rgb = b.kind === 'puzzle_gear' ? '242,203,121' : b.kind === 'relay' ? '217,138,74' : '196,150,80';
+        const alpha = Math.min(1, 0.36 + p * 0.64 + flash * 0.3);
+        const rgb = b.kind === 'puzzle_gear' ? '248,212,126' : b.kind === 'relay' ? '230,148,80' : '212,166,92';
         ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-        const s = 4.4 + flash * 1.8;
+        const s = 9 + flash * 3.6;
         ctx.save();
         ctx.translate(bx, by);
         ctx.rotate(Math.PI / 4);
         ctx.fillRect(-s, -s, s * 2, s * 2);
         ctx.restore();
       } else if (b.kind === 'descent') {
-        const alpha = Math.min(1, 0.35 + p * 0.65 + flash * 0.35);
+        const alpha = Math.min(1, 0.44 + p * 0.56 + flash * 0.35);
         if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(255, 86, 68, ${((1 - sw.ringProgress) * 0.7).toFixed(3)})`;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(bx, by, 6 + sw.ringProgress * 20, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = `rgba(255, 92, 72, ${((1 - sw.ringProgress) * 0.78).toFixed(3)})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath(); ctx.arc(bx, by, 12 + sw.ringProgress * 38, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = `rgba(255, 74, 56, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 5.2 + flash * 2.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(255, 80, 62, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 10.5 + flash * 4.4, 0, Math.PI * 2); ctx.fill();
       } else if (b.kind === 'exit' || b.kind === 'breaker') {
-        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.35);
+        const alpha = Math.min(1, 0.42 + p * 0.58 + flash * 0.35);
         if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(125, 255, 179, ${((1 - sw.ringProgress) * 0.65).toFixed(3)})`;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(bx, by, 5 + sw.ringProgress * 18, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = `rgba(136, 255, 186, ${((1 - sw.ringProgress) * 0.74).toFixed(3)})`;
+          ctx.lineWidth = 3.0;
+          ctx.beginPath(); ctx.arc(bx, by, 10 + sw.ringProgress * 36, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = `rgba(125, 255, 179, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = `rgba(136, 255, 186, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 11 + flash * 4.0, 0, Math.PI * 2); ctx.fill();
       } else {
-        const alpha = Math.min(1, 0.22 + p * 0.72 + flash * 0.3);
-        ctx.fillStyle = `rgba(120, 212, 232, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 3.2 + flash * 1.5, 0, Math.PI * 2); ctx.fill();
+        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.3);
+        ctx.fillStyle = `rgba(138, 224, 245, ${alpha.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(bx, by, 6.8 + flash * 3.0, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // Center player heading marker & faint phosphor origin dot
-    ctx.fillStyle = 'rgba(229, 255, 239, 0.92)';
+    // Center player heading marker
+    ctx.fillStyle = '#f2fff6';
     ctx.beginPath();
-    ctx.moveTo(cx, cy - 8);
-    ctx.lineTo(cx - 5, cy + 5.5);
-    ctx.lineTo(cx + 5, cy + 5.5);
+    ctx.moveTo(cx, cy - 17);
+    ctx.lineTo(cx - 10, cy + 12);
+    ctx.lineTo(cx + 10, cy + 12);
     ctx.closePath();
     ctx.fill();
 
-    // EMI static interference bars when Denis stalks close!
-    if (danger > 0.35) {
-      const nBars = Math.floor(danger * 6);
+    // Minimal EMI flicker only when Denis is very close (kept clean so screen stays sharp)
+    if (danger > 0.6) {
+      const nBars = Math.floor(danger * 3);
       for (let i = 0; i < nBars; i++) {
-        const sy = Math.random() * 256;
-        ctx.fillStyle = `rgba(255, 108, 82, ${(0.12 + Math.random() * 0.2).toFixed(3)})`;
-        ctx.fillRect(0, sy, 256, 2 + Math.random() * 4);
+        const sy = Math.random() * 512;
+        ctx.fillStyle = `rgba(255, 108, 82, ${(0.08 + Math.random() * 0.1).toFixed(3)})`;
+        ctx.fillRect(0, sy, 512, 3 + Math.random() * 4);
       }
     }
 
-    // Pre-rendered CRT glass reflection arc + delicate scanlines overlay
+    // Ultra-subtle CRT sheen + hairline scanlines
     ctx.drawImage(staticRadarOverlay, 0, 0);
 
-    ctx.font = 'bold 17px monospace';
-    ctx.fillStyle = danger > 0.5 ? '#ff7c63' : '#94f7ba';
+    // Razor-sharp header & distance HUD printed directly onto the 512px CRT face
+    ctx.font = 'bold 34px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('МД-13', 14, 26);
+    ctx.fillStyle = isRed ? '#ff917a' : '#adffd0';
+    ctx.fillText(denisOnly ? 'ДЕНИС' : 'МД-13', 24, 48);
+
     ctx.textAlign = 'right';
-    ctx.fillText(denisDist < 46 ? `${Math.round(denisDist)}м` : '>46м', 242, 26);
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 13px monospace';
-    ctx.fillStyle = danger > 0.5 ? 'rgba(255, 130, 106, 0.88)' : 'rgba(130, 232, 168, 0.78)';
-    ctx.fillText(powerOn ? 'ВЫХОД' : danger > 0.5 ? 'ТРЕВОГА' : 'ПОИСК', 14, 240);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(130, 232, 168, 0.52)';
-    ctx.fillText('46м', 242, 240);
+    ctx.fillStyle = isRed ? '#ffd5cc' : '#dcffe8';
+    const distStr = denisDist < 99 ? `${Math.round(denisDist)}м` : 'НЕТ';
+    ctx.fillText(distStr, 488, 48);
+
+    if (denisOnly) {
+      // Prominent bottom banner showing exact distance in meters
+      ctx.fillStyle = 'rgba(28, 6, 6, 0.86)';
+      ctx.fillRect(18, 434, 476, 60);
+      ctx.strokeStyle = 'rgba(255, 118, 96, 0.72)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(18, 434, 476, 60);
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 36px monospace';
+      ctx.fillStyle = '#ffeae4';
+      const banner = denisDist < 99 ? `ДО НЕГО: ${Math.round(denisDist)} м` : 'ЦЕЛЬ НЕ НАЙДЕНА';
+      ctx.fillText(banner, 256, 476);
+    } else {
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 28px monospace';
+      ctx.fillStyle = isRed ? 'rgba(255, 148, 124, 0.95)' : 'rgba(156, 248, 192, 0.92)';
+      ctx.fillText(powerOn ? 'ВЫХОД' : danger > 0.5 ? 'ТРЕВОГА' : 'ПОИСК', 24, 484);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(156, 248, 192, 0.76)';
+      ctx.fillText('46м', 488, 484);
+    }
 
     radarTex.needsUpdate = true;
   };
@@ -1193,9 +1260,9 @@ export function createPlayerBody(): PlayerBodyRig {
         _armIK.rightWristRoot = _rightWristTarget;
       } else if (flashlightDeploy > 0.03) {
         _rightWristTarget.set(
-          0.25 + bobX + flHideEase * 0.06,
-          1.485 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
-          -0.27 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          0.23 + bobX + flHideEase * 0.06,
+          1.495 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
+          -0.315 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.rightWristRoot = _rightWristTarget;
         heldBolt.visible = false;
@@ -1204,36 +1271,37 @@ export function createPlayerBody(): PlayerBodyRig {
         heldBolt.visible = false;
       }
 
-      // Right hand orientation: classic handshake fist wrapping tightly around forward-pointing flashlight barrel
-      _rightFingersDir.set(-0.24, 0.14 + pitchFollow * 0.32, -0.96).normalize();
-      _rightPalmNormal.set(-0.96, 0.08, 0.26).normalize();
+      // Right hand orientation: overhand/patrol fist wrapping naturally OVER the flashlight barrel
+      // (+Y fingers curl around +X directly into +Z palm!)
+      _rightFingersDir.set(-0.22, 0.86 + pitchFollow * 0.18, -0.46).normalize();
+      _rightPalmNormal.set(-0.90, 0.34, 0.26).normalize();
       _armIK.rightFingersDirRoot = _rightFingersDir;
       _armIK.rightPalmNormalRoot = _rightPalmNormal;
 
-      // Left wrist IK target: raises CRT «МД-13» radar flat in front of left palm facing the player
+      // Left wrist IK target: raised cleanly higher so the entire CRT «МД-13» screen is easy to read on phones
       if (radarDeploy > 0.03) {
         _leftWristTarget.set(
-          -0.20 + bobX * 0.7 - radHideEase * 0.06,
-          1.475 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
-          -0.27 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          -0.215 + bobX * 0.7 - radHideEase * 0.06,
+          1.535 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
+          -0.335 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
         _armIK.leftWristRoot = null;
       }
 
-      // Left hand orientation: palm flat against the back of the «МД-13» casing, fingers up, thumb gripping left bumper
-      _leftFingersDir.set(0.08, 0.94, -0.32 - pitchFollow * 0.25).normalize();
-      _leftPalmNormal.set(0.32, 0.28, 0.90).normalize();
+      // Left hand orientation: flat palm bracing the BACK casing of «МД-13», fingers angled cleanly behind (zero top clipping!)
+      _leftFingersDir.set(0.26, 0.88, -0.38 - pitchFollow * 0.18).normalize();
+      _leftPalmNormal.set(0.28, 0.24, 0.93).normalize();
       _armIK.leftFingersDirRoot = _leftFingersDir;
       _armIK.leftPalmNormalRoot = _leftPalmNormal;
 
-      _rightPole.set(0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
-      _leftPole.set(-0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
+      _rightPole.set(0.42, Math.max(0.42, 1.14 - crouchDrop * 0.78), 0.08);
+      _leftPole.set(-0.42, Math.max(0.42, 1.16 - crouchDrop * 0.78), 0.08);
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
-      _armIK.rightGripCurl = throwing ? 1.08 : 0.94;
-      _armIK.leftGripCurl = 0.54;
+      _armIK.rightGripCurl = throwing ? 1.08 : 0.92;
+      _armIK.leftGripCurl = 0.06;
 
       // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
       sanyaRigCtrl.applyPose(
@@ -1253,7 +1321,7 @@ export function createPlayerBody(): PlayerBodyRig {
       root.updateMatrixWorld(true);
       root.getWorldQuaternion(_rootWorldQInv).invert();
 
-      // Seat heavy Soviet flashlight barrel dead-center inside Billy's curled right palm cavity
+      // Seat heavy Soviet flashlight barrel snugly inside Billy's curled right palm cavity
       flGroup.visible = !throwing && flashlightDeploy > 0.03;
       if (
         flGroup.visible &&
@@ -1266,19 +1334,20 @@ export function createPlayerBody(): PlayerBodyRig {
         _handAxisX.set(1, 0, 0).applyQuaternion(_handLocalQ);
         _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
         _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
+        flGroup.scale.setScalar(0.94);
         flGroup.position
           .copy(_propLocal)
-          .addScaledVector(_handAxisY, 0.082)
-          .addScaledVector(_handAxisZ, 0.044)
-          .addScaledVector(_handAxisX, 0.006);
+          .addScaledVector(_handAxisY, 0.068)
+          .addScaledVector(_handAxisZ, 0.030)
+          .addScaledVector(_handAxisX, -0.008);
         flGroup.rotation.set(
-          THREE.MathUtils.clamp(pitch * 0.45, -0.34, 0.38) + (sprinting ? -0.14 : 0) + Math.sin(bobPhase) * 0.028 * moveFactor,
-          0.14 + bobX * 0.9,
-          0.04,
+          0.04 + THREE.MathUtils.clamp(pitch * 0.42, -0.32, 0.36) + (sprinting ? -0.14 : 0) + Math.sin(bobPhase) * 0.025 * moveFactor,
+          0.20 + bobX * 0.9,
+          0.02,
         );
       }
 
-      // Rest live Soviet CRT radar «МД-13» flush against Billy's left palm center (zero gap or wrist clipping!)
+      // Rest live Soviet CRT radar «МД-13» cleanly against Billy's flat left palm center (zero clipping through top!)
       radarPropGroup.visible = radarDeploy > 0.03;
       if (
         radarPropGroup.visible &&
@@ -1290,19 +1359,19 @@ export function createPlayerBody(): PlayerBodyRig {
         _handLocalQ.copy(_rootWorldQInv).multiply(_handWorldQ);
         _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
         _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
-        const rScale = 0.74;
+        const rScale = 0.80;
         radarPropGroup.scale.setScalar(rScale);
         radarPropGroup.rotation.set(
-          -0.22 + THREE.MathUtils.clamp(pitch * 0.35, -0.22, 0.22) - (sprinting ? 0.12 : 0) + Math.sin(bobPhase) * 0.02 * moveFactor,
-          0.32 - bobX * 0.75,
-          -0.04,
+          -0.14 + THREE.MathUtils.clamp(pitch * 0.3, -0.2, 0.2) - (sprinting ? 0.1 : 0) + Math.sin(bobPhase) * 0.018 * moveFactor,
+          0.28 - bobX * 0.7,
+          -0.02,
         );
-        // Offset by radarBody's local center (0.015, 0.015, -0.015) so the casing backplate sits flush on the palm!
+        // Offset by radarBody's local center (0.015, 0.015, -0.015) so the casing backplate sits flush in front of the palm!
         _propOffset.set(0.015 * rScale, 0.015 * rScale, -0.015 * rScale).applyEuler(radarPropGroup.rotation);
         radarPropGroup.position
           .copy(_propLocal)
-          .addScaledVector(_handAxisY, 0.072)
-          .addScaledVector(_handAxisZ, 0.034)
+          .addScaledVector(_handAxisY, 0.082)
+          .addScaledVector(_handAxisZ, 0.038)
           .sub(_propOffset);
       }
 
@@ -1350,14 +1419,14 @@ export function createPlayerBody(): PlayerBodyRig {
 
       leftRadarRig.visible = radarDeploy > 0.02;
       leftRadarRig.position.set(
-        -0.275 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04,
-        -0.252 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.055 : 0) - crouchAmount * 0.07 - radHideEase * 0.36 - throwDip * 0.05,
-        -0.43 + crouchAmount * 0.04 + radHideEase * 0.18,
+        -0.255 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04,
+        -0.172 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.05 : 0) - crouchAmount * 0.07 - radHideEase * 0.36 - throwDip * 0.05,
+        -0.395 + crouchAmount * 0.04 + radHideEase * 0.18,
       );
       leftRadarRig.rotation.set(
-        -0.26 - (sprinting ? 0.22 : 0) - crouchAmount * 0.06 + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
-        0.42 - bobX * 0.8 + radHideEase * 0.48,
-        -0.08 + radHideEase * 0.34,
+        -0.16 - (sprinting ? 0.18 : 0) - crouchAmount * 0.06 + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
+        0.34 - bobX * 0.8 + radHideEase * 0.48,
+        -0.04 + radHideEase * 0.34,
       );
 
       throwHandRig.visible = throwing;
@@ -1405,11 +1474,17 @@ export function createPlayerBody(): PlayerBodyRig {
       }
     }
 
-    // Throttle handheld CRT radar canvas texture uploads (~20 Hz) to cut GPU upload stalls
+    // Throttle handheld CRT radar canvas texture uploads (~20 Hz), but redraw instantly on mode/power switch or restart
     const radarActive = usingSanyaModel ? radarPropGroup.visible : leftRadarRig.visible;
     const radarInterval = isTouchSanya ? 0.09 : 0.05;
-    if (radarActive && time - lastRadarDrawTime >= radarInterval) {
+    const feedDenisOnly = Boolean(radarFeed?.denisOnly);
+    const feedPowerOn = Boolean(radarFeed?.powerRestored);
+    const forceRadarRedraw =
+      time < lastRadarDrawTime || feedDenisOnly !== lastDenisOnly || feedPowerOn !== lastPowerOn;
+    if (radarActive && (forceRadarRedraw || time - lastRadarDrawTime >= radarInterval)) {
       lastRadarDrawTime = time;
+      lastDenisOnly = feedDenisOnly;
+      lastPowerOn = feedPowerOn;
       drawRadarScreen(time, radarFeed);
     }
     const danger = radarFeed?.danger ?? 0;
@@ -1427,6 +1502,11 @@ export function createPlayerBody(): PlayerBodyRig {
     isTouchHardware = false,
   ) => {
     isTouchSanya = isTouchHardware;
+    if (isTouchHardware) {
+      radarTex.generateMipmaps = false;
+      radarTex.minFilter = THREE.LinearFilter;
+      radarTex.needsUpdate = true;
+    }
     if (loadedSanyaScene) {
       sanyaAnchor.clear();
       disposeObjectSubtree(loadedSanyaScene);

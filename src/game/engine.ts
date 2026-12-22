@@ -310,6 +310,8 @@ export class FactoryGameEngine {
   private hudEmitAccum = 0;
   private radarSweepAngle = 0;
   private radarMode: 'radar' | 'map' = 'radar';
+  private radarTargetMode: 'all' | 'denis' = 'all';
+  private denisPatrolCounter = 0;
   private mapExpanded = false;
   private pointerLocked = false;
   private bestTimeSeconds: number | null = null;
@@ -507,7 +509,6 @@ export class FactoryGameEngine {
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 0;
-  private shadowFrameCounter = 0;
   private lastShadowPhase: GamePhase | null = null;
   private particleUpdateAccum = 0;
   private cachedRadarBlips: RadarBlip[] = [];
@@ -554,45 +555,46 @@ export class FactoryGameEngine {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl &&
+      !this.isTouchHardware &&
       this.settings.shadowsEnabled &&
-      (this.isTouchHardware ? this.settings.quality === 'high' : this.settings.quality !== 'low');
+      this.settings.quality !== 'low';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene + thick atmospheric Soviet night industrial gloom
+    // Scene + atmospheric Soviet night industrial gloom (brightened so lamps clearly read)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060708);
-    this.scene.fog = new THREE.FogExp2(0x060708, 0.023);
+    this.scene.background = new THREE.Color(0x090b0d);
+    this.scene.fog = new THREE.FogExp2(0x090b0d, 0.02);
 
-    // Custom moody night industrial PMREM map (subtle specular glints without brightening dark rooms)
+    // Custom moody night industrial PMREM map (subtle specular glints without crushing midtones)
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.28;
+      this.scene.environmentIntensity = 0.42;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
 
     // Camera
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 190);
+    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 160);
     this.scene.add(this.camera);
 
-    // Deep chiaroscuro dim pale-yellow industrial bounce vs dark shadows so flashlight dominates
-    this.hemiLight = new THREE.HemisphereLight(0x4e4630, 0x16120c, 0.13);
+    // Balanced industrial bounce so rooms stay legible & atmospheric with bright lamp pools
+    this.hemiLight = new THREE.HemisphereLight(0x6e6448, 0x221c14, 0.28);
     this.scene.add(this.hemiLight);
 
-    const moonKey = new THREE.DirectionalLight(0x6e6854, 0.09);
+    const moonKey = new THREE.DirectionalLight(0x887f68, 0.16);
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
-    // Fast dynamic light pool (3 on touch GPUs like iQOO 15R, 5 on desktop!)
+    // Fast dynamic light pool (3 on touch GPUs for smooth mobile FPS, 5 on desktop!)
     const lightPoolCount = this.isTouchHardware ? 3 : 5;
     for (let i = 0; i < lightPoolCount; i++) {
-      const pl = new THREE.PointLight(0xffffff, 0, 22, 1.9);
+      const pl = new THREE.PointLight(0xffffff, 0, 26, 1.48);
       this.scene.add(pl);
       this.dynamicLights.push(pl);
     }
@@ -698,8 +700,9 @@ export class FactoryGameEngine {
     this.flashlight.target.position.set(0, -0.06, -10);
     const allowFlashShadow =
       !this.isSoftwareGl &&
+      !this.isTouchHardware &&
       this.settings.shadowsEnabled &&
-      (this.isTouchHardware ? this.settings.quality === 'high' : this.settings.quality !== 'low');
+      this.settings.quality !== 'low';
     const sm = this.isTouchHardware ? 256 : 512;
     this.flashlight.shadow.mapSize.set(sm, sm);
     this.flashlight.shadow.camera.near = 0.28;
@@ -809,16 +812,16 @@ export class FactoryGameEngine {
   }
 
   private getEasyAmbientBoost(): number {
-    return this.settings.difficulty === 'easy' ? 0.022 : 0;
+    return this.settings.difficulty === 'easy' ? 0.032 : 0;
   }
 
   private applyStageHemiIntensity() {
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.31 + this.getEasyAmbientBoost();
     } else if (this.eastUnlocked || this.powerRestored || this.denisKilled) {
-      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.32 + this.getEasyAmbientBoost();
     } else {
-      this.hemiLight.intensity = 0.14 + this.getEasyAmbientBoost();
+      this.hemiLight.intensity = 0.28 + this.getEasyAmbientBoost();
     }
   }
 
@@ -826,8 +829,8 @@ export class FactoryGameEngine {
     const dpr = window.devicePixelRatio || 1;
     const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25);
     if (this.isTouchHardware) {
-      const base = this.settings.quality === 'low' ? 0.72 : this.settings.quality === 'medium' ? 0.85 : 1.0;
-      return Math.min(1.25, Math.max(0.45, Math.min(base, dpr) * scale));
+      const base = this.settings.quality === 'low' ? 0.62 : this.settings.quality === 'medium' ? 0.72 : 0.85;
+      return Math.min(1.1, Math.max(0.45, Math.min(base, dpr) * scale));
     }
     const base = this.settings.quality === 'low' ? 0.85 : this.settings.quality === 'medium' ? 1.0 : 1.18;
     return Math.min(1.5, Math.max(0.45, Math.min(base, dpr) * scale));
@@ -1065,6 +1068,8 @@ export class FactoryGameEngine {
     this.flashLagY = 0;
     this.footDip = 0;
     this.strafeInput = 0;
+    this.footstepTimer = 0.2;
+    this.audio.stopPlayerFootsteps();
     this.flashWarmup = 0;
     this.actionKickPitch = 0;
     this.flashlight.position.set(0.24, -0.22, -0.64);
@@ -1090,8 +1095,8 @@ export class FactoryGameEngine {
     this.activeNote = null;
     this.subtitle = null;
     this.subtitleTimer = 0;
-    this.scene.fog = new THREE.FogExp2(0x060708, 0.023);
-    this.hemiLight.intensity = 0.13 + this.getEasyAmbientBoost();
+    this.scene.fog = new THREE.FogExp2(0x090b0d, 0.02);
+    this.hemiLight.intensity = 0.28 + this.getEasyAmbientBoost();
     this.hemiLight.color.setHex(0x4e4630);
     this.factory.setTrenchBreak(1.0);
 
@@ -1149,6 +1154,8 @@ export class FactoryGameEngine {
     this.denisPathTimer = 0;
     this.denisAlertTimer = 0;
     this.denisPatrolIdx = 0;
+    this.denisPatrolCounter = 0;
+    this.lastRadarBlipsTime = -1;
     this.denisLineCooldown = 5.0;
     this.denisLunge = 0;
     this.denisDanger = 0;
@@ -1456,12 +1463,12 @@ export class FactoryGameEngine {
 
     // Restore atmosphere & Denis (kept moody & smoky in every act!)
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.scene.fog = new THREE.FogExp2(0x08090c, 0.022);
-      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.scene.fog = new THREE.FogExp2(0x0a0c10, 0.019);
+      this.hemiLight.intensity = 0.31 + this.getEasyAmbientBoost();
       this.hemiLight.color.setHex(0x4e4630);
     } else if (this.eastUnlocked || this.powerRestored) {
-      this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
-      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.scene.fog = new THREE.FogExp2(0x0a0808, 0.02);
+      this.hemiLight.intensity = 0.32 + this.getEasyAmbientBoost();
       this.hemiLight.color.setHex(0x523c30);
     }
 
@@ -1763,6 +1770,13 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
+  public toggleRadarTargetMode() {
+    this.radarTargetMode = this.radarTargetMode === 'all' ? 'denis' : 'all';
+    this.lastRadarBlipsTime = -1;
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
   public toggleMapExpanded() {
     // Only the handheld CRT «МД-13» radar is used in gameplay (HUD minimap/map disabled).
     this.mapExpanded = false;
@@ -1854,8 +1868,9 @@ export class FactoryGameEngine {
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
       this.renderer.setPixelRatio(pr);
       const allowShadow =
+        !this.isTouchHardware &&
         this.settings.shadowsEnabled &&
-        (this.isTouchHardware ? next.quality === 'high' : next.quality !== 'low');
+        next.quality !== 'low';
       this.renderer.shadowMap.enabled = allowShadow;
       this.flashlight.castShadow = allowShadow;
       if (allowShadow) {
@@ -2026,6 +2041,10 @@ export class FactoryGameEngine {
       if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
         this.radarEquipped = !this.radarEquipped;
         this.audio.playFlashlightClick();
+      }
+    } else if (e.code === 'KeyT') {
+      if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
+        this.toggleRadarTargetMode();
       }
     } else if (e.code === 'KeyQ') {
       this.throwBolt();
@@ -2435,8 +2454,8 @@ export class FactoryGameEngine {
       this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
       this.audio.playBreakerClunk();
       this.audio.playBlastDoorOpen();
-      this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
-      this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+      this.scene.fog = new THREE.FogExp2(0x0a0808, 0.02);
+      this.hemiLight.intensity = 0.32 + this.getEasyAmbientBoost();
       this.hemiLight.color.setHex(0x523c30);
       this.showSubtitle('Завод', BLAST_DOORS_OPEN_LINE, false);
       this.saveProgress();
@@ -2592,8 +2611,8 @@ export class FactoryGameEngine {
         });
         this.audio.playGearMechanism();
         this.audio.playBlastDoorOpen();
-        this.scene.fog = new THREE.FogExp2(0x060505, 0.024);
-        this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+        this.scene.fog = new THREE.FogExp2(0x0a0808, 0.02);
+        this.hemiLight.intensity = 0.32 + this.getEasyAmbientBoost();
         this.hemiLight.color.setHex(0x523c30);
         // Bring Denis straight back into the chase right behind the player!
         const reenter = this.map.cellToWorld(32.5, 15.5);
@@ -2602,6 +2621,8 @@ export class FactoryGameEngine {
           this.denisZ = reenter.z;
         }
         this.denisPatrolIdx = 0;
+        this.denisPatrolCounter = 0;
+        this.lastRadarBlipsTime = -1;
         this.alertDenis(this.playerX, this.playerZ, true);
         this.showSubtitle('Завод', EAST_UNLOCKED_LINE, true);
         this.saveProgress();
@@ -3002,8 +3023,15 @@ export class FactoryGameEngine {
 
   private pickNextPatrolTarget() {
     const pool = this.eastUnlocked ? this.map.eastPatrolPoints : this.map.patrolPoints;
-    // Objective-weighted patrol: bias slightly toward the sector closest to the player so tension stays high without teleporting
-    if (pool.length > 2 && Math.random() < 0.58) {
+    this.denisPatrolCounter++;
+    // Every 3rd patrol leg explicitly sweeps one of the 9 newer side compartments so Denis visibly visits them all!
+    const sideStartIdx = this.eastUnlocked ? 8 : 16;
+    const hasSideRooms = pool.length > sideStartIdx;
+    if (hasSideRooms && this.denisPatrolCounter % 3 === 0) {
+      const sideCount = pool.length - sideStartIdx;
+      this.denisPatrolIdx = sideStartIdx + ((Math.floor(this.denisPatrolCounter / 3) - 1) % sideCount);
+    } else if (pool.length > 2 && Math.random() < 0.56) {
+      // Objective-weighted patrol: bias slightly toward the sector closest to the player so tension stays high without teleporting
       let bestIdx = (this.denisPatrolIdx + 1) % pool.length;
       let bestScore = Infinity;
       for (let i = 0; i < pool.length; i++) {
@@ -3011,8 +3039,8 @@ export class FactoryGameEngine {
         const w = this.map.cellToWorld(pool[i].cx, pool[i].cz);
         const distPlayer = Math.hypot(w.x - this.playerX, w.z - this.playerZ);
         const distDenis = Math.hypot(w.x - this.denisX, w.z - this.denisZ);
-        // Prefer reachable waypoints roughly 9..28m from player (sweeping across their wing)
-        const score = Math.abs(distPlayer - 16) + distDenis * 0.18 + Math.random() * 14;
+        const sideBonus = i >= sideStartIdx ? -4.5 : 0;
+        const score = Math.abs(distPlayer - 17) + distDenis * 0.14 + Math.random() * 14 + sideBonus;
         if (score < bestScore) {
           bestScore = score;
           bestIdx = i;
@@ -3075,8 +3103,8 @@ export class FactoryGameEngine {
       }
     });
     this.audio.playBlastDoorOpen();
-    this.scene.fog = new THREE.FogExp2(0x060405, 0.024);
-    this.hemiLight.intensity = 0.15 + this.getEasyAmbientBoost();
+    this.scene.fog = new THREE.FogExp2(0x0a0708, 0.02);
+    this.hemiLight.intensity = 0.3 + this.getEasyAmbientBoost();
     this.hemiLight.color.setHex(0x4a2e2c);
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
@@ -3925,37 +3953,47 @@ export class FactoryGameEngine {
           this.playerZ = fixedP.z;
         }
         actualMovedDist = Math.hypot(this.playerX - startX, this.playerZ - startZ);
-
-        this.headBobPhase += dt * (this.sprinting ? 13.5 : isCrouch ? 6.8 : 9.6);
-        this.footstepTimer -= dt;
-        if (this.footstepTimer <= 0) {
-          this.footstepTimer = this.sprinting ? 0.28 : isCrouch ? 0.62 : 0.44;
-          if (!isCrouch) {
-            const inPuddle = this.factory.puddleZones.some(
-              (pz) =>
-                Math.abs(this.playerX - pz.x) < pz.rx &&
-                Math.abs(this.playerZ - pz.z) < pz.rz,
-            );
-            const onGrate = this.factory.grateZones.some(
-              (gz) =>
-                Math.abs(this.playerX - gz.x) < gz.rx &&
-                Math.abs(this.playerZ - gz.z) < gz.rz,
-            );
-            if (inPuddle) {
-              this.audio.playPuddleSplash(this.sprinting);
-              this.noiseLevel = Math.max(this.noiseLevel, this.sprinting ? 0.98 : 0.68);
-              if (this.sprinting) this.alertDenis(this.playerX, this.playerZ, false);
-            } else if (onGrate) {
-              this.audio.playGrateClank(this.sprinting);
-              this.noiseLevel = Math.max(this.noiseLevel, this.sprinting ? 0.94 : 0.64);
-              if (this.sprinting) this.alertDenis(this.playerX, this.playerZ, false);
-            } else {
-              this.audio.playFootstep(false, 1, this.sprinting);
+        const instSpeed = dt > 1e-4 ? actualMovedDist / dt : 0;
+        if (instSpeed > 0.35) {
+          this.headBobPhase += dt * (this.sprinting ? 13.5 : isCrouch ? 6.8 : 9.6);
+          this.footstepTimer -= dt;
+          if (this.footstepTimer <= 0) {
+            this.footstepTimer = this.sprinting ? 0.28 : isCrouch ? 0.62 : 0.44;
+            if (!isCrouch) {
+              const inPuddle = this.factory.puddleZones.some(
+                (pz) =>
+                  Math.abs(this.playerX - pz.x) < pz.rx &&
+                  Math.abs(this.playerZ - pz.z) < pz.rz,
+              );
+              const onGrate = this.factory.grateZones.some(
+                (gz) =>
+                  Math.abs(this.playerX - gz.x) < gz.rx &&
+                  Math.abs(this.playerZ - gz.z) < gz.rz,
+              );
+              if (inPuddle) {
+                this.audio.playPuddleSplash(this.sprinting);
+                this.noiseLevel = Math.max(this.noiseLevel, this.sprinting ? 0.98 : 0.68);
+                if (this.sprinting) this.alertDenis(this.playerX, this.playerZ, false);
+              } else if (onGrate) {
+                this.audio.playGrateClank(this.sprinting);
+                this.noiseLevel = Math.max(this.noiseLevel, this.sprinting ? 0.94 : 0.64);
+                if (this.sprinting) this.alertDenis(this.playerX, this.playerZ, false);
+              } else {
+                this.audio.playFootstep(false, 1, this.sprinting);
+              }
+              // Weighty grounded step dip
+              this.footDip = this.sprinting ? 0.048 : 0.018;
             }
-            // Weighty grounded step dip
-            this.footDip = this.sprinting ? 0.048 : 0.018;
           }
+        } else {
+          // Blocked by a wall/corner or barely moving: cut active step & reset timer to avoid phantom steps
+          this.audio.stopPlayerFootsteps();
+          this.footstepTimer = Math.max(this.footstepTimer, 0.2);
         }
+      } else {
+        // Player stopped cleanly in place: fade out ringing step sample immediately & prevent stale timer fire
+        this.audio.stopPlayerFootsteps();
+        this.footstepTimer = Math.max(this.footstepTimer, 0.2);
       }
       this.playerMoveSpeed = dt > 1e-4 ? Math.min(SPRINT_SPEED, actualMovedDist / dt) : 0;
 
@@ -3983,8 +4021,8 @@ export class FactoryGameEngine {
         this.audio.playDoorSlam();
         this.denisDanger = 0;
         this.denisState = 'patrol';
-        this.scene.fog = new THREE.FogExp2(0x08090c, 0.022);
-        this.hemiLight.intensity = 0.16 + this.getEasyAmbientBoost();
+        this.scene.fog = new THREE.FogExp2(0x0a0c10, 0.019);
+        this.hemiLight.intensity = 0.31 + this.getEasyAmbientBoost();
         this.hemiLight.color.setHex(0x4e4630);
         this.showSubtitle('Завод', PUZZLE_LOCKED_IN_LINE, false);
         this.saveProgress();
@@ -4142,7 +4180,11 @@ export class FactoryGameEngine {
       : 0;
     const showHandheldRadar = this.radarEquipped && !this.mapExpanded;
     if (showHandheldRadar && this.phase === 'playing') {
-      if (this.lastRadarBlipsTime < 0 || this.simTime - this.lastRadarBlipsTime >= 0.08) {
+      if (
+        this.lastRadarBlipsTime < 0 ||
+        this.simTime < this.lastRadarBlipsTime ||
+        this.simTime - this.lastRadarBlipsTime >= 0.08
+      ) {
         this.lastRadarBlipsTime = this.simTime;
         this.cachedRadarBlips = this.buildRadarBlips();
       }
@@ -4165,6 +4207,7 @@ export class FactoryGameEngine {
         danger: this.denisDanger,
         denisDist: Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
         powerRestored: this.powerRestored,
+        denisOnly: this.radarTargetMode === 'denis',
       },
       showHandheldRadar,
       throwProgress,
@@ -4180,10 +4223,10 @@ export class FactoryGameEngine {
     const cz = this.camera.position.z;
     const isTouch = this.isTouchHardware;
 
-    // Tighten camera.far indoors where FogExp2(0.032+) reduces visibility below 0.2%
+    // Tighten camera.far indoors (including spawn lobby!) so long north sightline stops drawing the whole factory
     const wantsWideFar =
-      this.phase === 'menu' || this.phase === 'cutscene' || cz > this.map.gate.z - 22;
-    const desiredFar = wantsWideFar ? 120 : isTouch ? 62 : 78;
+      this.phase === 'menu' || this.phase === 'cutscene' || cz > this.map.gate.z + 1.5;
+    const desiredFar = wantsWideFar ? 112 : isTouch ? 48 : 74;
     if (this.camera.far !== desiredFar) {
       this.camera.far = desiredFar;
       this.camera.updateProjectionMatrix();
@@ -4207,16 +4250,18 @@ export class FactoryGameEngine {
       }
     }
 
-    const lightUpdateDist2 = 48 * 48;
-    const fxVisDist2 = isTouch ? 26 * 26 : 40 * 40;
+    const lightUpdateDist2 = isTouch ? 36 * 36 : 48 * 48;
+    const fxVisDist2 = isTouch ? 18 * 18 : 38 * 38;
+    const coneVisDist2 = isTouch ? 12 * 12 : 28 * 28;
     for (const entry of this.factory.animatedLights) {
       // Truly hide distant volumetric cones, bulb halos & floor pools instead of leaving them visible!
       const lx = entry.x - cx;
       const lz = entry.z - cz;
       const d2 = lx * lx + lz * lz;
       const fxVis = d2 <= fxVisDist2;
+      const coneVis = d2 <= coneVisDist2;
       if (entry.haloObj && entry.haloObj.visible !== fxVis) entry.haloObj.visible = fxVis;
-      if (entry.coneObj && entry.coneObj.visible !== fxVis) entry.coneObj.visible = fxVis;
+      if (entry.coneObj && entry.coneObj.visible !== coneVis) entry.coneObj.visible = coneVis;
       if (entry.poolObj && entry.poolObj.visible !== fxVis) entry.poolObj.visible = fxVis;
       if (d2 > lightUpdateDist2) continue;
       if (entry.kind === 'emergency' || entry.kind === 'gate') {
@@ -4273,24 +4318,26 @@ export class FactoryGameEngine {
           }
 
           // Diegetic Denis EMF brownout: overhead ceiling tubes nervously sag & die as he walks underneath
-          const ddx = entry.x - this.denisX;
-          const ddz = entry.z - this.denisZ;
-          const dDist2 = ddx * ddx + ddz * ddz;
           let emfDrop = 1.0;
-          if (!this.denisKilled && dDist2 < 12 * 12) {
-            const prox = 1 - Math.sqrt(dDist2) / 12;
-            const stutter =
-              Math.sin(this.simTime * (28 + prox * 26) + entry.flickerSeed) *
-              Math.sin(this.simTime * 14.3);
-            if (stutter > 0.58 - prox * 0.42) emfDrop = 0.05;
-            else emfDrop = 1.0 - prox * 0.38;
+          if (!this.denisKilled && (fxVis || !isTouch)) {
+            const ddx = entry.x - this.denisX;
+            const ddz = entry.z - this.denisZ;
+            const dDist2 = ddx * ddx + ddz * ddz;
+            if (dDist2 < 12 * 12) {
+              const prox = 1 - Math.sqrt(dDist2) / 12;
+              const stutter =
+                Math.sin(this.simTime * (28 + prox * 26) + entry.flickerSeed) *
+                Math.sin(this.simTime * 14.3);
+              if (stutter > 0.58 - prox * 0.42) emfDrop = 0.05;
+              else emfDrop = 1.0 - prox * 0.38;
+            }
           }
           const drop = flickerFactor * emfDrop;
-          const mult = this.powerRestored ? 1.12 : 1.0;
+          const mult = this.powerRestored ? 1.18 : 1.05;
           entry.currentIntensity = entry.baseIntensity * drop * mult;
           entry.currentColor = entry.color;
-          const visMult = THREE.MathUtils.clamp(drop, 0.03, 1.0) * (this.powerRestored ? 1.08 : 1.0);
-          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 1.45 : drop > 0.2 ? 0.5 : 0.06) * mult;
+          const visMult = THREE.MathUtils.clamp(drop, 0.04, 1.0) * (this.powerRestored ? 1.14 : 1.0);
+          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 3.5 : drop > 0.2 ? 1.4 : 0.12) * mult;
           if (entry.haloMat && entry.baseHaloOpacity !== undefined) {
             entry.haloMat.opacity = entry.baseHaloOpacity * visMult;
           }
@@ -4336,10 +4383,10 @@ export class FactoryGameEngine {
           pl.color.setHex(e.currentColor);
           pl.intensity = e.currentIntensity;
           pl.distance = e.distance;
-        } else {
+        } else if (pl.intensity !== 0) {
           pl.intensity = 0;
         }
-      } else {
+      } else if (pl.intensity !== 0) {
         pl.intensity = 0;
       }
     }
@@ -4561,10 +4608,14 @@ export class FactoryGameEngine {
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
 
-    // Slow drifting industrial floor smoke & mist haze (REAL visible=false culling prevents TBDR overdraw!)
-    const smokeCullSq = isTouch ? 24 * 24 : 38 * 38;
+    // Slow drifting industrial floor smoke & mist haze (skip every odd sprite on mobile TBDR GPUs to stop 9x overdraw at spawn!)
+    const smokeCullSq = isTouch ? 18 * 18 : 38 * 38;
     for (let i = 0; i < this.factory.smokeSprites.length; i++) {
       const sm = this.factory.smokeSprites[i];
+      if (isTouch && (i & 1) === 1) {
+        if (sm.sprite.visible) sm.sprite.visible = false;
+        continue;
+      }
       const dx = sm.ox - cx;
       const dz = sm.oz - cz;
       const vis = dx * dx + dz * dz <= smokeCullSq;
@@ -4857,6 +4908,10 @@ export class FactoryGameEngine {
     const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
     if (!this.denisKilled) {
       project(this.denisX, this.denisZ, 'denis', Math.max(0.45, 1 - denisDist / 90));
+    }
+
+    if (this.radarTargetMode === 'denis') {
+      return blips;
     }
 
     if (!this.powerRestored) {
@@ -5187,6 +5242,7 @@ export class FactoryGameEngine {
           ? this.lastDescentFrame
           : null,
       radarMode: this.radarMode,
+      radarTargetMode: this.radarTargetMode,
       mapExpanded: this.mapExpanded,
       radarBlips: this.emptyBlips,
       radarSweepAngle: this.radarSweepAngle,
@@ -5866,22 +5922,18 @@ export class FactoryGameEngine {
     const flashActive = this.flashlight.intensity > 0.01;
     this.flashlight.visible = flashActive;
     if (this.renderer.shadowMap.enabled) {
-      this.shadowFrameCounter = (this.shadowFrameCounter + 1) % 18;
       const camMoved =
         (this.camera.position.x - this.lastShadowX) ** 2 +
           (this.camera.position.z - this.lastShadowZ) ** 2 >
-          0.01 ||
-        Math.abs(this.yaw - this.lastShadowYaw) > 0.028 ||
-        Math.abs(this.pitch - this.lastShadowPitch) > 0.028;
+          0.025 ||
+        Math.abs(this.yaw - this.lastShadowYaw) > 0.045 ||
+        Math.abs(this.pitch - this.lastShadowPitch) > 0.045;
       const denisMoved =
         !this.denisKilled &&
         (this.denisX - this.lastShadowDenisX) ** 2 +
           (this.denisZ - this.lastShadowDenisZ) ** 2 >
-          0.09;
-      if (
-        this.lastShadowPhase !== this.phase ||
-        (flashActive && (camMoved || denisMoved || this.shadowFrameCounter === 0))
-      ) {
+          0.16;
+      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved))) {
         this.lastShadowPhase = this.phase;
         this.lastShadowX = this.camera.position.x;
         this.lastShadowZ = this.camera.position.z;

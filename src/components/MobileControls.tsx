@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flashlight, Hand, PersonStanding, Target, Volume2, Wind, Zap } from 'lucide-react';
+import { Flashlight, Hand, PersonStanding, Radar, Target, Volume2, Wind, Zap } from 'lucide-react';
 import type { GameHudState } from '../game/types';
 
 interface MobileControlsProps {
@@ -13,6 +13,7 @@ interface MobileControlsProps {
   onFlashlight: () => void;
   onCrouch: () => void;
   onShout: () => void;
+  onToggleRadarTarget: () => void;
 }
 
 const MAX_RADIUS = 48;
@@ -46,6 +47,7 @@ export function MobileControls({
   onFlashlight,
   onCrouch,
   onShout,
+  onToggleRadarTarget,
 }: MobileControlsProps) {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -349,8 +351,34 @@ export function MobileControls({
           </div>
         ) : (
           <div className="flex flex-col items-end gap-2.5">
-            {/* Upper utility row: Bolt + Shout */}
+            {/* Upper utility row: Radar mode + Bolt + Shout */}
             <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  pulseHaptic(8);
+                  onToggleRadarTarget();
+                }}
+                onTouchMove={swallowMove}
+                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                style={{
+                  backgroundColor:
+                    hud.radarTargetMode === 'denis' ? 'rgba(184, 42, 34, 0.52)' : 'rgba(6, 9, 12, 0.66)',
+                  borderColor:
+                    hud.radarTargetMode === 'denis' ? '#f06e5c' : 'rgba(125, 232, 168, 0.45)',
+                  color: hud.radarTargetMode === 'denis' ? '#ffe0d9' : '#b2f5ca',
+                  boxShadow:
+                    hud.radarTargetMode === 'denis' ? '0 0 14px rgba(240, 110, 92, 0.45)' : 'none',
+                }}
+                aria-pressed={hud.radarTargetMode === 'denis'}
+                aria-label="Режим радара: только Денис"
+              >
+                <Radar className="w-4.5 h-4.5" />
+                <span className="text-[8px] font-mono-num leading-none mt-0.5">
+                  {hud.radarTargetMode === 'denis' ? 'Денис' : 'Все'}
+                </span>
+              </button>
               <button
                 type="button"
                 onTouchStart={(e) => {

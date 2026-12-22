@@ -420,7 +420,7 @@ export function GameHud({
             className="mt-6 text-xs text-[#e6ddd0]/70"
             style={{ textShadow: shadowText }}
           >
-            Нажмите для обзора мышью · R — радар
+            Нажмите для обзора мышью · R — радар · T — Денис
           </div>
         )}
       </div>
@@ -432,37 +432,19 @@ export function GameHud({
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
           {hud.subtitle && (
             <div
-              className={`max-w-xl px-4 sm:px-5 py-1.5 text-center ${isTouch ? 'mb-28 max-w-[66vw]' : 'mb-1'}`}
+              className="fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-white text-[12px] sm:text-[13px] leading-snug max-w-[78vw] sm:max-w-xl px-2"
               style={{
-                background: 'linear-gradient(to right, transparent, rgba(7,9,11,0.72) 18%, rgba(7,9,11,0.72) 82%, transparent)',
-                borderBottom: hud.subtitle.urgent
-                  ? '1px solid rgba(184,50,40,0.65)'
-                  : '1px solid rgba(230,221,208,0.18)',
-                textShadow: shadowText,
+                bottom: 'max(0.65rem, env(safe-area-inset-bottom))',
+                textShadow: '0 1px 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.8)',
               }}
             >
-              <span
-                className="text-xs font-medium mr-1.5"
-                style={{
-                  color:
-                    hud.subtitle.speaker === 'Монстр Денис'
-                      ? '#d4493b'
-                      : hud.subtitle.speaker === 'Денчик'
-                      ? '#d4826e'
-                      : hud.subtitle.speaker === 'Саня'
-                      ? '#69b88a'
-                      : '#c49650',
-                }}
-              >
-                {hud.subtitle.speaker}:
-              </span>
-              <span className="text-xs sm:text-sm text-[#e6ddd0]">{hud.subtitle.text}</span>
+              {hud.subtitle.text}
             </div>
           )}
 
           {!isTouch && settings.showKeyHints && (
             <div
-              className="hidden lg:flex items-center gap-2.5 text-[11px] text-[#8f969c]/80"
+              className={`hidden lg:flex items-center gap-2.5 text-[11px] text-[#8f969c]/80 transition-opacity duration-150 ${hud.subtitle ? 'opacity-0' : 'opacity-100'}`}
               style={{ textShadow: shadowText }}
             >
               <span>WASD</span>
@@ -474,6 +456,8 @@ export function GameHud({
               <span>Q болт</span>
               <span aria-hidden="true">·</span>
               <span>R радар</span>
+              <span aria-hidden="true">·</span>
+              <span>T Денис</span>
             </div>
           )}
         </div>

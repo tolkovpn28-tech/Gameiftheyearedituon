@@ -74,6 +74,7 @@ const INITIAL_HUD: GameHudState = {
   subtitle: null,
   cutscene: null,
   radarMode: 'radar',
+  radarTargetMode: 'all',
   mapExpanded: false,
   radarBlips: [],
   radarSweepAngle: 0,
@@ -309,6 +310,7 @@ export default function App() {
         onFlashlight={() => engineRef.current?.toggleFlashlight()}
         onCrouch={() => engineRef.current?.toggleCrouch()}
         onShout={() => engineRef.current?.triggerShout()}
+        onToggleRadarTarget={() => engineRef.current?.toggleRadarTargetMode()}
       />
 
       {/* Menu, Pause, Settings, Caught, Escaped */}

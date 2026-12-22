@@ -955,58 +955,58 @@ export function createFactoryMap(): FactoryMapData {
   // Dynamic & atmospheric light fixtures across every wing:
   // Deep dark horror atmosphere + dim pale washed-out yellow lamps everywhere + ONLY a few flickering lamps!
   const lights: LightFixtureDef[] = [
-    // Южная проходная (dim pale yellow tubes + pulsing red exit beacon)
-    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xc92c22, intensity: 4.8, distance: 10.5, flickerSpeed: 3.1, flickerSeed: 0.4 },
-    { ...cellToWorld(12.2, 29.5), y: 5.8, kind: 'fluorescent', color: 0xc4b584, intensity: 2.3, distance: 9.0, flickerSpeed: 10.4, flickerSeed: 1.2 },
-    { ...cellToWorld(16.8, 29.5), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 4.8, flickerSeed: 3.4, flicker: true },
-    { ...cellToWorld(14.5, 28.0), y: 6.0, kind: 'fluorescent', color: 0xc8b888, intensity: 2.6, distance: 9.8, flickerSpeed: 9.2, flickerSeed: 1.7 },
-    { ...cellToWorld(14.5, 25.0), y: 6.0, kind: 'fluorescent', color: 0xb8a876, intensity: 2.4, distance: 9.2, flickerSpeed: 11.6, flickerSeed: 5.6 },
-    // Главный цех (dim pale yellow industrial bays + muted furnace ember pockets)
-    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xd9561a, intensity: 10.5, distance: 13.0, flickerSpeed: 7.4, flickerSeed: 2.1 },
-    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xd95c20, intensity: 10.5, distance: 13.0, flickerSpeed: 6.9, flickerSeed: 4.8 },
-    { ...cellToWorld(14.5, 22.0), y: 8.6, kind: 'fluorescent', color: 0xc2b282, intensity: 3.0, distance: 11.5, flickerSpeed: 8.4, flickerSeed: 2.9 },
-    { ...cellToWorld(14.5, 19.5), y: 8.6, kind: 'fluorescent', color: 0xc6b686, intensity: 3.2, distance: 11.8, flickerSpeed: 4.4, flickerSeed: 3.9, flicker: true },
-    { ...cellToWorld(14.5, 14.5), y: 8.6, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.8, distance: 11.2, flickerSpeed: 13.1, flickerSeed: 7.2 },
-    { ...cellToWorld(14.5, 11.5), y: 8.6, kind: 'fluorescent', color: 0xb8a876, intensity: 2.8, distance: 11.2, flickerSpeed: 9.0, flickerSeed: 5.3 },
-    { ...cellToWorld(11.6, 20.5), y: 6.2, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.1, distance: 8.8, flickerSpeed: 10.2, flickerSeed: 6.4 },
-    { ...cellToWorld(17.4, 20.5), y: 6.2, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.1, distance: 8.8, flickerSpeed: 5.8, flickerSeed: 8.1 },
-    { ...cellToWorld(11.6, 15.0), y: 6.2, kind: 'emergency', color: 0xb82b20, intensity: 3.6, distance: 9.5, flickerSpeed: 2.4, flickerSeed: 1.1 },
-    { ...cellToWorld(17.4, 15.0), y: 6.2, kind: 'emergency', color: 0xb82b20, intensity: 3.6, distance: 9.5, flickerSpeed: 2.4, flickerSeed: 4.2 },
-    { ...cellToWorld(11.6, 12.2), y: 6.2, kind: 'fluorescent', color: 0xc2b282, intensity: 2.1, distance: 8.8, flickerSpeed: 14.2, flickerSeed: 9.5 },
-    { ...cellToWorld(17.4, 12.2), y: 6.2, kind: 'fluorescent', color: 0xc2b282, intensity: 2.1, distance: 8.8, flickerSpeed: 6.7, flickerSeed: 10.8 },
-    // Котельная (dim dusty yellow + muted boiler glow)
-    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xd9561a, intensity: 9.5, distance: 12.5, flickerSpeed: 6.8, flickerSeed: 0.8 },
-    { ...cellToWorld(3.4, 12.6), y: 5.8, kind: 'fluorescent', color: 0xc4b07e, intensity: 2.3, distance: 9.0, flickerSpeed: 11.8, flickerSeed: 4.9, flicker: true },
-    { ...cellToWorld(6.5, 12.5), y: 5.8, kind: 'emergency', color: 0xbd2c20, intensity: 3.4, distance: 9.5, flickerSpeed: 2.8, flickerSeed: 2.5 },
-    { ...cellToWorld(6.4, 16.8), y: 5.8, kind: 'fluorescent', color: 0xc0ae7c, intensity: 2.2, distance: 9.0, flickerSpeed: 7.4, flickerSeed: 8.6 },
-    { ...cellToWorld(4.5, 20.5), y: 5.8, kind: 'fluorescent', color: 0xc0ae7c, intensity: 2.4, distance: 9.5, flickerSpeed: 13.5, flickerSeed: 6.1 },
-    // РМЦ (dim pale yellow overhead tubes)
-    { ...cellToWorld(23.0, 12.6), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 8.8, flickerSeed: 11.2 },
-    { ...cellToWorld(25.5, 15.0), y: 5.8, kind: 'fluorescent', color: 0xc8b888, intensity: 2.8, distance: 10.2, flickerSpeed: 10.5, flickerSeed: 0.3, flicker: true },
-    { ...cellToWorld(22.5, 19.5), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.3, distance: 9.2, flickerSpeed: 13.9, flickerSeed: 3.2 },
-    { ...cellToWorld(26.5, 19.2), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 2.1, distance: 8.8, flickerSpeed: 6.1, flickerSeed: 12.4 },
-    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xb8291f, intensity: 3.3, distance: 9.0, flickerSpeed: 3.0, flickerSeed: 5.8 },
-    // Насосная (dim pale yellow damp lamps + red beacon)
-    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0xbfb082, intensity: 2.6, distance: 10.0, flickerSpeed: 9.6, flickerSeed: 1.9 },
-    { ...cellToWorld(6.4, 3.8), y: 5.7, kind: 'fluorescent', color: 0xb8a876, intensity: 2.1, distance: 8.8, flickerSpeed: 12.7, flickerSeed: 13.1 },
-    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xb82a20, intensity: 3.2, distance: 8.8, flickerSpeed: 2.7, flickerSeed: 4.7 },
+    // Южная проходная (warm industrial tubes + pulsing red exit beacon)
+    { ...cellToWorld(14.5, 31.2), y: 5.2, kind: 'gate', color: 0xe6382c, intensity: 10.5, distance: 15.0, flickerSpeed: 3.1, flickerSeed: 0.4 },
+    { ...cellToWorld(12.2, 29.5), y: 5.8, kind: 'fluorescent', color: 0xe6d49c, intensity: 8.5, distance: 14.5, flickerSpeed: 10.4, flickerSeed: 1.2 },
+    { ...cellToWorld(16.8, 29.5), y: 5.8, kind: 'fluorescent', color: 0xdecb92, intensity: 8.2, distance: 14.5, flickerSpeed: 4.8, flickerSeed: 3.4, flicker: true },
+    { ...cellToWorld(14.5, 28.0), y: 6.0, kind: 'fluorescent', color: 0xead8a0, intensity: 9.8, distance: 15.8, flickerSpeed: 9.2, flickerSeed: 1.7 },
+    { ...cellToWorld(14.5, 25.0), y: 6.0, kind: 'fluorescent', color: 0xdcc88c, intensity: 8.8, distance: 14.8, flickerSpeed: 11.6, flickerSeed: 5.6 },
+    // Главный цех (bright industrial overhead bays + glowing furnace ember pockets)
+    { ...cellToWorld(13.0, 15.8), y: 2.35, kind: 'furnace', color: 0xea6422, intensity: 17.5, distance: 18.0, flickerSpeed: 7.4, flickerSeed: 2.1 },
+    { ...cellToWorld(16.0, 15.8), y: 2.35, kind: 'furnace', color: 0xea6b28, intensity: 17.5, distance: 18.0, flickerSpeed: 6.9, flickerSeed: 4.8 },
+    { ...cellToWorld(14.5, 22.0), y: 8.6, kind: 'fluorescent', color: 0xe4d298, intensity: 11.8, distance: 17.8, flickerSpeed: 8.4, flickerSeed: 2.9 },
+    { ...cellToWorld(14.5, 19.5), y: 8.6, kind: 'fluorescent', color: 0xe8d69c, intensity: 12.2, distance: 18.0, flickerSpeed: 4.4, flickerSeed: 3.9, flicker: true },
+    { ...cellToWorld(14.5, 14.5), y: 8.6, kind: 'fluorescent', color: 0xdecb92, intensity: 11.0, distance: 17.2, flickerSpeed: 13.1, flickerSeed: 7.2 },
+    { ...cellToWorld(14.5, 11.5), y: 8.6, kind: 'fluorescent', color: 0xdcc88c, intensity: 11.0, distance: 17.2, flickerSpeed: 9.0, flickerSeed: 5.3 },
+    { ...cellToWorld(11.6, 20.5), y: 6.2, kind: 'fluorescent', color: 0xdecb92, intensity: 7.6, distance: 13.8, flickerSpeed: 10.2, flickerSeed: 6.4 },
+    { ...cellToWorld(17.4, 20.5), y: 6.2, kind: 'fluorescent', color: 0xdecb92, intensity: 7.6, distance: 13.8, flickerSpeed: 5.8, flickerSeed: 8.1 },
+    { ...cellToWorld(11.6, 15.0), y: 6.2, kind: 'emergency', color: 0xd9382a, intensity: 8.8, distance: 13.5, flickerSpeed: 2.4, flickerSeed: 1.1 },
+    { ...cellToWorld(17.4, 15.0), y: 6.2, kind: 'emergency', color: 0xd9382a, intensity: 8.8, distance: 13.5, flickerSpeed: 2.4, flickerSeed: 4.2 },
+    { ...cellToWorld(11.6, 12.2), y: 6.2, kind: 'fluorescent', color: 0xe4d298, intensity: 7.6, distance: 13.8, flickerSpeed: 14.2, flickerSeed: 9.5 },
+    { ...cellToWorld(17.4, 12.2), y: 6.2, kind: 'fluorescent', color: 0xe4d298, intensity: 7.6, distance: 13.8, flickerSpeed: 6.7, flickerSeed: 10.8 },
+    // Котельная (dusty yellow lamps + warm boiler glow)
+    { ...cellToWorld(3.0, 16.5), y: 3.2, kind: 'furnace', color: 0xea6422, intensity: 16.0, distance: 17.0, flickerSpeed: 6.8, flickerSeed: 0.8 },
+    { ...cellToWorld(3.4, 12.6), y: 5.8, kind: 'fluorescent', color: 0xe4cf96, intensity: 8.2, distance: 14.0, flickerSpeed: 11.8, flickerSeed: 4.9, flicker: true },
+    { ...cellToWorld(6.5, 12.5), y: 5.8, kind: 'emergency', color: 0xd9382a, intensity: 8.4, distance: 13.5, flickerSpeed: 2.8, flickerSeed: 2.5 },
+    { ...cellToWorld(6.4, 16.8), y: 5.8, kind: 'fluorescent', color: 0xe0cc92, intensity: 7.8, distance: 13.8, flickerSpeed: 7.4, flickerSeed: 8.6 },
+    { ...cellToWorld(4.5, 20.5), y: 5.8, kind: 'fluorescent', color: 0xe0cc92, intensity: 8.4, distance: 14.5, flickerSpeed: 13.5, flickerSeed: 6.1 },
+    // РМЦ (overhead industrial tubes)
+    { ...cellToWorld(23.0, 12.6), y: 5.8, kind: 'fluorescent', color: 0xdecb92, intensity: 8.0, distance: 14.0, flickerSpeed: 8.8, flickerSeed: 11.2 },
+    { ...cellToWorld(25.5, 15.0), y: 5.8, kind: 'fluorescent', color: 0xead8a0, intensity: 9.6, distance: 15.5, flickerSpeed: 10.5, flickerSeed: 0.3, flicker: true },
+    { ...cellToWorld(22.5, 19.5), y: 5.8, kind: 'fluorescent', color: 0xe4d298, intensity: 8.2, distance: 14.2, flickerSpeed: 13.9, flickerSeed: 3.2 },
+    { ...cellToWorld(26.5, 19.2), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 13.8, flickerSpeed: 6.1, flickerSeed: 12.4 },
+    { ...cellToWorld(27.0, 12.2), y: 5.5, kind: 'emergency', color: 0xd93528, intensity: 8.2, distance: 13.2, flickerSpeed: 3.0, flickerSeed: 5.8 },
+    // Насосная (damp overhead lamps + red beacon)
+    { ...cellToWorld(3.5, 4.5), y: 5.7, kind: 'fluorescent', color: 0xe2cf98, intensity: 9.0, distance: 15.0, flickerSpeed: 9.6, flickerSeed: 1.9 },
+    { ...cellToWorld(6.4, 3.8), y: 5.7, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.6, distance: 13.6, flickerSpeed: 12.7, flickerSeed: 13.1 },
+    { ...cellToWorld(6.2, 6.8), y: 5.6, kind: 'emergency', color: 0xd93629, intensity: 8.0, distance: 13.0, flickerSpeed: 2.7, flickerSeed: 4.7 },
     // Подстанция (high-voltage hub)
-    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xd9a04c, intensity: 5.0, distance: 11.2, flickerSpeed: 2.2, flickerSeed: 0.9 },
-    { ...cellToWorld(12.2, 4.6), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.2, distance: 9.0, flickerSpeed: 11.4, flickerSeed: 14.3 },
-    { ...cellToWorld(16.8, 4.6), y: 5.8, kind: 'fluorescent', color: 0xc2b282, intensity: 2.2, distance: 9.0, flickerSpeed: 6.2, flickerSeed: 15.2 },
-    { ...cellToWorld(14.5, 5.2), y: 5.8, kind: 'fluorescent', color: 0xc8b888, intensity: 2.4, distance: 9.5, flickerSpeed: 5.5, flickerSeed: 2.8 },
+    { ...cellToWorld(14.5, 2.8), y: 5.4, kind: 'substation', color: 0xf0b258, intensity: 11.5, distance: 16.5, flickerSpeed: 2.2, flickerSeed: 0.9 },
+    { ...cellToWorld(12.2, 4.6), y: 5.8, kind: 'fluorescent', color: 0xe4d298, intensity: 8.0, distance: 14.0, flickerSpeed: 11.4, flickerSeed: 14.3 },
+    { ...cellToWorld(16.8, 4.6), y: 5.8, kind: 'fluorescent', color: 0xe4d298, intensity: 8.0, distance: 14.0, flickerSpeed: 6.2, flickerSeed: 15.2 },
+    { ...cellToWorld(14.5, 5.2), y: 5.8, kind: 'fluorescent', color: 0xead8a0, intensity: 8.6, distance: 14.8, flickerSpeed: 5.5, flickerSeed: 2.8 },
     // Склад металла
-    { ...cellToWorld(23.0, 4.2), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.2, distance: 9.0, flickerSpeed: 12.1, flickerSeed: 16.5 },
-    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0xc4b584, intensity: 2.3, distance: 9.4, flickerSpeed: 7.5, flickerSeed: 3.5 },
-    { ...cellToWorld(25.5, 7.6), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 2.0, distance: 8.6, flickerSpeed: 14.4, flickerSeed: 17.8 },
-    // Corridors (frequent weak pale-yellow pools guiding sightlines through heavy gloom)
-    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.9, distance: 8.2, flickerSpeed: 13.0, flickerSeed: 1.3 },
-    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.9, distance: 8.2, flickerSpeed: 4.7, flickerSeed: 4.0 },
-    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xad2a20, intensity: 3.0, distance: 8.5, flickerSpeed: 2.3, flickerSeed: 6.3 },
-    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xad2a20, intensity: 3.0, distance: 8.5, flickerSpeed: 2.5, flickerSeed: 2.2 },
-    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0xbfb082, intensity: 2.1, distance: 8.6, flickerSpeed: 10.6, flickerSeed: 5.1 },
-    { ...cellToWorld(8.8, 8.8), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.85, distance: 8.2, flickerSpeed: 12.8, flickerSeed: 18.2 },
-    { ...cellToWorld(20.2, 8.8), y: 5.8, kind: 'fluorescent', color: 0xb8a876, intensity: 1.85, distance: 8.2, flickerSpeed: 7.1, flickerSeed: 18.9 },
+    { ...cellToWorld(23.0, 4.2), y: 5.8, kind: 'fluorescent', color: 0xdecb92, intensity: 8.0, distance: 14.0, flickerSpeed: 12.1, flickerSeed: 16.5 },
+    { ...cellToWorld(25.5, 4.5), y: 5.8, kind: 'fluorescent', color: 0xe6d49c, intensity: 8.4, distance: 14.5, flickerSpeed: 7.5, flickerSeed: 3.5 },
+    { ...cellToWorld(25.5, 7.6), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.4, distance: 13.5, flickerSpeed: 14.4, flickerSeed: 17.8 },
+    // Corridors (frequent warm pools guiding sightlines)
+    { ...cellToWorld(9.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.2, distance: 13.0, flickerSpeed: 13.0, flickerSeed: 1.3 },
+    { ...cellToWorld(19.5, 16.0), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.2, distance: 13.0, flickerSpeed: 4.7, flickerSeed: 4.0 },
+    { ...cellToWorld(9.0, 24.5), y: 5.8, kind: 'emergency', color: 0xd4362a, intensity: 7.6, distance: 12.8, flickerSpeed: 2.3, flickerSeed: 6.3 },
+    { ...cellToWorld(20.0, 24.5), y: 5.8, kind: 'emergency', color: 0xd4362a, intensity: 7.6, distance: 12.8, flickerSpeed: 2.5, flickerSeed: 2.2 },
+    { ...cellToWorld(14.5, 8.5), y: 5.8, kind: 'fluorescent', color: 0xe2cf98, intensity: 7.8, distance: 13.6, flickerSpeed: 10.6, flickerSeed: 5.1 },
+    { ...cellToWorld(8.8, 8.8), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.0, distance: 12.8, flickerSpeed: 12.8, flickerSeed: 18.2 },
+    { ...cellToWorld(20.2, 8.8), y: 5.8, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.0, distance: 12.8, flickerSpeed: 7.1, flickerSeed: 18.9 },
   ];
 
   const steamVents: SteamVentDef[] = [
@@ -1063,7 +1063,7 @@ export function createFactoryMap(): FactoryMapData {
     { cx: 53, cz: 27 },
     { cx: 50, cz: 30 },
     { cx: 51, cz: -4 },
-    { cx: 65, cz: 6 },
+    { cx: 62, cz: 8 },
     { cx: 65, cz: 17 },
   ];
 
@@ -1202,65 +1202,65 @@ export function createFactoryMap(): FactoryMapData {
 
   // Add Puzzle Wing, East Wing & Deep Descent dim pale-yellow lighting fixtures (only 3 more flickers!)
   lights.push(
-    // Узел КИПиА — dim dusty yellow fluorescent sanctuary tubes
-    { ...cellToWorld(32.2, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc6b686, intensity: 2.7, distance: 10.0, flickerSpeed: 6.4, flickerSeed: 19.1 },
-    { ...cellToWorld(35.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xccb882, intensity: 3.1, distance: 10.8, flickerSpeed: 11.2, flickerSeed: 19 },
-    { ...cellToWorld(38.6, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc4b584, intensity: 2.7, distance: 10.0, flickerSpeed: 5.1, flickerSeed: 19.7 },
-    { ...cellToWorld(33.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 9.8, flickerSpeed: 13.6, flickerSeed: 20.4 },
-    { ...cellToWorld(36.8, 18.8), y: 6.0, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.6, distance: 9.8, flickerSpeed: 8.2, flickerSeed: 20, flicker: true },
-    // Слесарный цех — evenly spaced dim pale-yellow workshop tubes over workbench rows
-    { ...cellToWorld(44.5, 4.2), y: 6.1, kind: 'fluorescent', color: 0xc6b686, intensity: 2.6, distance: 10.0, flickerSpeed: 10.4, flickerSeed: 21.1 },
-    { ...cellToWorld(48.0, 5.8), y: 6.1, kind: 'fluorescent', color: 0xc8b888, intensity: 2.9, distance: 10.5, flickerSpeed: 13.8, flickerSeed: 21 },
-    { ...cellToWorld(51.5, 5.8), y: 6.1, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 10.0, flickerSpeed: 6.8, flickerSeed: 21.9 },
-    { ...cellToWorld(54.4, 5.8), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 9.4, flickerSeed: 22 },
-    // Токарный цех — aligned dim pale-yellow bays over the central chip aisle
-    { ...cellToWorld(44.6, 16.4), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 12.2, flickerSeed: 23.1 },
-    { ...cellToWorld(47.8, 16.4), y: 6.1, kind: 'fluorescent', color: 0xccb882, intensity: 2.9, distance: 10.6, flickerSpeed: 7.5, flickerSeed: 23, flicker: true },
-    { ...cellToWorld(51.0, 16.4), y: 6.1, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.5, distance: 10.0, flickerSpeed: 14.1, flickerSeed: 23.8 },
-    { ...cellToWorld(54.2, 16.4), y: 6.1, kind: 'fluorescent', color: 0xc4b584, intensity: 2.6, distance: 10.0, flickerSpeed: 5.8, flickerSeed: 24 },
-    // Прессово-термический зал — dramatic dim pale-yellow perimeter bays + pulsing red warning lights
-    { ...cellToWorld(46.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.6, distance: 10.2, flickerSpeed: 11.6, flickerSeed: 25.3 },
-    { ...cellToWorld(50.0, 27.0), y: 6.6, kind: 'substation', color: 0xd9b86c, intensity: 5.8, distance: 13.0, flickerSpeed: 2.4, flickerSeed: 25 },
-    { ...cellToWorld(54.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.5, distance: 10.2, flickerSpeed: 8.6, flickerSeed: 25.9, flicker: true },
-    { ...cellToWorld(50.0, 23.8), y: 6.2, kind: 'fluorescent', color: 0xb8a876, intensity: 2.2, distance: 9.2, flickerSpeed: 9.8, flickerSeed: 26.2 },
-    { ...cellToWorld(50.0, 30.2), y: 6.2, kind: 'fluorescent', color: 0xb8a876, intensity: 2.2, distance: 9.2, flickerSpeed: 10.2, flickerSeed: 26.7 },
-    { ...cellToWorld(44.5, 24.5), y: 5.9, kind: 'emergency', color: 0xc92c22, intensity: 4.5, distance: 10.5, flickerSpeed: 2.5, flickerSeed: 26 },
-    { ...cellToWorld(55.0, 30.0), y: 5.9, kind: 'emergency', color: 0xc93022, intensity: 4.5, distance: 10.5, flickerSpeed: 2.1, flickerSeed: 27 },
-    // Шахта −2 · Глубина — ominous crimson abyss beacons
-    { ...cellToWorld(57.4, 26.5), y: 5.2, kind: 'emergency', color: 0xc9241b, intensity: 4.8, distance: 10.5, flickerSpeed: 1.9, flickerSeed: 27.6 },
-    { ...cellToWorld(59.4, 26.5), y: 5.2, kind: 'emergency', color: 0xd9281e, intensity: 5.4, distance: 11.0, flickerSpeed: 1.6, flickerSeed: 28 },
-    // Сектор-0 · Архив — cold cyan-amber secret containment tubes
-    { ...cellToWorld(35.5, 25.0), y: 5.8, kind: 'fluorescent', color: 0xc8b27c, intensity: 2.8, distance: 10.0, flickerSpeed: 7.4, flickerSeed: 29.1, flicker: true },
-    { ...cellToWorld(33.2, 28.4), y: 5.4, kind: 'substation', color: 0x62c4d4, intensity: 4.0, distance: 9.8, flickerSpeed: 2.1, flickerSeed: 29.8 },
-    { ...cellToWorld(37.8, 28.4), y: 5.4, kind: 'substation', color: 0x74b8c8, intensity: 3.6, distance: 9.5, flickerSpeed: 2.6, flickerSeed: 30.2 },
-    // Компрессорная — dim dusty yellow fluorescent over air receivers
-    { ...cellToWorld(-8.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xc6b686, intensity: 2.8, distance: 10.5, flickerSpeed: 8.1, flickerSeed: 31.1 },
-    { ...cellToWorld(-6.0, 18.0), y: 6.0, kind: 'fluorescent', color: 0xc4b584, intensity: 2.7, distance: 10.5, flickerSpeed: 6.2, flickerSeed: 31.6, flicker: true },
+    // Узел КИПиА — warm dusty yellow fluorescent sanctuary tubes
+    { ...cellToWorld(32.2, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 6.4, flickerSeed: 19.1 },
+    { ...cellToWorld(35.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xedd89e, intensity: 10.4, distance: 16.0, flickerSpeed: 11.2, flickerSeed: 19 },
+    { ...cellToWorld(38.6, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 5.1, flickerSeed: 19.7 },
+    { ...cellToWorld(33.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 14.8, flickerSpeed: 13.6, flickerSeed: 20.4 },
+    { ...cellToWorld(36.8, 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.8, distance: 14.8, flickerSpeed: 8.2, flickerSeed: 20, flicker: true },
+    // Слесарный цех — evenly spaced bright workshop tubes over workbench rows
+    { ...cellToWorld(44.5, 4.2), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 10.4, flickerSeed: 21.1 },
+    { ...cellToWorld(48.0, 5.8), y: 6.1, kind: 'fluorescent', color: 0xead8a0, intensity: 9.8, distance: 15.8, flickerSpeed: 13.8, flickerSeed: 21 },
+    { ...cellToWorld(51.5, 5.8), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 6.8, flickerSeed: 21.9 },
+    { ...cellToWorld(54.4, 5.8), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 9.4, flickerSeed: 22 },
+    // Токарный цех — aligned overhead bays over the central chip aisle
+    { ...cellToWorld(44.6, 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 12.2, flickerSeed: 23.1 },
+    { ...cellToWorld(47.8, 16.4), y: 6.1, kind: 'fluorescent', color: 0xedd89e, intensity: 9.8, distance: 16.0, flickerSpeed: 7.5, flickerSeed: 23, flicker: true },
+    { ...cellToWorld(51.0, 16.4), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 14.1, flickerSeed: 23.8 },
+    { ...cellToWorld(54.2, 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 5.8, flickerSeed: 24 },
+    // Прессово-термический зал — dramatic perimeter bays + pulsing red warning lights
+    { ...cellToWorld(46.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 9.0, distance: 15.4, flickerSpeed: 11.6, flickerSeed: 25.3 },
+    { ...cellToWorld(50.0, 27.0), y: 6.6, kind: 'substation', color: 0xf0cc7a, intensity: 12.5, distance: 17.5, flickerSpeed: 2.4, flickerSeed: 25 },
+    { ...cellToWorld(54.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 8.8, distance: 15.4, flickerSpeed: 8.6, flickerSeed: 25.9, flicker: true },
+    { ...cellToWorld(50.0, 23.8), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 9.8, flickerSeed: 26.2 },
+    { ...cellToWorld(50.0, 30.2), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 10.2, flickerSeed: 26.7 },
+    { ...cellToWorld(44.5, 24.5), y: 5.9, kind: 'emergency', color: 0xe6382c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.5, flickerSeed: 26 },
+    { ...cellToWorld(55.0, 30.0), y: 5.9, kind: 'emergency', color: 0xe63c2c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.1, flickerSeed: 27 },
+    // Шахта −2 · Глубина — crimson abyss beacons
+    { ...cellToWorld(57.4, 26.5), y: 5.2, kind: 'emergency', color: 0xe63024, intensity: 10.2, distance: 15.0, flickerSpeed: 1.9, flickerSeed: 27.6 },
+    { ...cellToWorld(59.4, 26.5), y: 5.2, kind: 'emergency', color: 0xf2362a, intensity: 11.2, distance: 15.5, flickerSpeed: 1.6, flickerSeed: 28 },
+    // Сектор-0 · Архив — cyan-amber containment tubes
+    { ...cellToWorld(35.5, 25.0), y: 5.8, kind: 'fluorescent', color: 0xe8d094, intensity: 9.2, distance: 15.0, flickerSpeed: 7.4, flickerSeed: 29.1, flicker: true },
+    { ...cellToWorld(33.2, 28.4), y: 5.4, kind: 'substation', color: 0x74d6e8, intensity: 9.5, distance: 14.8, flickerSpeed: 2.1, flickerSeed: 29.8 },
+    { ...cellToWorld(37.8, 28.4), y: 5.4, kind: 'substation', color: 0x84c8dc, intensity: 8.8, distance: 14.5, flickerSpeed: 2.6, flickerSeed: 30.2 },
+    // Компрессорная — dusty yellow fluorescent over air receivers
+    { ...cellToWorld(-8.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.6, distance: 15.8, flickerSpeed: 8.1, flickerSeed: 31.1 },
+    { ...cellToWorld(-6.0, 18.0), y: 6.0, kind: 'fluorescent', color: 0xe4d298, intensity: 9.2, distance: 15.8, flickerSpeed: 6.2, flickerSeed: 31.6, flicker: true },
     // Гараж и погрузка — industrial overhead bays
-    { ...cellToWorld(-8.5, 4.5), y: 6.1, kind: 'fluorescent', color: 0xccb882, intensity: 3.0, distance: 11.2, flickerSpeed: 5.5, flickerSeed: 32.1 },
-    { ...cellToWorld(-5.0, 6.2), y: 6.1, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.6, distance: 10.4, flickerSpeed: 9.1, flickerSeed: 32.8 },
-    // Лаборатория ОТК — cooler pale-yellow metrology lamps
-    { ...cellToWorld(-4.0, -5.0), y: 5.9, kind: 'fluorescent', color: 0xc2c8a2, intensity: 2.9, distance: 10.5, flickerSpeed: 7.2, flickerSeed: 33.2 },
-    { ...cellToWorld(2.5, -5.0), y: 5.9, kind: 'fluorescent', color: 0xc2c8a2, intensity: 2.8, distance: 10.5, flickerSpeed: 5.9, flickerSeed: 33.7 },
-    // Раздевалка и душевая — damp warm-yellow ceiling tubes
-    { ...cellToWorld(14.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xc6b686, intensity: 2.6, distance: 10.2, flickerSpeed: 10.8, flickerSeed: 34.1 },
-    { ...cellToWorld(19.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xbcae7e, intensity: 2.4, distance: 10.0, flickerSpeed: 6.4, flickerSeed: 34.6 },
-    // Столовая №13 — slightly warmer dusty tungsten cafeteria bulbs
-    { ...cellToWorld(27.0, -5.0), y: 5.8, kind: 'fluorescent', color: 0xd1b880, intensity: 2.9, distance: 10.6, flickerSpeed: 4.9, flickerSeed: 35.1 },
-    { ...cellToWorld(31.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xcab278, intensity: 2.6, distance: 10.2, flickerSpeed: 8.6, flickerSeed: 35.8 },
-    // Диспетчерская — warm desk-office lamps
-    { ...cellToWorld(-8.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xc9b47e, intensity: 2.8, distance: 10.2, flickerSpeed: 6.1, flickerSeed: 36.2 },
-    { ...cellToWorld(-3.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xc4b078, intensity: 2.6, distance: 10.0, flickerSpeed: 7.4, flickerSeed: 36.7 },
-    // Вентиляционная — dim industrial tubes + amber warning
-    { ...cellToWorld(49.0, -4.0), y: 6.1, kind: 'fluorescent', color: 0xc2b88a, intensity: 2.8, distance: 10.6, flickerSpeed: 7.9, flickerSeed: 37.1 },
-    { ...cellToWorld(54.5, -4.0), y: 6.1, kind: 'fluorescent', color: 0xbeb484, intensity: 2.6, distance: 10.4, flickerSpeed: 6.8, flickerSeed: 37.6 },
-    // Литейный пролёт — deep orange furnace glow + dim overhead tubes
-    { ...cellToWorld(65.0, 6.2), y: 4.2, kind: 'furnace', color: 0xd96228, intensity: 6.2, distance: 13.5, flickerSpeed: 3.1, flickerSeed: 38.1 },
-    { ...cellToWorld(61.5, 4.2), y: 6.2, kind: 'fluorescent', color: 0xc4b27c, intensity: 2.5, distance: 10.2, flickerSpeed: 8.4, flickerSeed: 38.6 },
-    { ...cellToWorld(69.5, 8.6), y: 6.2, kind: 'fluorescent', color: 0xc2ae78, intensity: 2.4, distance: 10.0, flickerSpeed: 9.2, flickerSeed: 39.0 },
-    // Инструментальная — steady pale-yellow shelving aisle tubes
-    { ...cellToWorld(63.0, 17.0), y: 5.9, kind: 'fluorescent', color: 0xc8b888, intensity: 2.8, distance: 10.6, flickerSpeed: 5.2, flickerSeed: 39.4 },
-    { ...cellToWorld(68.2, 17.0), y: 5.9, kind: 'fluorescent', color: 0xc2b282, intensity: 2.6, distance: 10.2, flickerSpeed: 6.9, flickerSeed: 39.9 },
+    { ...cellToWorld(-8.5, 4.5), y: 6.1, kind: 'fluorescent', color: 0xedd89e, intensity: 10.2, distance: 16.5, flickerSpeed: 5.5, flickerSeed: 32.1 },
+    { ...cellToWorld(-5.0, 6.2), y: 6.1, kind: 'fluorescent', color: 0xe4d094, intensity: 9.0, distance: 15.5, flickerSpeed: 9.1, flickerSeed: 32.8 },
+    // Лаборатория ОТК — cooler metrology lamps
+    { ...cellToWorld(-4.0, -5.0), y: 5.9, kind: 'fluorescent', color: 0xdde6c0, intensity: 9.8, distance: 15.8, flickerSpeed: 7.2, flickerSeed: 33.2 },
+    { ...cellToWorld(2.5, -5.0), y: 5.9, kind: 'fluorescent', color: 0xdde6c0, intensity: 9.4, distance: 15.8, flickerSpeed: 5.9, flickerSeed: 33.7 },
+    // Раздевалка и душевая — warm-yellow ceiling tubes
+    { ...cellToWorld(14.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 10.8, flickerSeed: 34.1 },
+    { ...cellToWorld(19.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 6.4, flickerSeed: 34.6 },
+    // Столовая №13 — warm tungsten cafeteria bulbs
+    { ...cellToWorld(27.0, -5.0), y: 5.8, kind: 'fluorescent', color: 0xf0d496, intensity: 9.8, distance: 15.8, flickerSpeed: 4.9, flickerSeed: 35.1 },
+    { ...cellToWorld(31.5, -5.0), y: 5.8, kind: 'fluorescent', color: 0xe8ce8e, intensity: 9.0, distance: 15.4, flickerSpeed: 8.6, flickerSeed: 35.8 },
+    // Диспетчерская — warm office lamps
+    { ...cellToWorld(-8.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xead294, intensity: 9.4, distance: 15.2, flickerSpeed: 6.1, flickerSeed: 36.2 },
+    { ...cellToWorld(-3.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xe4cc8e, intensity: 8.8, distance: 15.0, flickerSpeed: 7.4, flickerSeed: 36.7 },
+    // Вентиляционная — industrial tubes
+    { ...cellToWorld(49.0, -4.0), y: 6.1, kind: 'fluorescent', color: 0xe2d6a4, intensity: 9.6, distance: 15.8, flickerSpeed: 7.9, flickerSeed: 37.1 },
+    { ...cellToWorld(54.5, -4.0), y: 6.1, kind: 'fluorescent', color: 0xdcd09e, intensity: 9.0, distance: 15.5, flickerSpeed: 6.8, flickerSeed: 37.6 },
+    // Литейный пролёт — deep orange furnace glow + overhead tubes
+    { ...cellToWorld(65.0, 6.2), y: 4.2, kind: 'furnace', color: 0xee6e2c, intensity: 14.0, distance: 17.8, flickerSpeed: 3.1, flickerSeed: 38.1 },
+    { ...cellToWorld(61.5, 4.2), y: 6.2, kind: 'fluorescent', color: 0xe4d094, intensity: 8.6, distance: 15.2, flickerSpeed: 8.4, flickerSeed: 38.6 },
+    { ...cellToWorld(69.5, 8.6), y: 6.2, kind: 'fluorescent', color: 0xe0cc8e, intensity: 8.4, distance: 15.0, flickerSpeed: 9.2, flickerSeed: 39.0 },
+    // Инструментальная — steady shelving aisle tubes
+    { ...cellToWorld(63.0, 17.0), y: 5.9, kind: 'fluorescent', color: 0xead8a0, intensity: 9.6, distance: 15.8, flickerSpeed: 5.2, flickerSeed: 39.4 },
+    { ...cellToWorld(68.2, 17.0), y: 5.9, kind: 'fluorescent', color: 0xe4d298, intensity: 9.0, distance: 15.4, flickerSpeed: 6.9, flickerSeed: 39.9 },
   );
 
   steamVents.push(

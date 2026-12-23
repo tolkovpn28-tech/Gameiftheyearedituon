@@ -121,25 +121,25 @@ export function createFlashlightCookieTexture(): THREE.CanvasTexture {
 
   // Main wide spill + hot incandescent tungsten center
   const base = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR);
-  base.addColorStop(0.0, 'rgba(255, 248, 232, 1.0)');
-  base.addColorStop(0.16, 'rgba(255, 238, 206, 0.94)');
-  base.addColorStop(0.32, 'rgba(232, 214, 184, 0.58)');
-  base.addColorStop(0.56, 'rgba(182, 174, 162, 0.30)');
-  base.addColorStop(0.78, 'rgba(128, 126, 122, 0.14)');
+  base.addColorStop(0.0, 'rgba(255, 252, 244, 1.0)');
+  base.addColorStop(0.18, 'rgba(255, 244, 220, 0.98)');
+  base.addColorStop(0.36, 'rgba(246, 234, 210, 0.78)');
+  base.addColorStop(0.58, 'rgba(214, 206, 194, 0.52)');
+  base.addColorStop(0.8, 'rgba(156, 152, 146, 0.26)');
   base.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, size, size);
 
   // Subtle concentric parabolic reflector artifact ring
-  ctx.strokeStyle = 'rgba(255, 236, 198, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 242, 214, 0.26)';
   ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(cx, cy, maxR * 0.44, 0, Math.PI * 2);
   ctx.stroke();
 
   // Faint glass bezel shadow edge + dark micro-smudges for tactile lens realism
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
-  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.10)';
+  ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(cx, cy, maxR * 0.72, 0, Math.PI * 2);
   ctx.stroke();
@@ -151,7 +151,7 @@ export function createFlashlightCookieTexture(): THREE.CanvasTexture {
     const y = cy + Math.sin(ang) * rr;
     const sr = 6 + (i % 5) * 3.5;
     const sg = ctx.createRadialGradient(x, y, 0, x, y, sr);
-    sg.addColorStop(0, 'rgba(30, 26, 22, 0.14)');
+    sg.addColorStop(0, 'rgba(30, 26, 22, 0.07)');
     sg.addColorStop(1, 'rgba(30, 26, 22, 0)');
     ctx.fillStyle = sg;
     ctx.beginPath();

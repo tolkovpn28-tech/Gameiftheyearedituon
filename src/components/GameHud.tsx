@@ -107,8 +107,11 @@ export function GameHud({
           }}
         >
           <p
-            className="text-center text-sm sm:text-base max-w-2xl leading-relaxed"
-            style={{ color: isTransform ? '#f4c8c2' : '#e6ddd0' }}
+            className="text-center text-white text-sm sm:text-base max-w-2xl leading-relaxed"
+            style={{
+              color: '#ffffff',
+              textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.85)',
+            }}
           >
             {hud.cutscene.caption}
           </p>
@@ -451,6 +454,7 @@ export function GameHud({
             <div
               className="fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-white text-[12px] sm:text-[13px] leading-snug max-w-[78vw] sm:max-w-xl px-2"
               style={{
+                color: '#ffffff',
                 bottom: 'max(0.65rem, env(safe-area-inset-bottom))',
                 textShadow: '0 1px 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.8)',
               }}

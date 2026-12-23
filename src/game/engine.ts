@@ -725,8 +725,8 @@ export class FactoryGameEngine {
     this.scene.add(this.boltSparkPts);
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // High-contrast Soviet aluminum-reflector flashlight — crisp warm tungsten throw + volumetric dust shaft
-    this.flashlight = new THREE.SpotLight(0xffe8c6, 155, 48, Math.PI / 4.7, 0.74, 1.52);
+    // High-contrast Soviet aluminum-reflector flashlight — crisp warm halogen throw + volumetric dust shaft
+    this.flashlight = new THREE.SpotLight(0xfff4e2, 310, 68, Math.PI / 3.9, 0.62, 1.28);
     this.flashlightCookieTex = createFlashlightCookieTexture();
     this.flashlight.map = this.flashlightCookieTex;
     this.flashlight.position.set(0.24, -0.22, -0.64);
@@ -739,7 +739,7 @@ export class FactoryGameEngine {
     const sm = this.isTouchHardware ? 256 : 512;
     this.flashlight.shadow.mapSize.set(sm, sm);
     this.flashlight.shadow.camera.near = 0.28;
-    this.flashlight.shadow.camera.far = 36;
+    this.flashlight.shadow.camera.far = 52;
     this.flashlight.shadow.bias = -0.0005;
     this.flashlight.shadow.normalBias = 0.025;
     this.flashlight.shadow.focus = 1;
@@ -748,14 +748,14 @@ export class FactoryGameEngine {
     this.camera.add(this.flashlight.target);
 
     // 1-draw-call Fresnel-faded volumetric dust shaft cutting through dark smoky factory air
-    const beamLen = 11.5;
-    const beamGeo = new THREE.ConeGeometry(Math.tan(Math.PI / 4.8) * beamLen * 0.78, beamLen, 20, 1, true);
+    const beamLen = 15.5;
+    const beamGeo = new THREE.ConeGeometry(Math.tan(Math.PI / 4.0) * beamLen * 0.78, beamLen, 20, 1, true);
     beamGeo.translate(0, -beamLen * 0.5, 0);
     beamGeo.rotateX(Math.PI / 2);
     this.flashlightBeamMat = new THREE.ShaderMaterial({
       uniforms: {
-        uColor: { value: new THREE.Color(0xffe4bc) },
-        uOpacity: { value: 0.068 },
+        uColor: { value: new THREE.Color(0xffeccf) },
+        uOpacity: { value: 0.095 },
         uTime: { value: 0 },
       },
       vertexShader: `
@@ -801,7 +801,7 @@ export class FactoryGameEngine {
     this.flashlightBeamCone.renderOrder = 3;
     this.camera.add(this.flashlightBeamCone);
 
-    this.flashlightBounce = new THREE.PointLight(0xd2b38c, 1.55, 7.2, 2.0);
+    this.flashlightBounce = new THREE.PointLight(0xffe8c6, 4.6, 12.0, 1.65);
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
 
@@ -1894,6 +1894,11 @@ export class FactoryGameEngine {
   public toggleCrouch() {
     if (this.phase !== 'playing' || this.hidingLocker) return;
     this.crouching = !this.crouching;
+  }
+
+  public playUiSound(kind: 'click' | 'toggle_on' | 'toggle_off' | 'tab' | 'tick') {
+    this.audio.unlock();
+    this.audio.playUiSound(kind);
   }
 
   public updateSettings(next: GameSettings) {
@@ -4403,8 +4408,8 @@ export class FactoryGameEngine {
         : 1;
     this.flashWarmup = THREE.MathUtils.damp(this.flashWarmup, 0, 12, dt);
     const lightMult = lowFlicker * emiWave * (1 + this.flashWarmup * 0.42);
-    this.flashlight.intensity = this.flashlightOn ? 155 * lightMult : 0;
-    this.flashlightBounce.intensity = this.flashlightOn ? 1.55 * lightMult : 0.04;
+    this.flashlight.intensity = this.flashlightOn ? 310 * lightMult : 0;
+    this.flashlightBounce.intensity = this.flashlightOn ? 4.6 * lightMult : 0.04;
 
     // Cooldowns & bolt throw wind-up/release animation (no auto-recharge: collect bolts on the map!)
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
@@ -6354,10 +6359,10 @@ export class FactoryGameEngine {
     }
 
     // Sync volumetric flashlight dust shaft cone with actual flashlight intensity (cutscenes, flicker, EMI!)
-    const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 155, 0, 1.35);
+    const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 310, 0, 1.35);
     this.flashlightBeamCone.visible = beamRatio > 0.01;
     if (this.flashlightBeamCone.visible) {
-      this.flashlightBeamMat.uniforms.uOpacity.value = 0.068 * beamRatio;
+      this.flashlightBeamMat.uniforms.uOpacity.value = 0.095 * beamRatio;
       this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 

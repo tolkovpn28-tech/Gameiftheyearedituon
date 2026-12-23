@@ -268,6 +268,8 @@ export class HorrorAudioEngine {
   private activeClickSource: AudioBufferSourceNode | null = null;
   private activeClickOscs: OscillatorNode[] = [];
   private lastFlashlightClickMs = 0;
+  private lastUiSoundMs = 0;
+  private lastUiTickMs = 0;
 
   private activePlayerStepSource: AudioBufferSourceNode | null = null;
   private activePlayerStepGain: GainNode | null = null;
@@ -2827,6 +2829,85 @@ export class HorrorAudioEngine {
     g.connect(master);
     src.start(now);
     src.stop(now + 0.66);
+  }
+
+  public playUiSound(kind: 'click' | 'toggle_on' | 'toggle_off' | 'tab' | 'tick') {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || this.disposed) return;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (kind === 'tick') {
+      if (nowMs - this.lastUiTickMs < 52) return;
+      this.lastUiTickMs = nowMs;
+    } else {
+      if (nowMs - this.lastUiSoundMs < 24) return;
+      this.lastUiSoundMs = nowMs;
+    }
+
+    const now = ctx.currentTime;
+    const playTone = (
+      type: OscillatorType,
+      freqStart: number,
+      freqEnd: number,
+      duration: number,
+      gainPeak: number,
+      delay = 0,
+    ) => {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + duration);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(gainPeak, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + duration);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + duration + 0.01);
+    };
+
+    const playSnap = (centerFreq: number, q: number, duration: number, gainPeak: number, delay = 0) => {
+      if (!this.noiseBuffer) return;
+      const t = now + delay;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(centerFreq, t);
+      bp.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(gainPeak, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + duration);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(master);
+      src.start(t);
+      src.stop(t + duration + 0.01);
+    };
+
+    if (kind === 'tick') {
+      playTone('triangle', 1120, 620, 0.022, 0.048);
+      playSnap(2400, 3.2, 0.016, 0.032);
+    } else if (kind === 'tab') {
+      playTone('triangle', 760, 440, 0.045, 0.095);
+      playSnap(1900, 2.5, 0.022, 0.055);
+    } else if (kind === 'toggle_on') {
+      playTone('square', 340, 210, 0.03, 0.055);
+      playTone('triangle', 540, 880, 0.052, 0.11, 0.012);
+      playSnap(2600, 2.2, 0.024, 0.075);
+    } else if (kind === 'toggle_off') {
+      playTone('square', 320, 175, 0.03, 0.05);
+      playTone('triangle', 680, 360, 0.055, 0.098, 0.01);
+      playSnap(1550, 2.2, 0.024, 0.068);
+    } else {
+      // Crisp industrial button click
+      playTone('triangle', 460, 200, 0.048, 0.115);
+      playSnap(2200, 2.0, 0.026, 0.08);
+    }
   }
 
   public dispose() {

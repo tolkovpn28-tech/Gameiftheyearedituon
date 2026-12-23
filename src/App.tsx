@@ -325,6 +325,7 @@ export default function App() {
         onResume={() => engineRef.current?.resumeGame()}
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onUpdateSettings={handleUpdateSettings}
+        onUiSound={(kind) => engineRef.current?.playUiSound(kind)}
       />
 
       {/* Minimal shift transition curtain */}

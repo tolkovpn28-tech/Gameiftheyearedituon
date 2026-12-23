@@ -32,6 +32,7 @@ interface GameScreensProps {
   onResume: () => void;
   onReturnToMenu: () => void;
   onUpdateSettings: (next: GameSettings) => void;
+  onUiSound?: (kind: 'click' | 'toggle_on' | 'toggle_off' | 'tab' | 'tick') => void;
 }
 
 function formatTime(sec: number): string {
@@ -50,6 +51,7 @@ export function GameScreens({
   onResume,
   onReturnToMenu,
   onUpdateSettings,
+  onUiSound,
 }: GameScreensProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('game');
@@ -100,7 +102,10 @@ export function GameScreens({
       <button
         type="button"
         aria-pressed={enabled}
-        onClick={onToggle}
+        onClick={() => {
+          onUiSound?.(enabled ? 'toggle_off' : 'toggle_on');
+          onToggle();
+        }}
         className={`px-3 py-1 text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           enabled
             ? 'border-[#69b88a]/65 bg-[#69b88a]/15 text-[#69b88a]'
@@ -132,7 +137,10 @@ export function GameScreens({
         max={max}
         step={step}
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => {
+          onUiSound?.('tick');
+          onChange(Number(e.target.value));
+        }}
         className="steel-slider w-full"
       />
     </label>
@@ -162,7 +170,10 @@ export function GameScreens({
           </div>
           <button
             type="button"
-            onClick={() => setShowSettings(false)}
+            onClick={() => {
+              onUiSound?.('click');
+              setShowSettings(false);
+            }}
             className="text-xs text-[#c49650] hover:text-[#e6ddd0] cursor-pointer whitespace-nowrap shrink-0"
           >
             Готово
@@ -179,7 +190,10 @@ export function GameScreens({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setSettingsTab(tab.id)}
+                onClick={() => {
+                  onUiSound?.('tab');
+                  setSettingsTab(tab.id);
+                }}
                 className={`py-2.5 text-xs font-medium transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
                   active
                     ? 'border-[#c49650] text-[#e6ddd0]'
@@ -204,7 +218,10 @@ export function GameScreens({
                       key={diff}
                       type="button"
                       aria-pressed={settings.difficulty === diff}
-                      onClick={() => onUpdateSettings({ ...settings, difficulty: diff })}
+                      onClick={() => {
+                        onUiSound?.('click');
+                        onUpdateSettings({ ...settings, difficulty: diff });
+                      }}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         settings.difficulty === diff
                           ? DIFFICULTY_META[diff].activeCls
@@ -277,7 +294,10 @@ export function GameScreens({
                       key={m.id}
                       type="button"
                       aria-pressed={settings.crouchMode === m.id}
-                      onClick={() => onUpdateSettings({ ...settings, crouchMode: m.id })}
+                      onClick={() => {
+                        onUiSound?.('click');
+                        onUpdateSettings({ ...settings, crouchMode: m.id });
+                      }}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         settings.crouchMode === m.id
                           ? 'bg-[#e6ddd0] text-[#0b0e11]'
@@ -301,7 +321,10 @@ export function GameScreens({
                       key={m.id}
                       type="button"
                       aria-pressed={settings.sprintMode === m.id}
-                      onClick={() => onUpdateSettings({ ...settings, sprintMode: m.id })}
+                      onClick={() => {
+                        onUiSound?.('click');
+                        onUpdateSettings({ ...settings, sprintMode: m.id });
+                      }}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         settings.sprintMode === m.id
                           ? 'bg-[#e6ddd0] text-[#0b0e11]'
@@ -356,7 +379,10 @@ export function GameScreens({
                       key={q}
                       type="button"
                       aria-pressed={settings.quality === q}
-                      onClick={() => onUpdateSettings({ ...settings, quality: q })}
+                      onClick={() => {
+                        onUiSound?.('click');
+                        onUpdateSettings({ ...settings, quality: q });
+                      }}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         settings.quality === q
                           ? 'bg-[#e6ddd0] text-[#0b0e11]'
@@ -504,14 +530,20 @@ export function GameScreens({
         <div className="flex items-center justify-between gap-3 px-6 py-3.5 border-t border-[#e6ddd0]/12 shrink-0">
           <button
             type="button"
-            onClick={() => onUpdateSettings({ ...DEFAULT_SETTINGS })}
+            onClick={() => {
+              onUiSound?.('click');
+              onUpdateSettings({ ...DEFAULT_SETTINGS });
+            }}
             className="text-xs text-[#8f969c] hover:text-[#e6ddd0] transition-colors cursor-pointer whitespace-nowrap"
           >
             Сбросить по умолчанию
           </button>
           <button
             type="button"
-            onClick={() => setShowSettings(false)}
+            onClick={() => {
+              onUiSound?.('click');
+              setShowSettings(false);
+            }}
             className="px-4 py-1.5 text-xs font-medium bg-[#e6ddd0] text-[#0b0e11] hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
           >
             Применить
@@ -609,7 +641,10 @@ export function GameScreens({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowSettings(true)}
+                  onClick={() => {
+                    onUiSound?.('click');
+                    setShowSettings(true);
+                  }}
                   className="px-3 py-3 text-sm text-[#a6adb3] hover:text-[#e6ddd0] border-b border-transparent hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Настройки
@@ -707,7 +742,10 @@ export function GameScreens({
             )}
             <button
               type="button"
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                onUiSound?.('click');
+                setShowSettings(true);
+              }}
               className="py-2.5 text-sm text-[#c7cbcf] hover:text-white border border-transparent hover:border-[#e6ddd0]/15 transition-colors cursor-pointer"
             >
               Настройки
@@ -839,7 +877,10 @@ export function GameScreens({
         <h2 className="font-display text-5xl sm:text-6xl text-[#d4493b] tracking-tight mb-3">
           {hud.denisForm === 'monster' ? 'Конец смены' : 'Пойман'}
         </h2>
-        <p className="text-sm sm:text-base text-[#e6ddd0]/90 text-center max-w-md mb-6">
+        <p
+          className="text-sm sm:text-base text-white text-center max-w-md mb-6"
+          style={{ color: '#ffffff' }}
+        >
           {hud.denisForm === 'monster'
             ? '«Теперь ты останешься здесь навсегда, Саня.»'
             : '«С этого завода живым никто не уходит.»'}

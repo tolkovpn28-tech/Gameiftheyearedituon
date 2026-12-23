@@ -200,16 +200,23 @@ export function applyImageToPbrSet(
   img.decoding = 'async';
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    // 1. High-resolution albedo drawn into the EXISTING canvas dimensions (zero GPU reallocation / zero WebGL overflow!)
-    const albedoCanvas = set.map.image as HTMLCanvasElement;
-    const albedoW = albedoCanvas.width || 512;
-    const albedoH = albedoCanvas.height || 512;
+    // 1. Preserve full native resolution (up to 1024px) instead of downsampling 1024px JPEGs onto a 512px fallback canvas!
+    const targetW = Math.min(1024, Math.max(512, img.naturalWidth || 1024));
+    const targetH = Math.min(1024, Math.max(512, img.naturalHeight || 1024));
+    let albedoCanvas = set.map.image as HTMLCanvasElement;
+    if (albedoCanvas.width !== targetW || albedoCanvas.height !== targetH) {
+      const hi = document.createElement('canvas');
+      hi.width = targetW;
+      hi.height = targetH;
+      albedoCanvas = hi;
+      set.map.image = hi;
+    }
     const aCtx = albedoCanvas.getContext('2d');
     if (aCtx) {
-      aCtx.drawImage(img, 0, 0, albedoW, albedoH);
+      aCtx.drawImage(img, 0, 0, targetW, targetH);
       const gain = opts.albedoGain ?? 1.0;
       if (Math.abs(gain - 1.0) > 0.01) {
-        const imgData = aCtx.getImageData(0, 0, albedoW, albedoH);
+        const imgData = aCtx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
           d[i] = clampByte(d[i] * gain);

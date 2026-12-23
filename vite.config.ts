@@ -106,9 +106,33 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Strip unreferenced debug Screenshot_*.jpg from production dist only (never deletes source files)
+          const distAiStudio = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(distAiStudio)) {
+            for (const entry of fs.readdirSync(distAiStudio)) {
+              if (/^Screenshot_.*\.jpe?g$/i.test(entry)) {
+                fs.rmSync(path.join(distAiStudio, entry), {force: true});
+              }
+            }
+          }
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 1800,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/three/')) return 'vendor-three';
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/lucide-react/')) {
+              return 'vendor-ui';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

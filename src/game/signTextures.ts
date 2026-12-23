@@ -41,7 +41,8 @@ export function createWallSignTexture(
 ): THREE.CanvasTexture {
   const W = 512;
   const H = 160;
-  const [c, ctx] = makeSignCanvas(W, H);
+  const [c, ctx] = makeSignCanvas(W * 2, H * 2);
+  ctx.scale(2, 2);
   const rng = mulberry32(hashStr(title + subtitle + accentHex));
 
   // Brushed dark-slate weathered enamel steel base
@@ -200,7 +201,7 @@ export function createWallSignTexture(
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   tex.needsUpdate = true;
   return tex;
 }
@@ -245,7 +246,7 @@ export function createFloorArrowTexture(colorHex: string): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }

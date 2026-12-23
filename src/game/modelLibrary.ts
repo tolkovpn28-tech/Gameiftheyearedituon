@@ -306,7 +306,7 @@ export async function loadFactoryModels(
   isTouchHardware = false,
 ): Promise<ModelAssetPack> {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(2, maxAniso) : Math.min(4, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(16, maxAniso);
   const gltfLoader = new GLTFLoader();
   const texLoader = new THREE.TextureLoader();
 

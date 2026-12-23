@@ -1031,6 +1031,27 @@ function drawBlueprintSheetFrame(
   ctx.fillText('ИНВ. № 0417-Б · КОРПУС 1–3', tbX + 194, tbY + tbH * 0.76);
 }
 
+function buildZoneCellsCache(grid: MapGridInfo): Map<ZoneId, number[]> {
+  const map = new Map<ZoneId, number[]>();
+  const { width, height, walls, zones } = grid;
+  for (let z = 0; z < height; z++) {
+    const rowOff = z * width;
+    for (let x = 0; x < width; x++) {
+      const idx = rowOff + x;
+      if (walls[idx] !== 0) continue;
+      const zone = zones[idx];
+      if (!zone || zone === 'corridor') continue;
+      let list = map.get(zone);
+      if (!list) {
+        list = [];
+        map.set(zone, list);
+      }
+      list.push(x * CELL_PX, z * CELL_PX);
+    }
+  }
+  return map;
+}
+
 /** Draw all live tactical entities onto a world-aligned context (scale = 1 => CELL_PX per cell). */
 function drawDynamicOverlay(
   ctx: CanvasRenderingContext2D,
@@ -1039,6 +1060,7 @@ function drawDynamicOverlay(
   fullLabels: boolean,
   layers: LayerState,
   hoverZone: ZoneId | null,
+  zoneCells?: Map<ZoneId, number[]>,
 ) {
   const minCx = grid.minCx ?? 0;
   const minCz = grid.minCz ?? 0;
@@ -1048,19 +1070,18 @@ function drawDynamicOverlay(
     y: (wz + (0.5 - minCz) * grid.cellSize) * pxPerM,
   });
 
-  // Hover room highlight (expanded blueprint only)
+  // Hover room highlight (expanded blueprint only, O(room cells) cached lookup)
   if (fullLabels && hoverZone && hoverZone !== 'corridor') {
     const base = ZONE_COLORS[hoverZone] ?? '#c49650';
-    ctx.save();
-    ctx.fillStyle = `${base}22`;
-    for (let z = 0; z < grid.height; z++) {
-      for (let x = 0; x < grid.width; x++) {
-        if (grid.walls[z * grid.width + x] === 0 && grid.zones[z * grid.width + x] === hoverZone) {
-          ctx.fillRect(x * CELL_PX, z * CELL_PX, CELL_PX, CELL_PX);
-        }
+    const coords = zoneCells?.get(hoverZone);
+    if (coords && coords.length > 0) {
+      ctx.save();
+      ctx.fillStyle = `${base}22`;
+      for (let i = 0; i < coords.length; i += 2) {
+        ctx.fillRect(coords[i], coords[i + 1], CELL_PX, CELL_PX);
       }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   // Live Main Hall gantry crane bridge rolling on rails
@@ -1300,18 +1321,19 @@ function drawDynamicOverlay(
       ctx.restore();
     }
 
-    // Узел КИПиА puzzle internals (valves I-III, pressure clue plaques, safe/gear)
+    // Узел КИПиА puzzle internals (valves I-IV, pressure clue plaques, safe/gear)
+    // Never color individual valves green before puzzleSolved so the math puzzle stays unspoiled!
     for (let i = 0; i < mapData.puzzleValves.length; i++) {
       const pv = mapData.puzzleValves[i];
       const p = toPx(pv.x, pv.z);
-      const matched = pv.value === pv.target;
-      ctx.strokeStyle = matched ? '#6fe39c' : '#cbb2ff';
+      const solved = mapData.puzzleSolved;
+      ctx.strokeStyle = solved ? '#6fe39c' : '#cbb2ff';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.2, 0, Math.PI * 2);
       ctx.stroke();
       if (fullLabels) {
-        ctx.fillStyle = matched ? '#6fe39c' : '#d8c8ff';
+        ctx.fillStyle = solved ? '#6fe39c' : '#d8c8ff';
         ctx.font = '700 6.8px "IBM Plex Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillText(['I', 'II', 'III', 'IV'][i] ?? '', p.x, p.y - 7);
@@ -1620,6 +1642,7 @@ export function RadarAndMap({
   const staticWorldRef = useRef<HTMLCanvasElement | null>(null);
   const staticWorldKeyRef = useRef<string>('');
   const frameCacheRef = useRef<HTMLCanvasElement | null>(null);
+  const zoneCellsRef = useRef<{ key: string; map: Map<ZoneId, number[]> } | null>(null);
 
   const [layers, setLayers] = useState<LayerState>({
     equipment: true,
@@ -1705,9 +1728,12 @@ export function RadarAndMap({
           cz: Math.round(mapData.playerZ / grid.cellSize),
         };
         const radCells = Math.ceil(maxRange / grid.cellSize);
+        const radCellsSq = (radCells + 0.5) * (radCells + 0.5);
         const csPx = grid.cellSize * pxPerM;
         for (let dz = -radCells; dz <= radCells; dz++) {
+          const dz2 = dz * dz;
           for (let dx = -radCells; dx <= radCells; dx++) {
+            if (dx * dx + dz2 > radCellsSq) continue;
             const gx = pCell.cx + dx;
             const gz = pCell.cz + dz;
             const arrX = gx - minCx;
@@ -1889,6 +1915,10 @@ export function RadarAndMap({
 
     const frame = getSheetFrame(grid);
     const staticWorld = getStaticWorld(grid);
+    const zKey = `${grid.width}x${grid.height}@${grid.minCx ?? 0},${grid.minCz ?? 0}`;
+    if (!zoneCellsRef.current || zoneCellsRef.current.key !== zKey) {
+      zoneCellsRef.current = { key: zKey, map: buildZoneCellsCache(grid) };
+    }
 
     ctx.drawImage(frame, 0, 0);
     ctx.save();
@@ -1897,7 +1927,7 @@ export function RadarAndMap({
     ctx.rect(0, 0, grid.width * CELL_PX, grid.height * CELL_PX);
     ctx.clip();
     ctx.drawImage(staticWorld, 0, 0);
-    drawDynamicOverlay(ctx, mapData, grid, true, layers, hoverInfo?.zone ?? null);
+    drawDynamicOverlay(ctx, mapData, grid, true, layers, hoverInfo?.zone ?? null, zoneCellsRef.current.map);
     ctx.restore();
   }, [expanded, mapData, grid, layers, hoverInfo]);
 
@@ -2079,6 +2109,46 @@ export function RadarAndMap({
             </div>
 
             {/* Live Tactical Status + Compact Legend */}
+            {mapData && mapData.puzzleEntered && !mapData.puzzleSolved && (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border border-[#cbb2ff]/30 bg-[#12101a]/80 px-3 py-2 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#dfd2ff]">
+                  <span className="text-[#cbb2ff] font-semibold">ЖУРНАЛ КИПиА:</span>
+                  {mapData.puzzleClues.some((c) => c.found && c.formula) ? (
+                    mapData.puzzleClues.map((c, idx) =>
+                      c.found && c.formula ? (
+                        <span key={idx} className="text-[#b8f5d0]">
+                          {c.label ? `${c.label}: ` : ''}{c.formula}
+                        </span>
+                      ) : (
+                        <span key={idx} className="text-[#786f8c]">
+                          {String.fromCharCode(65 + idx)}: [не найдено]
+                        </span>
+                      ),
+                    )
+                  ) : (
+                    <span className="text-[#9e94b5]">Осмотри таблички A–D в зале</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#d9c8ff]">
+                  <span>
+                    ДАВЛ.: [{mapData.puzzleValves.map((pv) => pv.value).join('·')}]
+                  </span>
+                  {mapData.puzzleValves.some((pv) => pv.couplesTo && pv.couplesTo.length > 0) && (
+                    <span className="text-[#9faab5]">
+                      СВЯЗИ:{' '}
+                      {mapData.puzzleValves
+                        .map((pv, i) => {
+                          const rm = ['I', 'II', 'III', 'IV'];
+                          const targets = (pv.couplesTo ?? []).map((t) => rm[t] ?? `${t + 1}`).join(',');
+                          return `${rm[i] ?? i + 1}→{${targets}}`;
+                        })
+                        .join(' ')}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[11px] text-[#a6adb3]">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-[#fff9ee]" /> Саня</span>

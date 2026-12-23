@@ -16,7 +16,7 @@ export type DenisState = 'patrol' | 'investigate' | 'stalk' | 'vent' | 'hunt' | 
 
 export type DenisForm = 'human' | 'monster';
 
-export type CheckpointStage = 'west' | 'puzzle' | 'east' | 'boss_phase2';
+export type CheckpointStage = 'west' | 'puzzle' | 'east';
 
 export type EndingId = 'gate_escape' | 'shaft_descent' | 'secret_sector0' | 'overload_heroic';
 
@@ -272,8 +272,8 @@ export interface MapSnapshot {
   tapes: Array<{ x: number; z: number; played: boolean }>;
   notes: Array<{ x: number; z: number; read: boolean }>;
   steamValves: Array<{ x: number; z: number; cooldown: number; dirX?: number; dirZ?: number; active?: boolean }>;
-  puzzleValves: Array<{ x: number; z: number; value: number; target: number }>;
-  puzzleClues: Array<{ x: number; z: number; valveRoman: 'I' | 'II' | 'III' | 'IV'; found: boolean }>;
+  puzzleValves: Array<{ x: number; z: number; value: number; couplesTo?: number[] }>;
+  puzzleClues: Array<{ x: number; z: number; valveRoman: string; found: boolean; label?: string; formula?: string }>;
   puzzleGear: { x: number; z: number; collected: boolean };
   puzzleMech: { x: number; z: number };
   secretDoorOpen?: boolean;

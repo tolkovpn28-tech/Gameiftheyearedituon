@@ -37,7 +37,7 @@ export interface PuzzleValveDef {
 export interface PuzzleClueDef {
   id: string;
   label: string;
-  valveRoman: 'I' | 'II' | 'III' | 'IV';
+  valveRoman: string;
   value: number;
   formula: string;
   x: number;
@@ -1276,23 +1276,25 @@ export function createFactoryMap(): FactoryMapData {
     { ...cellToWorld(45.0, 30.8), y: 2.1, rotY: Math.PI },
   );
 
-  // Puzzle Wing interactive 4-valve COUPLED hydraulic manifold (scale 1..5 АТМ, target [3, 5, 2, 4]).
-  // Invertible upper-triangular coupling over Z/5Z (det = 1, guaranteed solvable from [1,1,1,1]):
-  //   V1 -> I +1, II +1 | V2 -> II +1, III +1 | V3 -> III +1, IV +1 | V4 -> IV +1
-  // Unique solution clicks from [1,1,1,1]: V1×2, V2×2, V3×4, V4×4.
+  // Puzzle Wing interactive 4-valve COUPLED hydraulic manifold (scale 1..5 АТМ, target [4, 5, 2, 3]).
+  // Asymmetric invertible coupling over Z/5Z (det = 2 mod 5, guaranteed unique solution from [1,1,1,1]):
+  //   V1 -> I +1, II +1, IV +1 | V2 -> II +1, III +1 | V3 -> I +1, III +1, IV +1 | V4 -> II +1, IV +1
+  // Unique click solution from [1,1,1,1]: V1×1, V2×4, V3×2, V4×4 (11 clicks total).
   const puzzleValves: PuzzleValveDef[] = [
-    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(32.3, 12.1), rotY: 0, value: 1, target: 3, couplesTo: [0, 1] },
+    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(32.3, 12.1), rotY: 0, value: 1, target: 4, couplesTo: [0, 1, 3] },
     { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(34.1, 12.1), rotY: 0, value: 1, target: 5, couplesTo: [1, 2] },
-    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(35.9, 12.1), rotY: 0, value: 1, target: 2, couplesTo: [2, 3] },
-    { id: 'valve_4', label: 'Вентиль IV', ...cellToWorld(37.7, 12.1), rotY: 0, value: 1, target: 4, couplesTo: [3] },
+    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(35.9, 12.1), rotY: 0, value: 1, target: 2, couplesTo: [0, 2, 3] },
+    { id: 'valve_4', label: 'Вентиль IV', ...cellToWorld(37.7, 12.1), rotY: 0, value: 1, target: 3, couplesTo: [1, 3] },
   ];
+  // Pure linear system over Z/R with UNIQUE solution (I=4, II=5, III=2, IV=3):
+  //   I + II = 9 | II − IV = 2 | I + III = 6 | III + IV = 5
   const puzzleClues: PuzzleClueDef[] = [
     {
       id: 'clue_1',
-      label: 'Табличка I (база)',
-      valveRoman: 'I',
-      value: 3,
-      formula: 'I = 3 АТМ',
+      label: 'Табличка A (система)',
+      valveRoman: 'I+II',
+      value: 4,
+      formula: 'I + II = 9 АТМ',
       x: 30.5 * CELL_SIZE + 0.14,
       z: 12.6 * CELL_SIZE,
       rotY: Math.PI / 2,
@@ -1300,10 +1302,10 @@ export function createFactoryMap(): FactoryMapData {
     },
     {
       id: 'clue_2',
-      label: 'Табличка II (расчёт)',
-      valveRoman: 'II',
+      label: 'Табличка B (система)',
+      valveRoman: 'II−IV',
       value: 5,
-      formula: 'II = I + 2 АТМ',
+      formula: 'II − IV = 2 АТМ',
       x: 32.8 * CELL_SIZE,
       z: 21.5 * CELL_SIZE - 0.14,
       rotY: Math.PI,
@@ -1311,10 +1313,10 @@ export function createFactoryMap(): FactoryMapData {
     },
     {
       id: 'clue_3',
-      label: 'Табличка III (расчёт)',
-      valveRoman: 'III',
+      label: 'Табличка C (система)',
+      valveRoman: 'I+III',
       value: 2,
-      formula: 'III = II − 3 АТМ',
+      formula: 'I + III = 6 АТМ',
       x: 37.8 * CELL_SIZE,
       z: 21.5 * CELL_SIZE - 0.14,
       rotY: Math.PI,
@@ -1322,10 +1324,10 @@ export function createFactoryMap(): FactoryMapData {
     },
     {
       id: 'clue_4',
-      label: 'Табличка IV (расчёт)',
-      valveRoman: 'IV',
-      value: 4,
-      formula: 'IV = III + 2 АТМ',
+      label: 'Табличка D (система)',
+      valveRoman: 'III+IV',
+      value: 3,
+      formula: 'III + IV = 5 АТМ',
       x: 40.5 * CELL_SIZE - 0.14,
       z: 20.2 * CELL_SIZE,
       rotY: -Math.PI / 2,

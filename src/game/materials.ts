@@ -247,7 +247,7 @@ export function createFactoryMaterials(
   isTouchHardware = false,
 ): FactoryMaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(2, maxAniso) : Math.min(4, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(16, maxAniso);
 
   const floorTex = createWetConcreteTextures(anisotropy);
   const asphaltTex = createWetAsphaltTextures(anisotropy);

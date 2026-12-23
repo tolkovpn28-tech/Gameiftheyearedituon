@@ -40,8 +40,6 @@ import {
   MONSTER_PATROL_LINES,
   NOTES_STORAGE_KEY,
   OVERLOAD_HEROIC_LINE,
-  PRESS_REARM_LINE,
-  PRESS_STRIKE1_LINE,
   PUZZLE_LOCKED_IN_LINE,
   PUZZLE_SOLVED_LINE,
   PLAYER_EYE_CROUCH,
@@ -423,11 +421,15 @@ export class FactoryGameEngine {
   private mechSpinSpeed = 0;
   private trapPartsCollected = 0;
   private trapArmed = false;
+  private pressStrikeAnim = 0;
   private denisKilled = false;
   private bossKillTime = 0;
   private readonly bossKillDuration = BOSS_KILL_DURATION;
   private bossKillCamStart = new THREE.Vector3();
   private bossKillSlamPlayed = false;
+  private pressBloodBurstActive = false;
+  private pressBloodBurstAge = 0;
+  private bossKillBloodFlash = 0;
   private lastBossFrame: CutsceneFrame | null = null;
   private puzzleResetAnim = 0;
   private puzzleConfirmAnim = 0;
@@ -1029,9 +1031,10 @@ export class FactoryGameEngine {
     this.factory.puzzleResetLever.rotation.x = -0.42;
     this.factory.puzzleConfirmLever.rotation.x = -0.52;
     this.factory.puzzleConfirmLedMat.emissive.setHex(0xd99b38);
+    this.pressStrikeAnim = 0;
     this.map.puzzleValves.forEach((v) => {
       v.value = 1;
-      this.factory.updateValveDial(v.id, 1, v.target === 1);
+      this.factory.updateValveDial(v.id, 1, false);
       const rig = this.factory.valveRigs.get(v.id);
       if (rig) {
         rig.targetAngle = 0;
@@ -1068,10 +1071,21 @@ export class FactoryGameEngine {
     this.factory.pressRam.position.y = 4.65;
     this.factory.pressArcGroup.visible = false;
     this.factory.pressLight.intensity = 0;
+    this.factory.pressWorkLight.color.setHex(0xffb466);
+    this.factory.pressWorkLight.intensity = 6.5;
     this.factory.pressStatusMat.emissive.setHex(0xf2be54);
     this.factory.pressBeaconMat.emissive.setHex(0xff9a38);
-    this.factory.pressFloorRingMat.color.setHex(0x385060);
-    this.factory.pressFloorRingMat.opacity = 0.42;
+    this.factory.pressFloorRingMat.color.setHex(0xd99b38);
+    this.factory.pressFloorRingMat.opacity = 0.36;
+    this.factory.pressKillZoneMat.color.setHex(0xd99b38);
+    this.factory.pressKillZoneMat.opacity = 0.42;
+    this.factory.pressGoreGroup.visible = false;
+    this.factory.pressBloodBurst.visible = false;
+    this.factory.pressRamBloodMat.color.setHex(0x26292d);
+    this.factory.pressRamBloodMat.roughness = 0.55;
+    this.pressBloodBurstActive = false;
+    this.pressBloodBurstAge = 0;
+    this.bossKillBloodFlash = 0;
     this.factory.gateBeaconMat.emissive.setHex(0xdf3022);
     this.factory.breakerStatusMat.emissive.setHex(0xdf3022);
     this.factory.blastDoorRigs.forEach((d) => {
@@ -1128,7 +1142,12 @@ export class FactoryGameEngine {
     this.activeNote = null;
     this.subtitle = null;
     this.subtitleTimer = 0;
-    this.scene.fog = new THREE.FogExp2(0x090705, 0.023);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(0x090705);
+      this.scene.fog.density = 0.023;
+    } else {
+      this.scene.fog = new THREE.FogExp2(0x090705, 0.023);
+    }
     this.hemiLight.intensity = 0.14 + this.getEasyAmbientBoost() * 0.6;
     this.hemiLight.color.setHex(0x3f3020);
     this.factory.setTrenchBreak(1.0);
@@ -1239,8 +1258,10 @@ export class FactoryGameEngine {
     }
   }
 
-  private saveProgress(): boolean {
+  private saveProgress(force = false): boolean {
     if (this.denisKilled && this.phase === 'escaped') return false;
+    // Single-try finale: keep checkpoint strictly locked at the entrance of Location 3 (East Wing)
+    if (!force && this.eastUnlocked && !this.denisKilled) return false;
     try {
       const payload = {
         v: 1,
@@ -1282,8 +1303,71 @@ export class FactoryGameEngine {
     }
   }
 
+  private resetEastWingFinaleState() {
+    const eastZones = new Set(['lathe', 'fitters', 'press_hall', 'foundry', 'tool_crib', 'vent_hall']);
+    this.bossPhase = 0;
+    this.trapArmed = false;
+    this.pressStrikeAnim = 0;
+    this.relaysActive = 0;
+    this.map.relays.forEach((rel) => {
+      rel.active = false;
+      const rig = this.factory.relayRigs.get(rel.id);
+      if (rig) {
+        rig.lever.rotation.x = -0.58;
+        rig.ledMat.emissive.setHex(0xd9382c);
+      }
+    });
+    this.trapPartsCollected = 0;
+    this.map.trapParts.forEach((tp) => {
+      tp.collected = false;
+      const m = this.factory.trapPartMeshes.get(tp.id);
+      if (m) m.visible = true;
+      const sock = this.factory.installedPartMeshes.get(tp.id);
+      if (sock) sock.visible = false;
+    });
+    this.map.batteries.forEach((b) => {
+      if (eastZones.has(this.map.getZoneAt(b.x, b.z))) {
+        b.collected = false;
+        const m = this.factory.batteryMeshes.get(b.id);
+        if (m) m.visible = true;
+      }
+    });
+    this.map.bolts.forEach((bp) => {
+      if (eastZones.has(this.map.getZoneAt(bp.x, bp.z))) {
+        bp.collected = false;
+        const m = this.factory.boltMeshes.get(bp.id);
+        if (m) m.visible = true;
+      }
+    });
+    this.factory.pressRam.position.y = 4.65;
+    this.factory.pressArcGroup.visible = false;
+    this.factory.pressLight.intensity = 0;
+    this.factory.pressWorkLight.color.setHex(0xffb466);
+    this.factory.pressWorkLight.intensity = 6.5;
+    this.factory.pressStatusMat.emissive.setHex(0xf2be54);
+    this.factory.pressBeaconMat.emissive.setHex(0xff9a38);
+    this.factory.pressFloorRingMat.color.setHex(0xd99b38);
+    this.factory.pressFloorRingMat.opacity = 0.36;
+    this.factory.pressKillZoneMat.color.setHex(0xd99b38);
+    this.factory.pressKillZoneMat.opacity = 0.42;
+    this.factory.pressGoreGroup.visible = false;
+    this.factory.pressBloodBurst.visible = false;
+    this.factory.pressRamBloodMat.color.setHex(0x26292d);
+    this.factory.pressRamBloodMat.roughness = 0.55;
+    this.pressBloodBurstActive = false;
+    this.pressBloodBurstAge = 0;
+    this.bossKillBloodFlash = 0;
+    this.battery = Math.max(this.battery, 75);
+    this.bolts = Math.max(this.bolts, 2);
+  }
+
   public saveGame(): boolean {
     if (this.phase !== 'playing' && this.phase !== 'paused') return false;
+    if (this.eastUnlocked && !this.denisKilled) {
+      this.showSubtitle('Завод', 'В финале сохранение отключено — один забег от входа в Восточное крыло!');
+      this.emitHud();
+      return false;
+    }
     const ok = this.saveProgress();
     if (ok) this.emitHud();
     return ok;
@@ -1352,13 +1436,14 @@ export class FactoryGameEngine {
     this.secretDiskCollected = Boolean(data.secretDiskCollected);
     this.denisKilled = Boolean(data.denisKilled);
     this.gateOpen = Boolean(data.gateOpen || data.denisKilled);
-    this.bossPhase = data.bossPhase === 1 ? 1 : 0;
+    const rawStage = data.checkpointStage as string | undefined;
+    this.bossPhase = 0;
     this.checkpointStage =
-      data.checkpointStage === 'boss_phase2' ||
-      data.checkpointStage === 'east' ||
-      data.checkpointStage === 'puzzle'
-        ? data.checkpointStage
-        : 'west';
+      rawStage === 'boss_phase2' || rawStage === 'east'
+        ? 'east'
+        : rawStage === 'puzzle'
+          ? 'puzzle'
+          : 'west';
 
     const fuseSet = new Set(data.fusesCollected ?? []);
     this.fusesCollected = 0;
@@ -1424,7 +1509,7 @@ export class FactoryGameEngine {
       const val = valveMap.get(v.id);
       if (typeof val === 'number' && val >= 1 && val <= 5) {
         v.value = val;
-        this.factory.updateValveDial(v.id, val, val === v.target);
+        this.factory.updateValveDial(v.id, val, this.puzzleSolved);
         const rig = this.factory.valveRigs.get(v.id);
         if (rig) {
           const ang = (val - 1) * (Math.PI * 0.5);
@@ -1542,8 +1627,15 @@ export class FactoryGameEngine {
       this.factory.pressArcGroup.visible = false;
       this.factory.pressStatusMat.emissive.setHex(0x52eb94);
       this.factory.pressBeaconMat.emissive.setHex(0x52eb94);
-      this.factory.pressFloorRingMat.color.setHex(0x52eb94);
-      this.factory.pressFloorRingMat.opacity = 0.32;
+      this.factory.pressFloorRingMat.color.setHex(0x8a1016);
+      this.factory.pressFloorRingMat.opacity = 0.25;
+      this.factory.pressKillZoneMat.color.setHex(0x8a1016);
+      this.factory.pressKillZoneMat.opacity = 0.25;
+      this.factory.pressWorkLight.color.setHex(0xff4a38);
+      this.factory.pressWorkLight.intensity = 5.5;
+      this.factory.pressGoreGroup.visible = true;
+      this.factory.pressRamBloodMat.color.setHex(0x6e080c);
+      this.factory.pressRamBloodMat.roughness = 0.16;
       this.factory.gateBeaconMat.emissive.setHex(0x52eb94);
       this.map.setExitGateOpen(true);
       this.gateOpenProgress = 1;
@@ -1571,31 +1663,16 @@ export class FactoryGameEngine {
         -(this.map.descentTarget.z - this.playerZ),
       );
       this.showSubtitle('Завод', 'Смена продолжена: Денис ликвидирован. Выбери финал — ворота, Шахта −2 или перегрузка ЭП-13.');
-    } else if (this.checkpointStage === 'boss_phase2') {
-      const sp = this.map.cellToWorld(44.2, 27.0);
-      this.playerX = sp.x;
-      this.playerZ = sp.z;
-      this.yaw = -Math.PI / 2;
-      this.denisX = 54.8 * this.map.cellSize;
-      this.denisZ = 29.8 * this.map.cellSize;
-      this.bossPhase = 1;
-      this.map.trapParts.forEach((tp) => {
-        const sock = this.factory.installedPartMeshes.get(tp.id);
-        if (sock) sock.visible = true;
-      });
-      this.factory.pressStatusMat.emissive.setHex(0xf2be54);
-      this.factory.pressBeaconMat.emissive.setHex(0xff5244);
-      this.factory.pressFloorRingMat.color.setHex(0xff9a38);
-      this.factory.pressFloorRingMat.opacity = 0.48;
-      this.showSubtitle('Завод', 'Смена продолжена: Прессовый зал. Перезапустите контур ЭП-13.');
     } else if (this.checkpointStage === 'east') {
+      // Single-try finale: always restart cleanly at Location 3 entrance with fresh East Wing state
+      this.resetEastWingFinaleState();
       const sp = this.map.cellToWorld(43.8, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
       this.yaw = -Math.PI / 2;
       this.denisX = 53.5 * this.map.cellSize;
       this.denisZ = 5.5 * this.map.cellSize;
-      this.showSubtitle('Завод', 'Смена продолжена: Восточное крыло.');
+      this.showSubtitle('Завод', 'Смена продолжена: начало Восточного крыла (один забег до финала).');
     } else if (this.checkpointStage === 'puzzle') {
       const sp = this.map.cellToWorld(32.5, 15.5);
       this.playerX = sp.x;
@@ -1705,21 +1782,8 @@ export class FactoryGameEngine {
     this.audio.stopTapeVoice();
     this.audio.setTapeDucked(false);
 
-    if (this.checkpointStage === 'boss_phase2') {
-      const sp = this.map.cellToWorld(44.2, 27.0);
-      this.playerX = sp.x;
-      this.playerZ = sp.z;
-      this.yaw = -Math.PI / 2;
-      this.denisX = 54.8 * this.map.cellSize;
-      this.denisZ = 29.8 * this.map.cellSize;
-      this.denisForm = 'monster';
-      this.denis.setTransform(1);
-      this.trapArmed = false;
-      this.bossPhase = 1;
-      this.factory.pressArcGroup.visible = false;
-      this.factory.pressStatusMat.emissive.setHex(0xf2be54);
-      this.showSubtitle('Завод', 'Контрольная точка: Прессовый зал. Перезапустите контур ЭП-13 для второго удара.');
-    } else if (this.checkpointStage === 'east') {
+    if (this.checkpointStage === 'east') {
+      this.resetEastWingFinaleState();
       const sp = this.map.cellToWorld(43.8, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
@@ -1728,7 +1792,10 @@ export class FactoryGameEngine {
       this.denisZ = 5.5 * this.map.cellSize;
       this.denisForm = 'monster';
       this.denis.setTransform(1);
-      this.showSubtitle('Завод', 'Контрольная точка: Токарный цех. Продолжайте сброс реле и сбор деталей.');
+      this.denisSuspicion = 0;
+      this.denisStunTimer = 0;
+      this.denisState = 'patrol';
+      this.showSubtitle('Завод', 'Контрольная точка: начало Восточного крыла. Финал — с одного захода!');
     } else if (this.checkpointStage === 'puzzle') {
       const sp = this.map.cellToWorld(32.5, 15.5);
       this.playerX = sp.x;
@@ -2404,16 +2471,13 @@ export class FactoryGameEngine {
               prompt: `Линия обесточена: реле ${this.relaysActive}/${this.map.relays.length}`,
             };
           }
-          if (this.bossPhase === 1) {
-            return { kind: 'press_console', prompt: '[E] Перезапустить контур ЭП-13 (второй удар)' };
-          }
           if (this.trapPartsCollected < this.map.trapParts.length) {
             return {
               kind: 'press_console',
               prompt: `Нужно деталей для пресса: ${this.trapPartsCollected}/${this.map.trapParts.length}`,
             };
           }
-          return { kind: 'press_console', prompt: '[E] Установить детали и взвести пресс ЭП-13' };
+          return { kind: 'press_console', prompt: '[E] Взвести пресс ЭП-13 (400 т — смертельный удар)' };
         }
       }
     }
@@ -2607,24 +2671,17 @@ export class FactoryGameEngine {
       const v = this.map.puzzleValves.find((item) => item.id === target.id);
       if (v && !this.puzzleSolved) {
         const roman = ['I', 'II', 'III', 'IV'];
-        let anyMatched = false;
         for (const idx of v.couplesTo) {
           const targetV = this.map.puzzleValves[idx];
           if (!targetV) continue;
           targetV.value = (targetV.value % 5) + 1;
-          const m = targetV.value === targetV.target;
-          if (m) anyMatched = true;
-          this.factory.updateValveDial(targetV.id, targetV.value, m);
+          // No per-valve green LED spoiler while tuning — verify only via master lever!
+          this.factory.updateValveDial(targetV.id, targetV.value, false);
         }
-        this.audio.playValveTurn(anyMatched);
-        const changed = v.couplesTo.map((i) => roman[i] ?? `${i + 1}`).join(' и ');
+        this.audio.playValveTurn(false);
+        const changed = v.couplesTo.map((i) => roman[i] ?? `${i + 1}`).join(', ');
         const stateStr = this.map.puzzleValves.map((pv) => pv.value).join('·');
-        const allOk = this.map.puzzleValves.every((pv) => pv.value === pv.target);
-        if (allOk) {
-          this.showSubtitle('Завод', `${v.label} → сдвинулись ${changed} [${stateStr}]. Дёрни «ПУСК ПРЕССОВКИ»!`);
-        } else {
-          this.showSubtitle('Завод', `${v.label} → изменились ${changed}. Давление: [${stateStr}].`);
-        }
+        this.showSubtitle('Завод', `${v.label} → сдвинулись [${changed}]. Давление: [${stateStr}].`);
         this.saveProgress();
         this.emitHud();
       }
@@ -2636,7 +2693,7 @@ export class FactoryGameEngine {
         this.puzzleResetAnim = 0.45;
         this.map.puzzleValves.forEach((pv) => {
           pv.value = 1;
-          this.factory.updateValveDial(pv.id, 1, pv.target === 1);
+          this.factory.updateValveDial(pv.id, 1, false);
           const rig = this.factory.valveRigs.get(pv.id);
           if (rig) rig.targetAngle = 0;
         });
@@ -2654,6 +2711,9 @@ export class FactoryGameEngine {
         const matched = this.map.puzzleValves.filter((pv) => pv.value === pv.target).length;
         if (matched === this.map.puzzleValves.length) {
           this.puzzleSolved = true;
+          this.map.puzzleValves.forEach((pv) => {
+            this.factory.updateValveDial(pv.id, pv.value, true);
+          });
           this.factory.puzzleSafeLedMat.emissive.setHex(0x52eb94);
           this.factory.puzzleConfirmLedMat.emissive.setHex(0x52eb94);
           this.audio.playBlastDoorOpen();
@@ -2728,7 +2788,7 @@ export class FactoryGameEngine {
         this.lastRadarBlipsTime = -1;
         this.alertDenis(this.playerX, this.playerZ, true);
         this.showSubtitle('Завод', EAST_UNLOCKED_LINE, true);
-        this.saveProgress();
+        this.saveProgress(true);
         this.emitHud();
       }
       return;
@@ -2786,7 +2846,6 @@ export class FactoryGameEngine {
             `Реле ${rel.code} включено (${this.relaysActive}/${this.map.relays.length}). Денис услышал щелчок!`,
           );
         }
-        this.saveProgress();
         this.emitHud();
       }
       return;
@@ -2813,7 +2872,6 @@ export class FactoryGameEngine {
             ? 'Все 3 детали собраны! Идите к пульту пресса ЭП-13 (Прессовый зал) и взведите ловушку!'
             : `Подобрана деталь: ${tp.label} (${this.trapPartsCollected}/3).`,
         );
-        this.saveProgress();
         this.emitHud();
       }
       return;
@@ -2822,20 +2880,6 @@ export class FactoryGameEngine {
     if (target.kind === 'press_console') {
       if (this.relaysActive < this.map.relays.length) {
         this.showSubtitle('Завод', `Линия пресса обесточена: взведите реле Р-С, Р-Т и Р-П (${this.relaysActive}/3).`);
-        return;
-      }
-      if (this.bossPhase === 1 && !this.trapArmed && !this.denisKilled) {
-        this.trapArmed = true;
-        this.bossPhase = 2;
-        this.factory.pressStatusMat.emissive.setHex(0xff5244);
-        this.factory.pressBeaconMat.emissive.setHex(0xff5244);
-        this.factory.pressFloorRingMat.color.setHex(0xff5244);
-        this.factory.pressFloorRingMat.opacity = 0.78;
-        this.factory.pressArcGroup.visible = true;
-        this.audio.playTrapArmed();
-        this.showSubtitle('Завод', PRESS_REARM_LINE, true);
-        this.alertDenis(this.map.press.x, this.map.press.z, true);
-        this.emitHud();
         return;
       }
       if (this.trapPartsCollected < this.map.trapParts.length) {
@@ -2848,13 +2892,17 @@ export class FactoryGameEngine {
           const sock = this.factory.installedPartMeshes.get(tp.id);
           if (sock) sock.visible = true;
         });
-        this.factory.pressStatusMat.emissive.setHex(0x4cf0ff);
-        this.factory.pressBeaconMat.emissive.setHex(0x4cf0ff);
-        this.factory.pressFloorRingMat.color.setHex(0x4cf0ff);
-        this.factory.pressFloorRingMat.opacity = 0.72;
+        this.factory.pressStatusMat.emissive.setHex(0xff382e);
+        this.factory.pressBeaconMat.emissive.setHex(0xff382e);
+        this.factory.pressFloorRingMat.color.setHex(0xff382e);
+        this.factory.pressFloorRingMat.opacity = 0.85;
+        this.factory.pressKillZoneMat.color.setHex(0xff382e);
+        this.factory.pressKillZoneMat.opacity = 0.9;
+        this.factory.pressWorkLight.color.setHex(0xff4a3d);
+        this.factory.pressWorkLight.intensity = 9.5;
         this.factory.pressArcGroup.visible = true;
         this.audio.playTrapArmed();
-        this.showSubtitle('Завод', TRAP_ARMED_LINE, false);
+        this.showSubtitle('Завод', TRAP_ARMED_LINE, true);
         this.alertDenis(this.map.press.x, this.map.press.z, true);
         this.emitHud();
       }
@@ -3225,11 +3273,19 @@ export class FactoryGameEngine {
     this.denis.setDefeated(true);
     this.factory.pressRam.position.y = 0.84;
     this.factory.pressArcGroup.visible = false;
-    this.factory.pressLight.intensity = 1.2;
+    this.factory.pressLight.intensity = 1.6;
+    this.factory.pressWorkLight.color.setHex(0xff4a38);
+    this.factory.pressWorkLight.intensity = 5.5;
     this.factory.pressStatusMat.emissive.setHex(0x52eb94);
     this.factory.pressBeaconMat.emissive.setHex(0x52eb94);
-    this.factory.pressFloorRingMat.color.setHex(0x52eb94);
-    this.factory.pressFloorRingMat.opacity = 0.32;
+    this.factory.pressFloorRingMat.color.setHex(0x8a1016);
+    this.factory.pressFloorRingMat.opacity = 0.25;
+    this.factory.pressKillZoneMat.color.setHex(0x8a1016);
+    this.factory.pressKillZoneMat.opacity = 0.25;
+    this.factory.pressGoreGroup.visible = true;
+    this.factory.pressRamBloodMat.color.setHex(0x6e080c);
+    this.factory.pressRamBloodMat.roughness = 0.16;
+    this.bossKillBloodFlash = 0;
     // Unlock South Gate (escape), Shaft -2 (descent/secret), and Press Overload (heroic) — 4 endings!
     this.gateOpen = true;
     this.factory.gateBeaconMat.emissive.setHex(0x52eb94);
@@ -3281,36 +3337,11 @@ export class FactoryGameEngine {
     const distToPlayer = Math.hypot(this.playerX - this.denisX, this.playerZ - this.denisZ);
     const hasLos = this.map.hasLineOfSight(this.denisX, this.denisZ, this.playerX, this.playerZ);
 
-    // Check if Monster Denis stepped into the armed HV Electro-Press kill zone!
+    // Armed HV Electro-Press «ЭП-13» crushes and KILLS Denis outright in ONE single brutal strike (no stun!)
     if (
       this.trapArmed &&
       Math.hypot(this.denisX - this.map.press.x, this.denisZ - this.map.press.z) < this.map.press.killRadius
     ) {
-      if (this.bossPhase === 0) {
-        // Phase 1 Strike: scorches & enrages Monster Denis, trips press breaker!
-        this.bossPhase = 1;
-        this.checkpointStage = 'boss_phase2';
-        this.trapArmed = false;
-        this.camShake = 0.9;
-        this.factory.pressArcGroup.visible = false;
-        this.factory.pressLight.intensity = 18;
-        this.factory.pressStatusMat.emissive.setHex(0xff9a38);
-        this.factory.pressBeaconMat.emissive.setHex(0xff5244);
-        this.factory.pressFloorRingMat.color.setHex(0xff9a38);
-        this.factory.pressFloorRingMat.opacity = 0.48;
-        this.audio.playTransformRoar();
-        this.audio.playDoorSlam();
-        // Knock Denis back across the Press Hall so player has room to dodge & re-arm
-        this.denisX = 54.8 * this.map.cellSize;
-        this.denisZ = 29.8 * this.map.cellSize;
-        this.denisPath = [];
-        this.denisAlertTimer = 10.0;
-        this.denisState = 'investigate';
-        this.showSubtitle('Завод', PRESS_STRIKE1_LINE, true);
-        this.saveProgress();
-        this.emitHud();
-        return;
-      }
       this.startBossKillCutscene();
       return;
     }
@@ -4886,16 +4917,60 @@ export class FactoryGameEngine {
         rig.lever.rotation.x = THREE.MathUtils.damp(rig.lever.rotation.x, targetRot, 7, dt);
       }
     }
+    if (this.pressStrikeAnim > 0) {
+      this.pressStrikeAnim = Math.max(0, this.pressStrikeAnim - dt * 0.55);
+      // Fast slam down (1.0 -> 0.78), brief hold, slow hydraulic rebound back up (0.55 -> 0)
+      const p = 1 - this.pressStrikeAnim;
+      const ramY =
+        p < 0.14
+          ? THREE.MathUtils.lerp(4.65, 1.15, p / 0.14)
+          : p < 0.42
+            ? 1.15
+            : THREE.MathUtils.lerp(1.15, 4.65, (p - 0.42) / 0.58);
+      this.factory.pressRam.position.y = ramY;
+    } else if (!this.denisKilled && this.factory.pressRam.position.y < 4.64) {
+      this.factory.pressRam.position.y = THREE.MathUtils.damp(this.factory.pressRam.position.y, 4.65, 6, dt);
+    }
+    // Strobe beacon rotation & kill-zone floor pulse on reworked HV press «ЭП-13»
+    this.factory.pressStrobePivot.rotation.y += dt * (this.trapArmed ? 7.8 : this.denisKilled ? 0.6 : 1.8);
     if (this.trapArmed && !this.denisKilled) {
-      this.factory.pressArcGroup.visible = Math.sin(this.simTime * 42) > -0.35;
-      this.factory.pressArcGroup.rotation.y += dt * 7.5;
-      this.factory.pressLight.intensity = 10 + Math.sin(this.simTime * 34) * 6;
-      this.factory.pressFloorRingMat.opacity = 0.55 + Math.sin(this.simTime * 8) * 0.2;
-    } else if (!this.denisKilled && this.bossPhase === 1) {
-      const targetPress = 2.2 + Math.sin(this.simTime * 3.8) * 0.8;
-      this.factory.pressLight.intensity = THREE.MathUtils.damp(this.factory.pressLight.intensity, targetPress, 5, dt);
-    } else if (this.factory.pressLight.intensity > 0.05) {
+      this.factory.pressArcGroup.visible = Math.sin(this.simTime * 46) > -0.35;
+      this.factory.pressArcGroup.rotation.y += dt * 8.4;
+      this.factory.pressLight.intensity = 12 + Math.sin(this.simTime * 36) * 7;
+      this.factory.pressLight.color.setHex(Math.sin(this.simTime * 18) > 0 ? 0xff4236 : 0x5be4ff);
+      const pulse = 0.62 + Math.sin(this.simTime * 11) * 0.28;
+      this.factory.pressFloorRingMat.opacity = pulse;
+      this.factory.pressKillZoneMat.opacity = pulse + 0.1;
+    } else if (this.factory.pressLight.intensity > 0.05 && this.phase !== 'boss_kill') {
       this.factory.pressLight.intensity = THREE.MathUtils.damp(this.factory.pressLight.intensity, 0, 5, dt);
+    }
+    // Step radial arterial blood burst particles under gravity until droplets splatter onto floor
+    if (this.pressBloodBurstActive) {
+      this.pressBloodBurstAge += dt;
+      const pos = this.factory.pressBloodBurstPos;
+      const vel = this.factory.pressBloodBurstVel;
+      for (let i = 0; i < pos.length; i += 3) {
+        if (pos[i + 1] > 0.06 || vel[i + 1] > 0) {
+          pos[i] += vel[i] * dt;
+          pos[i + 1] += vel[i + 1] * dt;
+          pos[i + 2] += vel[i + 2] * dt;
+          vel[i + 1] -= 15.5 * dt;
+          if (pos[i + 1] <= 0.06) {
+            pos[i + 1] = 0.06;
+            vel[i] = 0;
+            vel[i + 1] = 0;
+            vel[i + 2] = 0;
+          }
+        }
+      }
+      const attr = this.factory.pressBloodBurst.geometry.getAttribute('position') as THREE.BufferAttribute;
+      attr.needsUpdate = true;
+      if (this.pressBloodBurstAge > 2.6) {
+        this.pressBloodBurstActive = false;
+      }
+    }
+    if (this.bossKillBloodFlash > 0) {
+      this.bossKillBloodFlash = Math.max(0, this.bossKillBloodFlash - dt * 1.65);
     }
     // Deep descent shaft beacon pulse after Denis is defeated
     if (this.denisKilled) {
@@ -5310,11 +5385,9 @@ export class FactoryGameEngine {
           if (!cl.found) project(cl.x, cl.z, 'code_plaque', 0.85);
         }
         for (const v of this.map.puzzleValves) {
-          if (v.value !== v.target) project(v.x, v.z, 'puzzle_valve', 0.92);
+          project(v.x, v.z, 'puzzle_valve', 0.9);
         }
-        if (this.map.puzzleValves.every((v) => v.value === v.target)) {
-          project(this.map.puzzleConfirm.x, this.map.puzzleConfirm.z, 'puzzle_mech', 1);
-        }
+        project(this.map.puzzleConfirm.x, this.map.puzzleConfirm.z, 'puzzle_mech', 0.95);
       } else if (!this.puzzleGearCollected) {
         project(this.map.puzzleGear.x, this.map.puzzleGear.z, 'puzzle_gear', 1);
       } else {
@@ -5332,15 +5405,11 @@ export class FactoryGameEngine {
           if (!rel.active) project(rel.x, rel.z, 'relay', 0.96);
         }
       } else if (!this.trapArmed) {
-        if (this.bossPhase === 1) {
+        for (const tp of this.map.trapParts) {
+          if (!tp.collected) project(tp.x, tp.z, 'trap_part', 0.92);
+        }
+        if (this.trapPartsCollected >= this.map.trapParts.length) {
           project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 1);
-        } else {
-          for (const tp of this.map.trapParts) {
-            if (!tp.collected) project(tp.x, tp.z, 'trap_part', 0.92);
-          }
-          if (this.trapPartsCollected >= this.map.trapParts.length) {
-            project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 1);
-          }
         }
       } else {
         project(this.map.press.x, this.map.press.z, 'kill_zone', 1);
@@ -5379,17 +5448,13 @@ export class FactoryGameEngine {
         if (nextClue) {
           return { x: nextClue.x, y: 2.0, z: nextClue.z, label: nextClue.label, color: '#c49650' };
         }
-        const nextV = this.map.puzzleValves.find((v) => v.value !== v.target);
-        if (!nextV) {
-          return {
-            x: this.map.puzzleConfirm.x,
-            y: 2.0,
-            z: this.map.puzzleConfirm.z,
-            label: 'ПУСК ПРЕССОВКИ',
-            color: '#52eb94',
-          };
-        }
-        return { x: nextV.x, y: 2.0, z: nextV.z, label: 'Вентили давления', color: '#c49650' };
+        return {
+          x: this.map.puzzleConfirm.x,
+          y: 2.0,
+          z: this.map.puzzleConfirm.z,
+          label: 'Стойка КИПиА',
+          color: '#c49650',
+        };
       }
       if (!this.puzzleGearCollected) {
         return { x: this.map.puzzleGear.x, y: 1.8, z: this.map.puzzleGear.z, label: 'Редуктор МП-13', color: '#d9b468' };
@@ -5408,10 +5473,7 @@ export class FactoryGameEngine {
         return { x: rel.x, y: 2.0, z: rel.z, label: `${rel.code} · ${rel.zoneName}`, color: '#c49650' };
       }
       if (this.trapArmed) {
-        return { x: this.map.press.x, y: 2.2, z: this.map.press.z, label: 'Пресс ЭП-13', color: '#69b88a' };
-      }
-      if (this.bossPhase === 1) {
-        return { x: this.map.pressConsole.x, y: 2.0, z: this.map.pressConsole.z, label: 'Перезапуск ЭП-13', color: '#b83228' };
+        return { x: this.map.press.x, y: 2.2, z: this.map.press.z, label: 'Пресс ЭП-13 (400 т)', color: '#ff5244' };
       }
       const missingParts = this.map.trapParts.filter((tp) => !tp.collected);
       if (missingParts.length > 0) {
@@ -5482,10 +5544,7 @@ export class FactoryGameEngine {
         if (this.cluesFound < this.map.puzzleClues.length) {
           return `Осмотри таблички магистрали (${this.cluesFound}/${this.map.puzzleClues.length}), настрой связанные вентили и дёрни «ПУСК ПРЕССОВКИ».`;
         }
-        if (this.map.puzzleValves.every((v) => v.value === v.target)) {
-          return 'Все 4 манометра в норме! Дёрни рычаг «ПУСК ПРЕССОВКИ».';
-        }
-        return 'Настрой 4 связанных вентиля (1–5 АТМ) по формулам и дёрни «ПУСК ПРЕССОВКИ».';
+        return 'Настрой 4 связанных вентиля (1–5 АТМ) по формулам (M — журнал) и дёрни «ПУСК ПРЕССОВКИ».';
       }
       if (!this.puzzleGearCollected) {
         return 'Забери приводной ключ-редуктор МП-13 из бронешкафа.';
@@ -5501,12 +5560,7 @@ export class FactoryGameEngine {
         return `Взведите тепловые реле: ${left}`;
       }
       if (this.trapArmed) {
-        return this.bossPhase >= 2
-          ? 'Финальный разряд — заманите Дениса под пресс ЭП-13.'
-          : 'Заманите Дениса в зону дуги под прессом ЭП-13.';
-      }
-      if (this.bossPhase === 1) {
-        return 'Контур выбило! Перезапустите пульт пресса ЭП-13 для второго удара.';
+        return 'Заманите Дениса в красную зону пресса ЭП-13 — раздавит с одного удара!';
       }
       if (this.trapPartsCollected >= this.map.trapParts.length) {
         return 'Запустите пресс ЭП-13 на пульте в Прессовом зале.';
@@ -5685,13 +5739,15 @@ export class FactoryGameEngine {
               x: pv.x,
               z: pv.z,
               value: pv.value,
-              target: pv.target,
+              couplesTo: pv.couplesTo,
             })),
             puzzleClues: this.map.puzzleClues.map((pc) => ({
               x: pc.x,
               z: pc.z,
               valveRoman: pc.valveRoman,
               found: pc.found,
+              label: pc.found ? pc.label : undefined,
+              formula: pc.found ? pc.formula : undefined,
             })),
             puzzleGear: {
               x: this.map.puzzleGear.x,
@@ -5974,13 +6030,41 @@ export class FactoryGameEngine {
       if (res.impactNow && !this.bossKillSlamPlayed) {
         this.bossKillSlamPlayed = true;
         this.denis.setDefeated(true);
+        // Reveal massive permanent blood pool, radial concrete splatters, column streaks, chunks & blood-coated ram!
+        this.factory.pressGoreGroup.visible = true;
+        this.factory.pressRamBloodMat.color.setHex(0x6e080c);
+        this.factory.pressRamBloodMat.roughness = 0.16;
+        // Fire 180-particle radial arterial blood burst out from beneath the crushed ram!
+        const pos = this.factory.pressBloodBurstPos;
+        const vel = this.factory.pressBloodBurstVel;
+        for (let i = 0; i < pos.length; i += 3) {
+          const ang = Math.random() * Math.PI * 2;
+          const speed = 4.2 + Math.random() * 10.5;
+          const rad0 = 0.7 + Math.random() * 1.1;
+          pos[i] = Math.cos(ang) * rad0;
+          pos[i + 1] = 0.25 + Math.random() * 0.65;
+          pos[i + 2] = Math.sin(ang) * rad0;
+          vel[i] = Math.cos(ang) * speed;
+          vel[i + 1] = 2.6 + Math.random() * 6.4;
+          vel[i + 2] = Math.sin(ang) * speed;
+        }
+        const bAttr = this.factory.pressBloodBurst.geometry.getAttribute('position') as THREE.BufferAttribute;
+        bAttr.needsUpdate = true;
+        this.factory.pressBloodBurst.visible = true;
+        this.pressBloodBurstActive = true;
+        this.pressBloodBurstAge = 0;
+        this.bossKillBloodFlash = 1.0;
+        this.factory.pressLight.color.setHex(0xff2820);
+        this.factory.pressWorkLight.color.setHex(0xff4a38);
+        this.factory.pressWorkLight.intensity = 10.5;
         this.map.setBlastDoorOpen('door_descent', true);
         this.factory.blastDoorRigs.forEach((d) => {
           if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0x52eb94);
         });
         this.audio.playDoorSlam();
+        this.audio.playTransformRoar();
         this.audio.playBlastDoorOpen();
-        this.camShake = 0.35;
+        this.camShake = 0.6;
       }
       this.updateWorldEffects(dt);
       if (t >= this.bossKillDuration) {
@@ -6385,9 +6469,9 @@ export class FactoryGameEngine {
       this.postPass.uniforms.uDanger.value =
         this.phase === 'jumpscare' || this.phase === 'caught' ? 1.0 : this.denisDanger;
       this.postPass.uniforms.uSlap.value =
-        this.phase === 'jumpscare' ? this.jumpscareSlap : 0;
+        this.phase === 'jumpscare' ? this.jumpscareSlap : this.bossKillBloodFlash * 0.85;
       this.postPass.uniforms.uFlash.value =
-        this.phase === 'jumpscare' ? this.jumpscareFlash : 0;
+        this.phase === 'jumpscare' ? this.jumpscareFlash : this.bossKillBloodFlash * 0.55;
       this.postPass.uniforms.uPowerOn.value = this.powerRestored ? 1.0 : 0.0;
       this.postPass.uniforms.uGrain.value = THREE.MathUtils.clamp(this.settings.filmGrain ?? 0, 0, 1);
       this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.65, 0, 1);

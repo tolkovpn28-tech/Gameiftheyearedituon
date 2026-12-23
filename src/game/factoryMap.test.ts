@@ -151,22 +151,41 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   assert.equal(canReach(map, map.pressConsole.x, map.pressConsole.z, map.descentTarget.x, map.descentTarget.z), true, 'descentTarget unreachable');
 });
 
-test('coupled 4-valve puzzle is solvable from [1,1,1,1] with clicks [2,2,4,4]', () => {
+test('coupled 4-valve puzzle has unique solution [1,4,2,4] over Z/5Z and unique plaque target [4,5,2,3]', () => {
   const map = createFactoryMap();
   const vals = map.puzzleValves.map((v) => v.value);
   assert.deepEqual(vals, [1, 1, 1, 1]);
+  const targets = map.puzzleValves.map((v) => v.target);
+  assert.deepEqual(targets, [4, 5, 2, 3]);
 
-  const clicks = [2, 2, 4, 4];
-  clicks.forEach((count, vi) => {
-    for (let c = 0; c < count; c++) {
-      for (const targetIdx of map.puzzleValves[vi].couplesTo) {
-        vals[targetIdx] = (vals[targetIdx] % 5) + 1;
+  // Verify no single-valve shortcut (every valve couples to at least 2 gauges)
+  for (const v of map.puzzleValves) {
+    assert.ok(v.couplesTo.length >= 2, `${v.id} must couple to >= 2 gauges`);
+  }
+
+  // Brute-force all 5^4 = 625 click combinations to prove UNIQUE solvability
+  const solutions: number[][] = [];
+  for (let c0 = 0; c0 < 5; c0++) {
+    for (let c1 = 0; c1 < 5; c1++) {
+      for (let c2 = 0; c2 < 5; c2++) {
+        for (let c3 = 0; c3 < 5; c3++) {
+          const cur = [1, 1, 1, 1];
+          const clicks = [c0, c1, c2, c3];
+          clicks.forEach((cnt, vi) => {
+            for (let k = 0; k < cnt; k++) {
+              for (const ti of map.puzzleValves[vi].couplesTo) {
+                cur[ti] = (cur[ti] % 5) + 1;
+              }
+            }
+          });
+          if (cur.every((val, i) => val === targets[i])) {
+            solutions.push(clicks);
+          }
+        }
       }
     }
-  });
-  const targets = map.puzzleValves.map((v) => v.target);
-  assert.deepEqual(vals, targets);
-  assert.deepEqual(targets, [3, 5, 2, 4]);
+  }
+  assert.deepEqual(solutions, [[1, 4, 2, 4]]);
 });
 
 test('interactive compartment doors are framed by solid walls and block movement/LOS when closed', () => {

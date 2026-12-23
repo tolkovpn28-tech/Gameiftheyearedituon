@@ -352,10 +352,10 @@ export const BOSS_KILL_DURATION = 6.4;
 export const DESCENT_DURATION = 5.4;
 
 /**
- * Multi-shot execution cutscene inside HV Electro-Press «ЭП-13»:
- * Shot 0 (0.00–2.45s): Low establishing arc shot outside press columns — Denis trapped in cyan plasma cage.
- * Shot 1 (2.45–4.15s): Tight side framing — hydraulic ram drops; Denis is flattened at EXACT impact moment (k=0.68).
- * Shot 2 (4.15–6.40s): Smooth pull-back & pan revealing the unlocked crimson-lit Shaft −2 blast door.
+ * Multi-shot execution cutscene inside HV Electro-Press «ЭП-13 · 400 Т»:
+ * Shot 0 (0.00–2.10s): Low establishing shot showing backlit «ЭП-13 · 400 Т» sign, twin pistons & Denis locked in plasma cage.
+ * Shot 1 (2.10–4.35s): Tight low-angle straight between front columns — serrated ram slams down & obliterates Denis in blood spray!
+ * Shot 2 (4.35–6.40s): Pull-back & pan sweeping past the bloody aftermath to the newly unlocked crimson-lit Shaft −2 blast door.
  */
 export function evaluateBossKillCutscene(
   t: number,
@@ -372,61 +372,61 @@ export function evaluateBossKillCutscene(
   const harmonic = (amp: number, freq = 23) =>
     amp * (Math.sin(t * freq) * 0.65 + Math.sin(t * freq * 1.73 + 1.1) * 0.35);
 
-  if (t < 2.45) {
-    const k = t / 2.45;
+  if (t < 2.10) {
+    const k = t / 2.10;
     const ease = smooth(k);
-    // Unobstructed south-west aisle clear of SW press column (px - 2.85, pz + 2.85)
+    // Low establishing hero framing showing the backlit «ЭП-13 · 400 Т» header + trapped Denis
     _pos.set(
-      THREE.MathUtils.lerp(px - 5.0, px - 3.8, ease) + harmonic(0.035, 31),
-      THREE.MathUtils.lerp(1.42, 1.92, ease) + harmonic(0.025, 27),
-      THREE.MathUtils.lerp(pz + 6.4, pz + 5.8, ease),
+      THREE.MathUtils.lerp(px - 4.4, px - 2.9, ease) + harmonic(0.04, 31),
+      THREE.MathUtils.lerp(1.55, 1.85, ease) + harmonic(0.03, 27),
+      THREE.MathUtils.lerp(pz + 7.2, pz + 6.3, ease),
     );
-    _look.set(px, 1.9 + Math.sin(t * 2.2) * 0.08, pz);
+    _look.set(px, THREE.MathUtils.lerp(3.15, 2.25, ease) + Math.sin(t * 2.4) * 0.08, pz);
     camera.position.copy(_pos);
     camera.lookAt(_look);
-    camera.fov = THREE.MathUtils.lerp(66, 54, ease);
+    camera.fov = THREE.MathUtils.lerp(68, 56, ease);
     camera.updateProjectionMatrix();
 
-    // Denis convulses facing the camera while locked in plasma arcs
-    const convX = Math.sin(t * 37) * 0.09;
-    const convZ = Math.cos(t * 43) * 0.09;
+    // Denis convulses violently inside the crackling plasma cage
+    const convX = Math.sin(t * 42) * 0.12;
+    const convZ = Math.cos(t * 47) * 0.12;
     denisRoot.position.set(px + convX, 0, pz + convZ);
     denisRoot.rotation.y = Math.atan2(_pos.x - px, _pos.z - pz);
-    denisUpdate(t * 2.9, 0, true, true, 0.95);
+    denisUpdate(t * 3.2, 0, true, true, 1.0);
 
     return {
       frame: {
         shotIndex: 0,
-        timecode: 'ЭП-13 · РАЗРЯД 40 кВ',
-        caption: 'Высоковольтная дуга ЭП-13 запирает Дениса на наковальне!',
+        timecode: 'ЭП-13 · 400 Т · 40 кВ',
+        caption: 'Ловушка захлопнулась! Денис заперт в плазменной дуге ЭП-13!',
         progress,
       },
-      ramY: 4.65 - Math.sin(k * Math.PI * 0.5) * 0.12,
-      arcVisible: Math.sin(t * 54) > -0.45,
-      lightIntensity: 18 + Math.sin(t * 44) * 10,
+      ramY: 4.65 - Math.sin(k * Math.PI * 0.5) * 0.18,
+      arcVisible: Math.sin(t * 58) > -0.45,
+      lightIntensity: 20 + Math.sin(t * 48) * 10,
       impactNow: false,
     };
   }
 
-  if (t < 4.15) {
-    const k = (t - 2.45) / 1.7;
-    // Rapid gravity slam spanning 0..0.34s -> exact plate contact at k=0.20 (t=2.79s)
-    const slamK = Math.min(1, k / 0.24);
-    const ramY = THREE.MathUtils.lerp(4.53, 0.84, slamK * slamK * slamK);
-    const impactAge = Math.max(0, t - 2.86);
-    const impactShake = impactAge < 0.75 ? (1 - impactAge / 0.75) * 0.26 : 0.01;
+  if (t < 4.35) {
+    const k = (t - 2.10) / 2.25;
+    // Rapid brutal gravity slam spanning 0..0.34s -> EXACT anvil crush at t=2.44s
+    const slamK = Math.min(1, k / 0.15);
+    const ramY = THREE.MathUtils.lerp(4.47, 0.84, slamK * slamK * slamK * slamK);
+    const impactAge = Math.max(0, t - 2.44);
+    const impactShake = slamK >= 1 && impactAge < 0.9 ? (1 - impactAge / 0.9) * 0.34 : 0.012;
     const ease = smooth(k);
 
     // Tight dramatic south-aisle framing straight between front columns (zero pillar occlusion!)
     _pos.set(
-      px - THREE.MathUtils.lerp(1.4, 2.6, ease) + harmonic(impactShake, 41),
-      THREE.MathUtils.lerp(1.55, 1.25, ease) + harmonic(impactShake * 0.9, 37),
-      pz + THREE.MathUtils.lerp(6.4, 5.2, ease),
+      px - THREE.MathUtils.lerp(0.95, 2.25, ease) + harmonic(impactShake, 43),
+      THREE.MathUtils.lerp(1.42, 1.18, ease) + harmonic(impactShake * 0.9, 39),
+      pz + THREE.MathUtils.lerp(6.4, 5.1, ease),
     );
-    _look.set(px, THREE.MathUtils.lerp(2.55, 0.95, Math.min(1, slamK * 1.1)), pz);
+    _look.set(px, THREE.MathUtils.lerp(2.45, 0.72, Math.min(1, slamK * 1.15)), pz);
     camera.position.copy(_pos);
     camera.lookAt(_look);
-    camera.fov = THREE.MathUtils.lerp(54, 48 + (slamK >= 1 ? 6 * (1 - Math.min(1, impactAge / 0.5)) : 0), 0.35);
+    camera.fov = THREE.MathUtils.lerp(56, 46 + (slamK >= 1 ? 9 * (1 - Math.min(1, impactAge / 0.45)) : 0), 0.38);
     camera.updateProjectionMatrix();
 
     denisRoot.position.set(px, 0, pz);
@@ -435,30 +435,29 @@ export function evaluateBossKillCutscene(
     return {
       frame: {
         shotIndex: 1,
-        timecode: 'ЭП-13 · СМЫКАНИЕ',
-        caption: slamK < 0.72 ? 'Плита срывается вниз...' : 'Гидравлический удар. Угроза ликвидирована.',
+        timecode: 'ЭП-13 · СМЫКАНИЕ 400 Т',
+        caption: slamK < 0.78 ? 'Плита срывается вниз...' : 'Удар 400 тонн. Денис раздавлен насмерть.',
         progress,
       },
       ramY,
-      arcVisible: slamK < 0.92 && Math.sin(t * 62) > -0.3,
-      lightIntensity: slamK < 0.85 ? 28 : Math.max(2.0, 32 * Math.exp(-impactAge * 3.8)),
-      impactNow: slamK >= 0.78,
+      arcVisible: slamK < 0.92 && Math.sin(t * 64) > -0.3,
+      lightIntensity: slamK < 0.85 ? 30 : Math.max(3.5, 42 * Math.exp(-impactAge * 3.1)),
+      impactNow: slamK >= 0.86,
     };
   }
 
-  // Shot 2 (4.15–6.40s): Pull back & smoothly pan east revealing the newly opened Shaft −2 blast door!
-  const k = (t - 4.15) / (BOSS_KILL_DURATION - 4.15);
+  // Shot 2 (4.35–6.40s): Pull back & sweep past the blood-drenched anvil revealing the unlocked Shaft −2 blast door!
+  const k = (t - 4.35) / (BOSS_KILL_DURATION - 4.35);
   const ease = smooth(k);
   const doorPos = map.descentTarget;
-  // Pan past the SE column (+2.85, +2.85) into the open east aisle with a clear sightline to Shaft −2
   _pos.set(
-    THREE.MathUtils.lerp(px - 1.4, px + 4.6, ease),
-    THREE.MathUtils.lerp(1.3, 2.05, ease),
-    THREE.MathUtils.lerp(pz + 5.2, pz + 0.4, ease),
+    THREE.MathUtils.lerp(px - 1.6, px + 4.8, ease),
+    THREE.MathUtils.lerp(1.38, 2.05, ease),
+    THREE.MathUtils.lerp(pz + 5.2, pz + 0.6, ease),
   );
   _look.set(
     THREE.MathUtils.lerp(px, doorPos.x, ease),
-    THREE.MathUtils.lerp(0.95, 2.2, ease),
+    THREE.MathUtils.lerp(0.85, 2.15, ease),
     THREE.MathUtils.lerp(pz, doorPos.z, ease),
   );
   camera.position.copy(_pos);
@@ -470,13 +469,13 @@ export function evaluateBossKillCutscene(
     frame: {
       shotIndex: 2,
       timecode: 'ШАХТА −2 · РАЗБЛОКИРОВАНО',
-      caption: 'Проходная завалена. В восточной стене открылся шлюз в Шахту −2.',
+      caption: 'Денис ликвидирован. В восточной стене открылся шлюз в Шахту −2.',
       progress,
       fade: k > 0.84 ? smooth((k - 0.84) / 0.16) * 0.35 : 0,
     },
     ramY: 0.84,
     arcVisible: false,
-    lightIntensity: 1.4,
+    lightIntensity: 2.2,
     impactNow: true,
   };
 }

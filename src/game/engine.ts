@@ -622,8 +622,8 @@ export class FactoryGameEngine {
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
-    // Expanded real dynamic light pool (8 simultaneous lights on mobile, 12 on desktop!) with realistic inverse-square falloff
-    const lightPoolCount = this.isTouchHardware ? 8 : 12;
+    // Balanced real dynamic light pool (5 simultaneous lights on mobile, 8 on desktop!) for rich warm pools without choking wide shots
+    const lightPoolCount = this.isTouchHardware ? 5 : 8;
     for (let i = 0; i < lightPoolCount; i++) {
       const pl = new THREE.PointLight(0xffffff, 0, 24, 1.92);
       this.scene.add(pl);
@@ -653,7 +653,9 @@ export class FactoryGameEngine {
       }
       this.loadedModels = pack;
       this.factory.applyLoadedModels(pack);
-      this.cullAccum = 1.0;
+      // Immediately cull far-off GLTF props BEFORE next render so unseen East Wing textures don't hitch mid-cutscene!
+      this.cullFactoryProps(this.camera.position.x, this.camera.position.z);
+      this.cullAccum = 0;
     });
 
     this.denis = createDenisModel(this.mats.contactShadowTex);
@@ -1755,7 +1757,9 @@ export class FactoryGameEngine {
     this.factory.setTrenchBreak(1);
     this.denisX = this.map.denisSpawnX;
     this.denisZ = this.map.denisSpawnZ;
+    this.denis.root.visible = true;
     this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.factory.emberParticles.visible = true;
     this.yaw = 0;
     this.pitch = 0;
     this.showSubtitle('Денчик', 'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.');
@@ -4537,16 +4541,39 @@ export class FactoryGameEngine {
     this.camera.updateMatrixWorld();
   }
 
+  private cullFactoryProps(cx: number, cz: number) {
+    const isTouch = this.isTouchHardware;
+    const scale2 = this.phase === 'cutscene' ? 0.72 : 1.0;
+    const cullList = this.factory.cullables;
+    for (let i = 0; i < cullList.length; i++) {
+      const c = cullList[i];
+      const dx = c.x - cx;
+      const dz = c.z - cz;
+      const limit = (isTouch ? c.touchMaxDist2 : c.maxDist2) * scale2;
+      const vis = dx * dx + dz * dz <= limit;
+      if (c.obj.visible !== vis) c.obj.visible = vis;
+    }
+  }
+
   private updateWorldEffects(dt: number) {
     // Animate flickering industrial lights & beacons and drive nearest-light pool + REAL visibility culling
     const cx = this.camera.position.x;
     const cz = this.camera.position.z;
     const isTouch = this.isTouchHardware;
+    const inCutscene = this.phase === 'cutscene';
 
-    // Tighten camera.far indoors (including spawn lobby!) so long north sightline stops drawing the whole factory
-    const wantsWideFar =
-      this.phase === 'menu' || this.phase === 'cutscene' || cz > this.map.gate.z + 1.5;
-    const desiredFar = wantsWideFar ? 112 : isTouch ? 48 : 74;
+    // Fog-matched camera.far (prevents wide-angle street->hall shots from rendering the entire factory behind opaque gloom!)
+    const outdoors = cz > this.map.gate.z + 1.5;
+    const desiredFar =
+      this.phase === 'menu'
+        ? isTouch ? 62 : 84
+        : inCutscene
+        ? outdoors
+          ? isTouch ? 52 : 70
+          : isTouch ? 42 : 58
+        : outdoors
+        ? isTouch ? 60 : 82
+        : isTouch ? 46 : 68;
     if (this.camera.far !== desiredFar) {
       this.camera.far = desiredFar;
       this.camera.updateProjectionMatrix();
@@ -4555,24 +4582,22 @@ export class FactoryGameEngine {
     // Distance-cull heavy GLTF props beyond fog visibility (stops ~2M tris drawing through walls!)
     this.cullAccum += dt;
     const moveCullSq = (cx - this.lastCullX) ** 2 + (cz - this.lastCullZ) ** 2;
-    if (this.cullAccum >= 0.12 || moveCullSq > 0.36) {
+    if (this.cullAccum >= 0.14 || moveCullSq > 0.64) {
       this.cullAccum = 0;
       this.lastCullX = cx;
       this.lastCullZ = cz;
-      const cullList = this.factory.cullables;
-      for (let i = 0; i < cullList.length; i++) {
-        const c = cullList[i];
-        const dx = c.x - cx;
-        const dz = c.z - cz;
-        const limit = isTouch ? c.touchMaxDist2 : c.maxDist2;
-        const vis = dx * dx + dz * dz <= limit;
-        if (c.obj.visible !== vis) c.obj.visible = vis;
-      }
+      this.cullFactoryProps(cx, cz);
     }
 
-    const lightUpdateDist2 = isTouch ? 44 * 44 : 58 * 58;
-    const fxVisDist2 = isTouch ? 34 * 34 : 52 * 52;
-    const coneVisDist2 = isTouch ? 24 * 24 : 38 * 38;
+    const lightUpdateDist2 = inCutscene
+      ? isTouch ? 30 * 30 : 42 * 42
+      : isTouch ? 36 * 36 : 50 * 50;
+    const fxVisDist2 = inCutscene
+      ? isTouch ? 24 * 24 : 36 * 36
+      : isTouch ? 30 * 30 : 46 * 46;
+    const coneVisDist2 = inCutscene
+      ? isTouch ? 18 * 18 : 26 * 26
+      : isTouch ? 22 * 22 : 34 * 34;
     for (const entry of this.factory.animatedLights) {
       // Truly hide distant volumetric cones, bulb halos & floor pools instead of leaving them visible!
       const lx = entry.x - cx;
@@ -4693,12 +4718,13 @@ export class FactoryGameEngine {
       });
     }
 
+    const activeLightCap = inCutscene ? (isTouch ? 4 : 6) : this.dynamicLights.length;
     for (let i = 0; i < this.dynamicLights.length; i++) {
       const pl = this.dynamicLights[i];
-      if (i < this.sortedLightEntries.length) {
+      if (i < activeLightCap && i < this.sortedLightEntries.length) {
         const e = this.sortedLightEntries[i];
         const d2 = (e.x - cx) * (e.x - cx) + (e.z - cz) * (e.z - cz);
-        if (d2 < 42 * 42) {
+        if (d2 < (inCutscene ? 34 * 34 : 42 * 42)) {
           pl.position.set(e.x, e.y, e.z);
           pl.color.setHex(e.currentColor);
           // Compensate inverse-square falloff (decay 1.92) so bulbs throw rich incandescent wall & floor pools!
@@ -4890,9 +4916,15 @@ export class FactoryGameEngine {
       }
     }
 
-    // Throttle steam & ember GPU vertex buffer uploads to ~30Hz (keeps identical motion speed)
+    // Skip deep furnace ember & steam GPU uploads while camera is outside/in lobby during intro cutscene
+    const showEmbers = !(inCutscene && this.cutsceneTime < 10.8);
+    if (this.factory.emberParticles.visible !== showEmbers) {
+      this.factory.emberParticles.visible = showEmbers;
+    }
+
+    // Throttle steam & ember GPU vertex buffer uploads (20Hz in cutscene, 30Hz in gameplay)
     this.particleUpdateAccum += dt;
-    if (this.particleUpdateAccum >= 0.032) {
+    if (this.particleUpdateAccum >= (inCutscene ? 0.05 : 0.032)) {
       const pDt = this.particleUpdateAccum;
       this.particleUpdateAccum = 0;
 
@@ -4910,20 +4942,22 @@ export class FactoryGameEngine {
       }
       steamAttr.needsUpdate = true;
 
-      // Rising glowing molten embers around the blast furnaces
-      const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const eArr = emberAttr.array as Float32Array;
-      for (let i = 0; i < this.factory.emberData.length; i++) {
-        const e = this.factory.emberData[i];
-        e.life += pDt;
-        if (e.life >= e.maxLife) e.life -= e.maxLife;
-        const t = e.life / e.maxLife;
-        const swirl = this.simTime * 0.9 + i * 1.37;
-        eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
-        eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
-        eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
+      if (showEmbers) {
+        // Rising glowing molten embers around the blast furnaces
+        const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const eArr = emberAttr.array as Float32Array;
+        for (let i = 0; i < this.factory.emberData.length; i++) {
+          const e = this.factory.emberData[i];
+          e.life += pDt;
+          if (e.life >= e.maxLife) e.life -= e.maxLife;
+          const t = e.life / e.maxLife;
+          const swirl = this.simTime * 0.9 + i * 1.37;
+          eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
+          eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
+          eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
+        }
+        emberAttr.needsUpdate = true;
       }
-      emberAttr.needsUpdate = true;
     }
 
     // Gentle floating dust drift
@@ -5881,6 +5915,11 @@ export class FactoryGameEngine {
         this.factory.setTrenchBreak,
         this.introVoiceStage,
       );
+      // Hide Denis's ~48k-tri rig & 2 lights while outside/in lobby/falling (unseen behind walls until Shot 5!)
+      const denisVisibleNow = this.cutsceneTime >= 13.4;
+      if (this.denis.root.visible !== denisVisibleNow) {
+        this.denis.root.visible = denisVisibleNow;
+      }
       this.flashlight.intensity = 0;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
@@ -6331,8 +6370,9 @@ export class FactoryGameEngine {
     const useComposer =
       !this.isSoftwareGl &&
       Boolean(this.composer) &&
-      (this.phase === 'jumpscare' ||
-        (!this.isTouchHardware && this.settings.quality !== 'low' && hasPostFx));
+      !this.isTouchHardware &&
+      this.settings.quality !== 'low' &&
+      hasPostFx;
 
     // Update post shader uniforms only when composer will run
     if (useComposer && this.postPass) {
@@ -6356,9 +6396,14 @@ export class FactoryGameEngine {
       this.renderer.render(this.scene, this.camera);
     }
 
-    // Emit HUD at ~10Hz (ultra-fast ~45Hz during jumpscare for instantaneous slap flash & cracks!)
+    // Emit HUD at ~10Hz (throttled during cutscene to cut React re-renders; crisp cadence during jumpscare)
     this.hudEmitAccum += dt;
-    const emitInterval = this.phase === 'jumpscare' ? 0.022 : 0.1;
+    const emitInterval =
+      this.phase === 'jumpscare'
+        ? this.isTouchHardware ? 0.066 : 0.05
+        : this.phase === 'cutscene'
+        ? 0.16
+        : 0.1;
     if (this.hudEmitAccum >= emitInterval) {
       this.hudEmitAccum = 0;
       this.emitHud();

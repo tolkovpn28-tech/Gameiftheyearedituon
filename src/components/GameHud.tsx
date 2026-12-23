@@ -114,9 +114,9 @@ export function GameHud({
           </p>
           <div className="w-40 sm:w-52 h-[1px] bg-white/15 overflow-hidden">
             <div
-              className="h-full transition-all duration-100"
+              className="h-full w-full origin-left will-change-transform"
               style={{
-                width: `${Math.round(hud.cutscene.progress * 100)}%`,
+                transform: `scaleX(${Math.max(0, Math.min(1, hud.cutscene.progress))})`,
                 backgroundColor: accentColor,
               }}
             />

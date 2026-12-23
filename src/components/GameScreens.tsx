@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, ENDING_META } from '../game/constants';
 import { KeyPrompt, WasdPrompt } from './KeyPrompt';
-import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality } from '../game/types';
+import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality, VisualStyle } from '../game/types';
+
+const VISUAL_STYLE_META: Record<VisualStyle, { label: string; desc: string }> = {
+  clean: {
+    label: 'Чистая',
+    desc: 'Обычный чёткий рендер без стилизации и дополнительных фильтров.',
+  },
+  bodycam: {
+    label: 'Бодикам',
+    desc: 'Гуще туман, приглушённый грязный цветокор, зерно, пыль на линзе и лёгкая хроматика.',
+  },
+  retro_ps1: {
+    label: 'VHS / PS1',
+    desc: 'Плотный мрак, пиксельный рендер, дизеринг цвета, строки развёртки и жёсткий контраст.',
+  },
+};
 
 type SettingsTab = 'game' | 'controls' | 'graphics' | 'audio';
 
@@ -463,6 +478,33 @@ export function GameScreens({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <span className="text-xs text-[#8f969c]">Стиль картинки</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['clean', 'bodycam', 'retro_ps1'] as VisualStyle[]).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      aria-pressed={settings.visualStyle === st}
+                      onClick={() => {
+                        onUiSound?.('click');
+                        onUpdateSettings({ ...settings, visualStyle: st });
+                      }}
+                      className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        settings.visualStyle === st
+                          ? 'bg-[#c49650] text-[#090b0d]'
+                          : 'bg-[#161a1e] text-[#c7cbcf] hover:text-[#e6ddd0]'
+                      }`}
+                    >
+                      {VISUAL_STYLE_META[st].label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] leading-snug text-[#8f969c]">
+                  {VISUAL_STYLE_META[settings.visualStyle ?? 'clean'].desc}
+                </p>
               </div>
 
               {renderSliderRow(

@@ -123,6 +123,9 @@ function loadInitialSettings(): GameSettings {
       if (parsed.sprintMode !== 'hold' && parsed.sprintMode !== 'toggle') {
         parsed.sprintMode = 'hold';
       }
+      if (parsed.visualStyle !== 'clean' && parsed.visualStyle !== 'bodycam' && parsed.visualStyle !== 'retro_ps1') {
+        parsed.visualStyle = 'clean';
+      }
       return parsed;
     }
   } catch {

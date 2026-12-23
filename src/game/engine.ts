@@ -153,6 +153,7 @@ const HorrorPostShader = {
     uPowerOn: { value: 0 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
     uSharp: { value: 0.0 },
+    uStyleMode: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -173,21 +174,54 @@ const HorrorPostShader = {
     uniform float uPowerOn;
     uniform vec2 uTexel;
     uniform float uSharp;
+    uniform float uStyleMode;
     varying vec2 vUv;
 
     float rand(vec2 co) {
       return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
     }
 
+    // 4x4 ordered Bayer threshold matrix for authentic PS1 / retro dithering
+    float bayer4(vec2 p) {
+      vec2 f = floor(mod(p, 4.0));
+      float idx = f.x + f.y * 4.0;
+      if (idx < 0.5) return 0.0 / 16.0;
+      if (idx < 1.5) return 8.0 / 16.0;
+      if (idx < 2.5) return 2.0 / 16.0;
+      if (idx < 3.5) return 10.0 / 16.0;
+      if (idx < 4.5) return 12.0 / 16.0;
+      if (idx < 5.5) return 4.0 / 16.0;
+      if (idx < 6.5) return 14.0 / 16.0;
+      if (idx < 7.5) return 6.0 / 16.0;
+      if (idx < 8.5) return 3.0 / 16.0;
+      if (idx < 9.5) return 11.0 / 16.0;
+      if (idx < 10.5) return 1.0 / 16.0;
+      if (idx < 11.5) return 9.0 / 16.0;
+      if (idx < 12.5) return 15.0 / 16.0;
+      if (idx < 13.5) return 7.0 / 16.0;
+      if (idx < 14.5) return 13.0 / 16.0;
+      return 5.0 / 16.0;
+    }
+
     void main() {
-      // Optional gentle camcorder fisheye barrel distortion (no crawling jitter/shimmer!)
+      bool isBodycam = uStyleMode > 0.5 && uStyleMode < 1.5;
+      bool isRetro = uStyleMode >= 1.5;
+
+      // Optional gentle camcorder fisheye barrel distortion (slightly stronger on bodycam)
       vec2 fCentered = vUv - 0.5;
       float r2 = dot(fCentered, fCentered);
-      float fisheye = 1.0 + 0.065 * r2;
-      vec2 barrelUv = fCentered * fisheye * 0.968 + 0.5;
-      vec2 uv = mix(vUv, barrelUv, clamp(uFisheye, 0.0, 1.0));
+      float fishAmt = isBodycam ? max(uFisheye, 0.85) : clamp(uFisheye, 0.0, 1.0);
+      float fisheye = 1.0 + (isBodycam ? 0.095 : 0.065) * r2;
+      vec2 barrelUv = fCentered * fisheye * (isBodycam ? 0.955 : 0.968) + 0.5;
+      vec2 uv = mix(vUv, barrelUv, fishAmt);
 
-      // Violent horizontal signal-tear / slap whip glitch ONLY when Denis smashes the lens!
+      // Crisp retro PS1 resolution snapping (virtual ~480x270 pixel grid)
+      if (isRetro) {
+        vec2 retroRes = vec2(480.0, 270.0);
+        uv = (floor(uv * retroRes) + 0.5) / retroRes;
+      }
+
+      // Violent horizontal signal-tear / slap whip glitch ONLY when Denis smashes the lens (or press crush)
       if (uSlap > 0.01) {
         float tear = (rand(vec2(floor(uv.y * 26.0), floor(uTime * 58.0))) - 0.5) * uSlap * 0.048;
         float wave = sin(uv.y * 42.0 + uTime * 70.0) * uSlap * 0.012;
@@ -197,11 +231,17 @@ const HorrorPostShader = {
       vec2 centered = uv - 0.5;
       float dist = length(centered);
 
-      // Single clean sample during normal play (zero chroma shimmer, fast GPU!); RGB split only on slap
+      // Chromatic fringe: slap shock, subtle edge optic fringe on bodycam/retro, zero on clean
       vec3 col;
-      if (uSlap > 0.01) {
-        float chroma = uSlap * 0.024;
-        vec2 rOffset = centered * chroma * (0.4 + dist);
+      float chromaAmt = uSlap > 0.01
+        ? uSlap * 0.024
+        : isRetro
+        ? 0.0042 * (0.5 + dist)
+        : isBodycam
+        ? 0.0028 * smoothstep(0.18, 0.65, dist)
+        : 0.0;
+      if (chromaAmt > 0.0001) {
+        vec2 rOffset = centered * chromaAmt;
         float r = texture2D(tDiffuse, clamp(uv + rOffset, 0.0, 1.0)).r;
         vec3 cCenter = texture2D(tDiffuse, uv).rgb;
         float b = texture2D(tDiffuse, clamp(uv - rOffset, 0.0, 1.0)).b;
@@ -215,24 +255,51 @@ const HorrorPostShader = {
       vec3 shoulder = col / (col + 0.80);
       col = mix(col, shoulder * 1.42, 0.28);
       vec3 sCurve = col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0));
-      col = mix(col, sCurve, 0.22);
+      col = mix(col, sCurve, isRetro ? 0.42 : isBodycam ? 0.34 : 0.22);
 
-      // Subtle cool tension desaturation when Denis stalks close
-      col = mix(col, vec3(lum), uDanger * 0.14);
+      // Optional dirty Soviet color grade & desaturation for Bodycam / VHS-PS1 (hides rough assets!)
+      if (isBodycam) {
+        col = mix(col, vec3(lum), 0.30 + uDanger * 0.14);
+        vec3 dirtShadow = vec3(0.68, 0.78, 0.72);
+        vec3 dirtHigh = vec3(1.06, 0.96, 0.80);
+        col *= mix(dirtShadow, dirtHigh, smoothstep(0.06, 0.62, lum));
+        // Subtle fixed corner lens grime/dust smear
+        float grime = rand(floor(vUv * vec2(128.0, 72.0)));
+        float edgeMask = smoothstep(0.28, 0.72, dist);
+        col *= 1.0 - grime * edgeMask * 0.09;
+      } else if (isRetro) {
+        col = mix(col, vec3(lum), 0.38 + uDanger * 0.16);
+        vec3 retroShadow = vec3(0.64, 0.76, 0.70);
+        vec3 retroHigh = vec3(1.08, 0.94, 0.76);
+        col *= mix(retroShadow, retroHigh, smoothstep(0.08, 0.58, lum));
+        // Ordered 4x4 Bayer dithering + 22-level PS1 color quantization
+        float dither = (bayer4(vUv * vec2(480.0, 270.0)) - 0.5) * 0.042;
+        col = floor((col + dither) * 22.0 + 0.5) / 22.0;
+        // Faint horizontal VHS CRT scanlines
+        float scan = 0.92 + 0.08 * sin(vUv.y * 270.0 * 3.14159 * 2.0);
+        col *= scan;
+        // Occasional soft tracking fuzz line
+        float trackLine = smoothstep(0.996, 1.0, sin(vUv.y * 3.5 - uTime * 0.45));
+        col += vec3(0.05, 0.055, 0.05) * trackLine;
+      } else {
+        // Original clean look
+        col = mix(col, vec3(lum), uDanger * 0.14);
+        vec3 coldShadow = mix(vec3(0.70, 0.88, 1.08), vec3(0.86, 0.91, 0.96), uPowerOn);
+        vec3 warmHigh = vec3(1.08, 0.97, 0.86);
+        col *= mix(coldShadow, warmHigh, smoothstep(0.05, 0.54, lum));
+      }
 
-      // Signature industrial split-toning: cool steel-teal shadows vs warm tungsten/amber highlights
-      vec3 coldShadow = mix(vec3(0.70, 0.88, 1.08), vec3(0.86, 0.91, 0.96), uPowerOn);
-      vec3 warmHigh = vec3(1.08, 0.97, 0.86);
-      col *= mix(coldShadow, warmHigh, smoothstep(0.05, 0.54, lum));
-
-      // Configurable optical vignette (default 0.65 matches original 0.42 corner depth)
-      float vig = smoothstep(1.08, 0.34, dist * (1.04 + uSlap * 0.24));
-      float vigGain = mix(1.0, mix(0.11, 1.0, vig), clamp(uVignette, 0.0, 1.0));
+      // Configurable optical vignette (deeper by default in bodycam/retro modes)
+      float effVig = isRetro ? max(uVignette, 0.92) : isBodycam ? max(uVignette, 0.85) : uVignette;
+      float vig = smoothstep(1.08, isRetro ? 0.28 : 0.34, dist * (1.04 + uSlap * 0.24));
+      float vigGain = mix(1.0, mix(0.09, 1.0, vig), clamp(effVig, 0.0, 1.0));
       col *= vigGain;
 
-      // Optional analog film grain (off by default for razor-clean picture)
-      if (uGrain > 0.005) {
-        float g = (rand(vUv * vec2(1280.0, 720.0) + fract(uTime * 17.3)) - 0.5) * uGrain * 0.095;
+      // Optional analog film grain (automatically enabled in bodycam / VHS-PS1)
+      float effGrain = isRetro ? max(uGrain, 0.52) : isBodycam ? max(uGrain, 0.38) : uGrain;
+      if (effGrain > 0.005) {
+        vec2 gRes = isRetro ? vec2(480.0, 270.0) : vec2(1280.0, 720.0);
+        float g = (rand(vUv * gRes + fract(uTime * 17.3)) - 0.5) * effGrain * 0.10;
         col += vec3(g);
       }
 
@@ -850,13 +917,39 @@ export class FactoryGameEngine {
     return this.settings.difficulty === 'easy' ? 0.032 : 0;
   }
 
+  private getStyleModeNumber(): number {
+    if (this.settings.visualStyle === 'bodycam') return 1.0;
+    if (this.settings.visualStyle === 'retro_ps1') return 2.0;
+    return 0.0;
+  }
+
   private applyStageHemiIntensity() {
+    const styleMult =
+      this.settings.visualStyle === 'retro_ps1'
+        ? 0.58
+        : this.settings.visualStyle === 'bodycam'
+        ? 0.70
+        : 1.0;
     if (this.puzzleEntered && !this.eastUnlocked) {
-      this.hemiLight.intensity = 0.18 + this.getEasyAmbientBoost() * 0.6;
+      this.hemiLight.intensity = (0.18 + this.getEasyAmbientBoost() * 0.6) * styleMult;
     } else if (this.eastUnlocked || this.powerRestored || this.denisKilled) {
-      this.hemiLight.intensity = 0.19 + this.getEasyAmbientBoost() * 0.6;
+      this.hemiLight.intensity = (0.19 + this.getEasyAmbientBoost() * 0.6) * styleMult;
     } else {
-      this.hemiLight.intensity = 0.14 + this.getEasyAmbientBoost() * 0.6;
+      this.hemiLight.intensity = (0.14 + this.getEasyAmbientBoost() * 0.6) * styleMult;
+    }
+    // Match atmospheric fog density smoothly to selected visual style
+    if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform') {
+      const targetFog =
+        this.settings.visualStyle === 'retro_ps1'
+          ? 0.044
+          : this.settings.visualStyle === 'bodycam'
+          ? 0.036
+          : this.powerRestored || this.eastUnlocked
+          ? 0.022
+          : 0.023;
+      if (Math.abs(this.scene.fog.density - targetFog) > 0.0005) {
+        this.scene.fog.density = targetFog;
+      }
     }
   }
 
@@ -1978,9 +2071,12 @@ export class FactoryGameEngine {
     const safeVignette = THREE.MathUtils.clamp(Number.isFinite(next.vignette) ? next.vignette : 0.65, 0, 1);
     const safeDiff =
       next.difficulty === 'easy' || next.difficulty === 'nightmare' ? next.difficulty : 'normal';
+    const safeStyle =
+      next.visualStyle === 'bodycam' || next.visualStyle === 'retro_ps1' ? next.visualStyle : 'clean';
 
     this.settings = {
       ...next,
+      visualStyle: safeStyle,
       fov: safeFov,
       brightness: safeBrightness,
       renderScale: safeRenderScale,
@@ -2039,6 +2135,7 @@ export class FactoryGameEngine {
         this.postPass.uniforms.uGrain.value = safeGrain;
         this.postPass.uniforms.uVignette.value = safeVignette;
         this.postPass.uniforms.uFisheye.value = next.fisheye ? 1.0 : 0.0;
+        this.postPass.uniforms.uStyleMode.value = this.getStyleModeNumber();
       }
     }
 
@@ -4462,23 +4559,23 @@ export class FactoryGameEngine {
     this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 9.5, dt);
     this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 9.5, dt);
 
-    // Physical strafe banking & subtle step tilt (scaled by headBob setting)
-    const bobScale = THREE.MathUtils.clamp(this.settings.headBob ?? 1.0, 0, 1.5);
+    // Softened, grounded strafe banking & subtle step tilt (scaled by headBob setting)
+    const bobScale = THREE.MathUtils.clamp(this.settings.headBob ?? 0.55, 0, 1.5);
     const targetRoll = this.hidingLocker
       ? 0
-      : (-this.strafeInput * (this.sprinting ? 0.042 : 0.024) +
-        Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.012 : 0.004) * (this.noiseLevel > 0.1 ? 1 : 0)) * bobScale;
+      : (-this.strafeInput * (this.sprinting ? 0.015 : 0.009) +
+        Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.004 : 0.0015) * (this.noiseLevel > 0.1 ? 1 : 0)) * bobScale;
     this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 9, dt);
 
-    // Organic figure-8 head bob (calm steady breathing without proximity shaking)
+    // Calm organic figure-8 head bob (toned down so movement feels weighty without wobbling)
     const exhaust = this.stamina < 35 ? (35 - this.stamina) / 35 : 0;
-    const breathAmp = (this.holdingBreath ? 0.005 : 0.011 + exhaust * 0.018) * bobScale;
-    const breathFreq = this.holdingBreath ? 0.9 : 1.7 + exhaust * 1.8;
+    const breathAmp = (this.holdingBreath ? 0.0025 : 0.005 + exhaust * 0.007) * bobScale;
+    const breathFreq = this.holdingBreath ? 0.9 : 1.7 + exhaust * 1.4;
     const breathY = Math.sin(this.simTime * breathFreq) * breathAmp;
-    const moveBobAmp = this.hidingLocker ? 0 : (this.sprinting ? 0.068 : 0.036) * bobScale;
-    const bobY = breathY + (this.hidingLocker ? 0 : Math.sin(this.headBobPhase) * moveBobAmp) - this.footDip * bobScale;
-    const bobSwayX = this.hidingLocker ? 0 : Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.032 : 0.016) * bobScale;
-    const totalShake = this.settings.cameraShake ? this.camShake : 0;
+    const moveBobAmp = this.hidingLocker ? 0 : (this.sprinting ? 0.028 : 0.015) * bobScale;
+    const bobY = breathY + (this.hidingLocker ? 0 : Math.sin(this.headBobPhase) * moveBobAmp) - this.footDip * 0.38 * bobScale;
+    const bobSwayX = this.hidingLocker ? 0 : Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.012 : 0.006) * bobScale;
+    const totalShake = this.settings.cameraShake ? Math.min(0.18, this.camShake) * 0.38 : 0;
     const shakeX = totalShake > 0.001 ? (Math.random() - 0.5) * totalShake : 0;
     const shakeY = totalShake > 0.001 ? (Math.random() - 0.5) * totalShake : 0;
 
@@ -4508,7 +4605,7 @@ export class FactoryGameEngine {
       this.playerZ + _vecRight.z * bobSwayX,
     );
     _euler.set(
-      this.pitch + (this.sprinting ? 0 : breathY * 0.35) - this.footDip * 0.18 * bobScale + (this.settings.cameraShake ? this.actionKickPitch : 0),
+      this.pitch + (this.sprinting ? 0 : breathY * 0.28) - this.footDip * 0.07 * bobScale + (this.settings.cameraShake ? this.actionKickPitch * 0.45 : 0),
       this.yaw,
       this.camRoll,
       'YXZ',
@@ -6450,8 +6547,25 @@ export class FactoryGameEngine {
       this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 
+    // Keep style fog density synchronized cleanly during active gameplay & menu
+    if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene') {
+      const targetFog =
+        this.settings.visualStyle === 'retro_ps1'
+          ? 0.044
+          : this.settings.visualStyle === 'bodycam'
+          ? 0.036
+          : this.powerRestored || this.eastUnlocked
+          ? 0.022
+          : 0.023;
+      if (Math.abs(this.scene.fog.density - targetFog) > 0.0005) {
+        this.scene.fog.density = targetFog;
+      }
+    }
+
     // Decide whether EffectComposer is needed this frame (bypass on touch gameplay to save TBDR FBO resolve cost)
+    const styleMode = this.getStyleModeNumber();
     const hasPostFx =
+      styleMode > 0.5 ||
       this.shouldEnableBloom() ||
       this.settings.fisheye ||
       this.settings.filmGrain >= 0.01 ||
@@ -6460,7 +6574,7 @@ export class FactoryGameEngine {
       !this.isSoftwareGl &&
       Boolean(this.composer) &&
       !this.isTouchHardware &&
-      this.settings.quality !== 'low' &&
+      (this.settings.quality !== 'low' || styleMode > 0.5) &&
       hasPostFx;
 
     // Update post shader uniforms only when composer will run
@@ -6476,6 +6590,7 @@ export class FactoryGameEngine {
       this.postPass.uniforms.uGrain.value = THREE.MathUtils.clamp(this.settings.filmGrain ?? 0, 0, 1);
       this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.65, 0, 1);
       this.postPass.uniforms.uFisheye.value = this.settings.fisheye ? 1.0 : 0.0;
+      this.postPass.uniforms.uStyleMode.value = styleMode;
     }
 
     // Render frame

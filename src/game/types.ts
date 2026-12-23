@@ -51,8 +51,11 @@ export type CrouchMode = 'toggle' | 'hold';
 
 export type SprintMode = 'hold' | 'toggle';
 
+export type VisualStyle = 'clean' | 'bodycam' | 'retro_ps1';
+
 export interface GameSettings {
   quality: GraphicsQuality;
+  visualStyle: VisualStyle;
   volume: number;
   ambienceVolume: number;
   sensitivity: number;

@@ -19,6 +19,7 @@ export const SHOUT_COOLDOWN_SEC = 5.5;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   quality: 'high',
+  visualStyle: 'clean',
   volume: 0.72,
   ambienceVolume: 1.0,
   sensitivity: 1.0,
@@ -34,7 +35,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   filmGrain: 0.0,
   vignette: 0.65,
   fisheye: true,
-  headBob: 1.0,
+  headBob: 0.55,
   cameraShake: true,
   showFps: false,
   showCrosshair: true,

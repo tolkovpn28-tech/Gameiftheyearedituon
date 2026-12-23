@@ -20,7 +20,12 @@ export type FactoryModelKey =
   | 'street_lamp'
   | 'tool_cart'
   | 'utility_box_1'
-  | 'utility_box_2';
+  | 'utility_box_2'
+  | 'concrete_road_barrier'
+  | 'crt_monitor'
+  | 'fire_alarm'
+  | 'security_camera'
+  | 'worn_metal_rack';
 
 export interface NormalizedModelAsset {
   key: FactoryModelKey;
@@ -55,6 +60,11 @@ const GLTF_URLS: Record<
   tool_cart: '/assets/models/tool_cart/tool_cart_1k.gltf',
   utility_box_1: '/assets/models/utility_box_01/utility_box_01_1k.gltf',
   utility_box_2: '/assets/models/utility_box_02/utility_box_02_1k.gltf',
+  concrete_road_barrier: '/assets/models/concrete_road_barrier/concrete_road_barrier_1k.gltf',
+  crt_monitor: '/assets/models/crt_monitor/scene.gltf',
+  fire_alarm: '/assets/models/fire_alarm/fire_alarm_1k.gltf',
+  security_camera: '/assets/models/security_camera_01/security_camera_01_1k.gltf',
+  worn_metal_rack: '/assets/models/worn_metal_rack/worn_metal_rack_1k.gltf',
 };
 
 const TRASH_CAN_URL = '/assets/models/metal_trash_can/metal_trash_can_1k.gltf';
@@ -78,6 +88,9 @@ const SMALL_NO_SHADOW_KEYS = new Set<FactoryModelKey>([
   'trash_can_rust',
   'industrial_wall_lamp',
   'street_lamp',
+  'crt_monitor',
+  'fire_alarm',
+  'security_camera',
 ]);
 
 function normalizeModelGroup(
@@ -89,6 +102,10 @@ function normalizeModelGroup(
   centerZ = true,
   key?: FactoryModelKey,
 ): { group: THREE.Group; size: THREE.Vector3 } {
+  // Sketchfab CRT monitor faces +X in source FBX export; rotate so screen faces +Z like all other assets
+  if (key === 'crt_monitor') {
+    raw.rotation.y = -Math.PI / 2;
+  }
   raw.updateMatrixWorld(true);
   const allowCastShadow =
     !isSoftwareGl && !isTouchHardware && !(key && SMALL_NO_SHADOW_KEYS.has(key));
@@ -145,6 +162,19 @@ function normalizeModelGroup(
         });
       }
 
+      if (matName.includes('security_camera_01_glass')) {
+        replacedMats.add(m);
+        return new THREE.MeshStandardMaterial({
+          color: 0x101820,
+          roughness: 0.14,
+          metalness: 0.45,
+          transparent: true,
+          opacity: 0.86,
+          envMapIntensity: 0.9,
+          depthWrite: false,
+        });
+      }
+
       // Avoid costly transmission & clearcoat passes on small gauge glass
       if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0.05) {
         replacedMats.add(m);
@@ -179,6 +209,10 @@ function normalizeModelGroup(
       }
       if (key === 'industrial_wall_lamp' && m.emissiveMap) {
         m.emissiveIntensity = 1.65;
+      }
+      if (key === 'crt_monitor' && !m.roughnessMap) {
+        m.roughness = 0.56;
+        m.metalness = 0.12;
       }
       m.envMapIntensity = envIntensity;
       m.needsUpdate = true;
@@ -305,6 +339,7 @@ export async function loadFactoryModels(
   isSoftwareGl: boolean,
   isTouchHardware = false,
 ): Promise<ModelAssetPack> {
+  THREE.Cache.enabled = true;
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
   const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(16, maxAniso);
   const gltfLoader = new GLTFLoader();
@@ -321,7 +356,11 @@ export async function loadFactoryModels(
       gltfLoader.load(
         url,
         (gltf) => {
-          const isWallLamp = key === 'industrial_wall_lamp' || key === 'street_lamp';
+          const isWallMount =
+            key === 'industrial_wall_lamp' ||
+            key === 'street_lamp' ||
+            key === 'fire_alarm' ||
+            key === 'security_camera';
           const env =
             key === 'portable_generator' ||
             key === 'metal_toolbox' ||
@@ -329,16 +368,21 @@ export async function loadFactoryModels(
             key === 'tool_cart' ||
             key === 'crowbar' ||
             key === 'cross_pein_hammer' ||
-            key === 'sledgehammer'
+            key === 'sledgehammer' ||
+            key === 'security_camera'
               ? 0.72
-              : 0.62;
+              : key === 'concrete_road_barrier'
+                ? 0.48
+                : key === 'crt_monitor'
+                  ? 0.55
+                  : 0.62;
           const norm = normalizeModelGroup(
             gltf.scene,
             anisotropy,
             isSoftwareGl,
             isTouchHardware,
             env,
-            !isWallLamp,
+            !isWallMount,
             key,
           );
           models[key] = { key, scene: norm.group, size: norm.size };

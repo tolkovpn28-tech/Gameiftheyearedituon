@@ -9270,6 +9270,7 @@ export function buildFactoryScene(
         b.position.set(wx, 0, wz);
         b.rotation.y = ry;
         root.add(b);
+        freezeStaticSubtree(b);
         registerCullable(b, wx, wz, 34, 22);
       });
     };
@@ -9283,6 +9284,7 @@ export function buildFactoryScene(
         jc.position.set(wx, 0, wz);
         jc.rotation.y = ry;
         root.add(jc);
+        freezeStaticSubtree(jc);
         registerCullable(jc, wx, wz, 24, 16);
       });
     };
@@ -9296,6 +9298,7 @@ export function buildFactoryScene(
           tb.position.set(wx, 0, wz);
           tb.rotation.y = ry;
           root.add(tb);
+          freezeStaticSubtree(tb);
           registerCullable(tb, wx, wz, 26, 17);
         }
         if (withWrench) {
@@ -9306,6 +9309,7 @@ export function buildFactoryScene(
             pw.rotation.set(Math.PI / 2, 0, ry + 0.95);
             root.add(pw);
             groundToY(pw, 0);
+            freezeStaticSubtree(pw);
             registerCullable(pw, wx, wz, 19, 13);
           }
         }
@@ -9327,6 +9331,7 @@ export function buildFactoryScene(
         g.position.set(p.x, 0, p.z);
         g.rotation.y = rotY;
         root.add(g);
+        freezeStaticSubtree(g);
         registerCullable(g, p.x, p.z, 36, 24);
       });
       const jcRed = localToWorld(p.x, p.z, rotY, hx + 0.34, 0.14);
@@ -9347,6 +9352,7 @@ export function buildFactoryScene(
       wideBox: boolean,
       rustedCan: boolean,
       cartOffsetSign: 1 | -1 = 1,
+      withCrt = false,
     ) => {
       const p = map.cellToWorld(cx, cz);
       const hx = wideBox ? 0.72 : 0.42;
@@ -9363,7 +9369,21 @@ export function buildFactoryScene(
         box.position.set(p.x, 0, p.z);
         box.rotation.y = rotY;
         root.add(box);
+        freezeStaticSubtree(box);
         registerCullable(box, p.x, p.z, 34, 22);
+        if (withCrt && wideBox && pack.models.crt_monitor) {
+          _groundBox.setFromObject(box);
+          const topY = _groundBox.isEmpty() ? asset.size.y * 1.56 : _groundBox.max.y;
+          const crtAsset = pack.models.crt_monitor;
+          const crtScale = 0.44 / Math.max(0.1, crtAsset.size.y);
+          const crt = cloneNormalizedModel(crtAsset, crtScale);
+          crt.position.set(p.x, topY, p.z);
+          crt.rotation.y = rotY + 0.14 * cartOffsetSign;
+          root.add(crt);
+          groundToY(crt, topY);
+          freezeStaticSubtree(crt);
+          registerCullable(crt, p.x, p.z, 28, 18);
+        }
       });
 
       // Trash can tucked tightly beside the cabinet
@@ -9378,6 +9398,7 @@ export function buildFactoryScene(
           tc.position.set(canPos.x, 0, canPos.z);
           tc.rotation.y = rotY + 0.45 * cartOffsetSign;
           root.add(tc);
+          freezeStaticSubtree(tc);
           registerCullable(tc, canPos.x, canPos.z, 28, 18);
         });
       }
@@ -9395,6 +9416,7 @@ export function buildFactoryScene(
           tc.position.set(cartPos.x, 0, cartPos.z);
           tc.rotation.y = cartRot;
           root.add(tc);
+          freezeStaticSubtree(tc);
           registerCullable(tc, cartPos.x, cartPos.z, 32, 20);
         });
       }
@@ -9409,6 +9431,7 @@ export function buildFactoryScene(
         sh.rotation.set(Math.PI / 2, 0, rotY + 0.28 * cartOffsetSign);
         root.add(sh);
         groundToY(sh, 0);
+        freezeStaticSubtree(sh);
         registerCullable(sh, shPos.x, shPos.z, 22, 14);
       });
 
@@ -9422,6 +9445,7 @@ export function buildFactoryScene(
         hm.rotation.set(Math.PI / 2, 0, rotY + 0.65);
         root.add(hm);
         groundToY(hm, 0);
+        freezeStaticSubtree(hm);
         registerCullable(hm, hmPos.x, hmPos.z, 19, 13);
       });
     };
@@ -9434,6 +9458,7 @@ export function buildFactoryScene(
       scale = 1.4,
       stacked = true,
       withDrum = true,
+      withCrt = false,
     ) => {
       const p = map.cellToWorld(cx, cz);
       const hx = 0.42 * scale;
@@ -9449,16 +9474,31 @@ export function buildFactoryScene(
         bot.rotation.y = rotY;
         root.add(bot);
         groundToY(bot, 0);
+        freezeStaticSubtree(bot);
         registerCullable(bot, p.x, p.z, 36, 24);
+        _groundBox.setFromObject(bot);
+        let topY = _groundBox.isEmpty() ? asset.size.y * scale : _groundBox.max.y;
         if (stacked) {
-          _groundBox.setFromObject(bot);
-          const topY = _groundBox.isEmpty() ? asset.size.y * scale : _groundBox.max.y;
           const top = cloneNormalizedModel(asset, scale * 0.92);
           top.position.set(p.x + 0.04, topY, p.z - 0.02);
           top.rotation.y = rotY + 0.16;
           root.add(top);
           groundToY(top, topY);
+          freezeStaticSubtree(top);
           registerCullable(top, p.x, p.z, 36, 24);
+          _groundBox.setFromObject(top);
+          topY = _groundBox.isEmpty() ? topY + asset.size.y * scale * 0.92 : _groundBox.max.y;
+        }
+        if (withCrt && pack.models.crt_monitor) {
+          const crtAsset = pack.models.crt_monitor;
+          const crtScale = 0.46 / Math.max(0.1, crtAsset.size.y);
+          const crt = cloneNormalizedModel(crtAsset, crtScale);
+          crt.position.set(p.x + (stacked ? 0.04 : 0), topY, p.z + (stacked ? -0.02 : 0));
+          crt.rotation.y = rotY + (stacked ? 0.24 : -0.18);
+          root.add(crt);
+          groundToY(crt, topY);
+          freezeStaticSubtree(crt);
+          registerCullable(crt, p.x, p.z, 28, 18);
         }
       });
       if (withDrum) {
@@ -9474,6 +9514,7 @@ export function buildFactoryScene(
         cb.rotation.set(Math.PI / 2, 0, rotY + 0.35);
         root.add(cb);
         groundToY(cb, 0);
+        freezeStaticSubtree(cb);
         registerCullable(cb, cbPos.x, cbPos.z, 20, 13);
       });
     };
@@ -9513,6 +9554,7 @@ export function buildFactoryScene(
           st.add(emberBed);
         }
         root.add(st);
+        freezeStaticSubtree(st);
         registerCullable(st, wx, wz, 34, 22);
       });
       const crPos = localToWorld(wx, wz, rotY, 0.92, -0.18);
@@ -9526,6 +9568,7 @@ export function buildFactoryScene(
           cr.position.set(crPos.x, 0, crPos.z);
           cr.rotation.y = rotY - 0.25;
           root.add(cr);
+          freezeStaticSubtree(cr);
           registerCullable(cr, crPos.x, crPos.z, 34, 22);
         });
       }
@@ -9562,7 +9605,7 @@ export function buildFactoryScene(
       const wp = map.cellToWorld(16.3, 27.9);
       addWatchPost(wp.x, wp.z, -2.3, true);
     }
-    addMaintenanceBay(11.1, 31.2, Math.PI / 2, true, false, 1);
+    addMaintenanceBay(11.1, 31.2, Math.PI / 2, true, false, 1, true);
     addMaintenanceBay(1.1, 21.6, Math.PI / 2, false, true, -1);
 
     // 3. Главный цех (Main Hall — clear central crane avenue; bays anchored along outer pillar walls)
@@ -9574,12 +9617,12 @@ export function buildFactoryScene(
     addCrateStorageBay(17.0, 22.0, -0.18, 1.38, true, true);
     addCrateStorageBay(12.1, 21.8, 0.22, 1.35, true, false);
     addMaintenanceBay(22.6, 11.1, 0, false, false, 1);
-    addMaintenanceBay(24.5, 11.1, 0, true, true, -1);
+    addMaintenanceBay(24.5, 11.1, 0, true, true, -1, true);
 
     // 4. Подстанция (Substation — twin backup diesel bays + breaker tool station)
     addGeneratorBay(12.1, 3.3, 0.12, 1.42);
     addGeneratorBay(17.4, 5.2, -Math.PI / 2, 1.36);
-    addMaintenanceBay(13.6, 1.3, 0, true, false, 1);
+    addMaintenanceBay(13.6, 1.3, 0, true, false, 1, true);
     {
       const brTools = map.cellToWorld(14.3, 2.7);
       placeToolCluster(brTools.x, brTools.z, 0.35, true);
@@ -9607,7 +9650,7 @@ export function buildFactoryScene(
     // 7. Склад металла & РМЦ (Storage & Repair Workshop)
     addCrateStorageBay(22.6, 5.8, 0.12, 1.42, true, true);
     addCrateStorageBay(26.4, 3.2, -0.25, 1.38, true, true);
-    addCrateStorageBay(27.2, 7.6, 0.42, 1.35, false, false);
+    addCrateStorageBay(27.2, 7.6, 0.42, 1.35, false, false, true);
     addGeneratorBay(26.2, 13.0, -0.45, 1.36);
     {
       const wp = map.cellToWorld(25.5, 17.9);
@@ -9617,7 +9660,7 @@ export function buildFactoryScene(
 
     // 8. Узел КИПиА (Puzzle Wing — wall-flush instrumentation room, no open burning barrel or floating white box!)
     addGeneratorBay(32.1, 19.3, 0.0, 1.32);
-    addCrateStorageBay(34.5, 20.8, 0.0, 1.28, true, false);
+    addCrateStorageBay(34.5, 20.8, 0.0, 1.28, true, false, true);
     addMaintenanceBay(30.61, 18.2, Math.PI / 2, false, false, 1);
     {
       const vt1 = map.cellToWorld(33.6, 13.0);
@@ -9627,7 +9670,7 @@ export function buildFactoryScene(
     }
 
     // 9. Слесарный цех (Fitters — perimeter wall-flush bays away from workbench rows)
-    addMaintenanceBay(42.61, 5.2, Math.PI / 2, true, true, 1);
+    addMaintenanceBay(42.61, 5.2, Math.PI / 2, true, true, 1, true);
     addCrateStorageBay(55.4, 7.6, -Math.PI / 2, 1.32, true, false);
 
     // 10. Токарный цех (Lathe Hall — clean perimeter wall-flush support bays)
@@ -9688,6 +9731,7 @@ export function buildFactoryScene(
         );
         pb.rotation.y = pbDef.rotY;
         root.add(pb);
+        freezeStaticSubtree(pb);
         registerCullable(pb, pbDef.x, pbDef.z, 34, 22);
       });
     }
@@ -9799,7 +9843,125 @@ export function buildFactoryScene(
         lamp.position.set(sl.x, sl.y, sl.z);
         lamp.rotation.y = sl.rotY;
         root.add(lamp);
+        freezeStaticSubtree(lamp);
         registerCullable(lamp, sl.x, sl.z, 42, 28);
+      });
+    }
+
+    // --- Concrete Jersey Barriers (high-poly 61k tris → kept to 4 strategic exterior gate roadblock spots!) ---
+    const barrierSpots: Array<{ x: number; z: number; rotY: number; scale?: number }> = [
+      { x: map.gate.x - 4.6, z: map.gate.z + 14.8, rotY: 0.28, scale: 1.35 },
+      { x: map.gate.x + 4.8, z: map.gate.z + 14.6, rotY: -0.32, scale: 1.35 },
+      { x: map.gate.x + 7.4, z: map.gate.z + 11.4, rotY: -0.58, scale: 1.32 },
+      { x: map.gate.x - 7.8, z: map.gate.z + 10.6, rotY: 0.46, scale: 1.32 },
+    ];
+    for (const bs of barrierSpots) {
+      const sc = bs.scale ?? 1.35;
+      addGroundShadow(bs.x, bs.z, 2.2 * sc * 0.72, 0.9 * sc * 0.72);
+      addRotCollider(bs.x, bs.z, 0.78 * sc, 0.34 * sc, bs.rotY);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.concrete_road_barrier;
+        if (!asset) return;
+        const b = cloneNormalizedModel(asset, sc);
+        b.position.set(bs.x, 0, bs.z);
+        b.rotation.y = bs.rotY;
+        root.add(b);
+        groundToY(b, 0);
+        freezeStaticSubtree(b);
+        registerCullable(b, bs.x, bs.z, 46, 28);
+      });
+    }
+
+    // --- Worn Industrial Metal Shelving Racks (wall-flush storage framing across key wings) ---
+    const rackSpots: Array<{ cx: number; cz: number; rotY: number; scale?: number; withCrt?: boolean }> = [
+      { cx: 11.1, cz: 27.3, rotY: Math.PI / 2, scale: 1.12 },
+      { cx: 17.8, cz: 17.6, rotY: -Math.PI / 2, scale: 1.15 },
+      { cx: 11.2, cz: 1.9, rotY: Math.PI / 2, scale: 1.12 },
+      { cx: 2.2, cz: 1.6, rotY: 0, scale: 1.12 },
+      { cx: 22.1, cz: 1.3, rotY: 0, scale: 1.18 },
+      { cx: 27.7, cz: 5.1, rotY: -Math.PI / 2, scale: 1.16 },
+      { cx: 38.6, cz: 20.6, rotY: -Math.PI / 2, scale: 1.12 },
+      { cx: 55.5, cz: 3.1, rotY: -Math.PI / 2, scale: 1.14 },
+      { cx: 55.6, cz: 28.9, rotY: -Math.PI / 2, scale: 1.14 },
+    ];
+    for (const rk of rackSpots) {
+      const p = map.cellToWorld(rk.cx, rk.cz);
+      const sc = rk.scale ?? 1.12;
+      const hx = 0.46 * sc;
+      const hz = 0.31 * sc;
+      const checkHx = Math.abs(Math.sin(rk.rotY)) > 0.5 ? hz : hx;
+      const checkHz = Math.abs(Math.sin(rk.rotY)) > 0.5 ? hx : hz;
+      if (!safeClear(p.x, p.z, checkHx, checkHz, true)) continue;
+      addGroundShadow(p.x, p.z, 1.35 * sc, 0.92 * sc);
+      addRotCollider(p.x, p.z, hx, hz, rk.rotY);
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.worn_metal_rack;
+        if (!asset) return;
+        const r = cloneNormalizedModel(asset, sc);
+        r.position.set(p.x, 0, p.z);
+        r.rotation.y = rk.rotY;
+        root.add(r);
+        groundToY(r, 0);
+        freezeStaticSubtree(r);
+        registerCullable(r, p.x, p.z, 36, 24);
+      });
+    }
+
+    // --- Wall-Mounted Soviet Fire Alarm Pull Boxes (verified solid walls, eye/chest height) ---
+    const fireAlarmSpots: Array<{ x: number; z: number; y: number; rotY: number }> = [
+      { x: 10.5 * CELL_SIZE + 0.03, z: 30.8 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.03, z: 27.6 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
+      { x: 10.5 * CELL_SIZE + 0.03, z: 16.0 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 18.5 * CELL_SIZE - 0.03, z: 20.6 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
+      { x: 11.4 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.03, y: 1.46, rotY: 0 },
+      { x: 0.5 * CELL_SIZE + 0.03, z: 18.4 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 0.5 * CELL_SIZE + 0.03, z: 4.2 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 28.5 * CELL_SIZE - 0.03, z: 8.6 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
+      { x: 30.5 * CELL_SIZE + 0.03, z: 19.6 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.03, z: 7.4 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 42.5 * CELL_SIZE + 0.03, z: 15.8 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
+      { x: 56.5 * CELL_SIZE - 0.03, z: 26.8 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
+    ];
+    for (const fa of fireAlarmSpots) {
+      if (!hasSolidWallBehind(fa.x, fa.z, fa.rotY, 0.45)) continue;
+      if (!isClearOfWallFixtures(fa.x, fa.z, 1.9)) continue;
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.fire_alarm;
+        if (!asset) return;
+        const box = cloneNormalizedModel(asset, 1.85);
+        box.position.set(fa.x, fa.y, fa.z);
+        box.rotation.y = fa.rotY;
+        root.add(box);
+        freezeStaticSubtree(box);
+        registerCullable(box, fa.x, fa.z, 26, 18);
+      });
+    }
+
+    // --- Wall-Mounted Industrial Security Cameras (YXZ pitch-down looking into rooms/corridors) ---
+    const cameraSpots: Array<{ x: number; z: number; y: number; rotY: number; pitch?: number }> = [
+      { x: map.gate.x - 8.75, z: map.gate.z + 1.05, y: 3.65, rotY: 0.42, pitch: 0.28 },
+      { x: 10.5 * CELL_SIZE + 0.03, z: 27.9 * CELL_SIZE, y: 3.55, rotY: Math.PI / 2 - 0.35, pitch: 0.3 },
+      { x: 18.5 * CELL_SIZE - 0.03, z: 12.6 * CELL_SIZE, y: 3.85, rotY: -Math.PI / 2 - 0.35, pitch: 0.32 },
+      { x: 10.5 * CELL_SIZE + 0.03, z: 21.8 * CELL_SIZE, y: 3.85, rotY: Math.PI / 2 + 0.32, pitch: 0.3 },
+      { x: 17.6 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.03, y: 3.65, rotY: -0.35, pitch: 0.3 },
+      { x: 0.5 * CELL_SIZE + 0.03, z: 14.0 * CELL_SIZE, y: 3.5, rotY: Math.PI / 2 + 0.25, pitch: 0.28 },
+      { x: 28.5 * CELL_SIZE - 0.03, z: 3.8 * CELL_SIZE, y: 3.55, rotY: -Math.PI / 2 + 0.3, pitch: 0.3 },
+      { x: 30.5 * CELL_SIZE + 0.03, z: 11.4 * CELL_SIZE, y: 3.45, rotY: Math.PI / 2 - 0.35, pitch: 0.28 },
+      { x: 42.5 * CELL_SIZE + 0.03, z: 3.6 * CELL_SIZE, y: 3.55, rotY: Math.PI / 2 - 0.32, pitch: 0.28 },
+      { x: 56.5 * CELL_SIZE - 0.03, z: 23.6 * CELL_SIZE, y: 3.65, rotY: -Math.PI / 2 + 0.32, pitch: 0.3 },
+    ];
+    for (const cm of cameraSpots) {
+      if (!hasSolidWallBehind(cm.x, cm.z, cm.rotY, 0.45)) continue;
+      modelUpgradeHooks.push((pack) => {
+        const asset = pack.models.security_camera;
+        if (!asset) return;
+        const cam = cloneNormalizedModel(asset, 1.75);
+        cam.position.set(cm.x, cm.y, cm.z);
+        cam.rotation.order = 'YXZ';
+        cam.rotation.set(cm.pitch ?? 0.28, cm.rotY, 0);
+        root.add(cam);
+        freezeStaticSubtree(cam);
+        registerCullable(cam, cm.x, cm.z, 34, 22);
       });
     }
   }

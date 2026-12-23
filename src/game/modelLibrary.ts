@@ -92,6 +92,8 @@ function normalizeModelGroup(
   raw.updateMatrixWorld(true);
   const allowCastShadow =
     !isSoftwareGl && !isTouchHardware && !(key && SMALL_NO_SHADOW_KEYS.has(key));
+  const replacedMats = new Set<THREE.Material>();
+  const keptTexs = new Set<THREE.Texture>();
   raw.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -105,6 +107,7 @@ function normalizeModelGroup(
 
       // Glowing bulb inside street lamp
       if (matName.includes('bulb')) {
+        replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           color: 0xffd596,
           emissive: new THREE.Color(0xffaa44),
@@ -116,6 +119,7 @@ function normalizeModelGroup(
 
       // Frosted industrial caged sconce / street lamp glass (avoid costly transmission pass)
       if (matName.includes('wall_lamp_glass')) {
+        replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           color: 0xffe4bc,
           emissive: new THREE.Color(0xffb454),
@@ -128,6 +132,7 @@ function normalizeModelGroup(
       }
 
       if (matName.includes('street_lamp_02_glass')) {
+        replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           color: 0xffe7c2,
           emissive: new THREE.Color(0xffa942),
@@ -142,6 +147,7 @@ function normalizeModelGroup(
 
       // Avoid costly transmission & clearcoat passes on small gauge glass
       if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0.05) {
+        replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           color: 0xbcd0d8,
           transparent: true,
@@ -176,9 +182,20 @@ function normalizeModelGroup(
       }
       m.envMapIntensity = envIntensity;
       m.needsUpdate = true;
+      for (const value of Object.values(m)) {
+        if (value instanceof THREE.Texture) keptTexs.add(value);
+      }
       return m;
     });
     mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0];
+  });
+  replacedMats.forEach((m) => {
+    for (const value of Object.values(m)) {
+      if (value instanceof THREE.Texture && !keptTexs.has(value)) {
+        value.dispose();
+      }
+    }
+    m.dispose();
   });
 
   const box = new THREE.Box3().setFromObject(raw);

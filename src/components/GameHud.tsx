@@ -71,8 +71,11 @@ export function GameHud({
         )}
 
         <div
-          className="relative z-10 h-[12vh] min-h-[48px] w-full flex items-start justify-between px-6 sm:px-10 pt-4 sm:pt-6"
+          className="relative z-10 h-[12vh] min-h-[48px] w-full flex items-start justify-between"
           style={{
+            paddingTop: 'max(1rem, env(safe-area-inset-top))',
+            paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
+            paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
             background: isTransform || isDescent
               ? 'linear-gradient(to bottom, rgba(16,4,4,0.92) 0%, rgba(16,4,4,0) 100%)'
               : 'linear-gradient(to bottom, rgba(5,6,8,0.9) 0%, rgba(5,6,8,0) 100%)',
@@ -128,7 +131,15 @@ export function GameHud({
   const shadowText = '0 1px 4px rgba(0,0,0,0.92)';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-6">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+      style={{
+        paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(1rem, env(safe-area-inset-left))',
+        paddingRight: 'max(1rem, env(safe-area-inset-right))',
+      }}
+    >
       {/* Subtle locker frame when hiding */}
       {hud.hiding && (
         <div
@@ -383,7 +394,11 @@ export function GameHud({
                 : hud.breathRequired
                 ? hud.holdingBreath
                   ? 'Дыхание задержано'
+                  : isTouch
+                  ? 'Он рядом — удерживайте «Дыхание»'
                   : 'Он рядом — удерживайте Пробел'
+                : isTouch
+                ? 'В укрытии · удерживайте «Дыхание»'
                 : 'В укрытии · Пробел — затаить дыхание'}
             </span>
             {typeof hud.lockerSuspicion === 'number' && hud.lockerSuspicion > 0 && (
@@ -405,13 +420,15 @@ export function GameHud({
                 }}
               />
             </div>
-            <button
-              type="button"
-              onClick={onInteract}
-              className="mt-1 px-4 py-1.5 text-xs font-medium text-[#07090b] bg-[#e6ddd0] hover:bg-white transition-colors cursor-pointer"
-            >
-              Выйти (E)
-            </button>
+            {!isTouch && (
+              <button
+                type="button"
+                onClick={onInteract}
+                className="mt-1 px-4 py-1.5 text-xs font-medium text-[#07090b] bg-[#e6ddd0] hover:bg-white transition-colors cursor-pointer"
+              >
+                Выйти (E)
+              </button>
+            )}
           </div>
         )}
 
@@ -427,7 +444,7 @@ export function GameHud({
 
       {/* Bottom row: subtitle + whisper-thin meters (only handheld МД-13 radar is active) */}
       <div className="relative z-20 flex items-end justify-between gap-4">
-        <div className="w-24 shrink-0" />
+        {!isTouch && <div className="w-24 shrink-0" />}
 
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
           {hud.subtitle && (
@@ -515,8 +532,17 @@ export function GameHud({
 
       {/* Aged archival factory paper note modal */}
       {hud.activeNote && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-4">
-          <div className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={hud.activeNote.title}
+          onClick={onCloseNote}
+          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45"
+          >
             <div className="border border-[#1c1814]/15 p-4 sm:p-5">
               <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">
                 <span>Завод №13 · Архивный документ</span>

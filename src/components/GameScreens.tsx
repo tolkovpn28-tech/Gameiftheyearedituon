@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, ENDING_META } from '../game/constants';
 import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality } from '../game/types';
 
@@ -54,11 +54,33 @@ export function GameScreens({
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('game');
   const [savedToast, setSavedToast] = useState(false);
+  const saveToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current !== null) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Ensure settings overlay closes cleanly when resuming or starting gameplay
+  useEffect(() => {
+    if (hud.phase !== 'menu' && hud.phase !== 'paused') {
+      setShowSettings(false);
+    }
+  }, [hud.phase]);
 
   const handleSaveClick = () => {
     if (onSaveGame()) {
       setSavedToast(true);
-      window.setTimeout(() => setSavedToast(false), 1800);
+      if (saveToastTimerRef.current !== null) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+      saveToastTimerRef.current = window.setTimeout(() => {
+        saveToastTimerRef.current = null;
+        setSavedToast(false);
+      }, 1800);
     }
   };
 
@@ -77,6 +99,7 @@ export function GameScreens({
       </div>
       <button
         type="button"
+        aria-pressed={enabled}
         onClick={onToggle}
         className={`px-3 py-1 text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
           enabled
@@ -147,13 +170,15 @@ export function GameScreens({
         </div>
 
         {/* Tab strip */}
-        <div className="grid grid-cols-4 border-b border-[#e6ddd0]/10 px-2 shrink-0">
+        <div role="tablist" aria-label="Разделы настроек" className="grid grid-cols-4 border-b border-[#e6ddd0]/10 px-2 shrink-0">
           {tabs.map((tab) => {
             const active = settingsTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setSettingsTab(tab.id)}
                 className={`py-2.5 text-xs font-medium transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
                   active
@@ -178,6 +203,7 @@ export function GameScreens({
                     <button
                       key={diff}
                       type="button"
+                      aria-pressed={settings.difficulty === diff}
                       onClick={() => onUpdateSettings({ ...settings, difficulty: diff })}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         settings.difficulty === diff
@@ -220,7 +246,7 @@ export function GameScreens({
                 )}
                 {renderToggleRow(
                   'Вибрация',
-                  'Отклик устройства при скримере (телефон)',
+                  'Отклик устройства при нажатиях и скримере (телефон)',
                   settings.vibrationEnabled,
                   () => onUpdateSettings({ ...settings, vibrationEnabled: !settings.vibrationEnabled }),
                 )}
@@ -250,6 +276,7 @@ export function GameScreens({
                     <button
                       key={m.id}
                       type="button"
+                      aria-pressed={settings.crouchMode === m.id}
                       onClick={() => onUpdateSettings({ ...settings, crouchMode: m.id })}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         settings.crouchMode === m.id
@@ -273,6 +300,7 @@ export function GameScreens({
                     <button
                       key={m.id}
                       type="button"
+                      aria-pressed={settings.sprintMode === m.id}
                       onClick={() => onUpdateSettings({ ...settings, sprintMode: m.id })}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         settings.sprintMode === m.id
@@ -327,6 +355,7 @@ export function GameScreens({
                     <button
                       key={q}
                       type="button"
+                      aria-pressed={settings.quality === q}
                       onClick={() => onUpdateSettings({ ...settings, quality: q })}
                       className={`py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         settings.quality === q
@@ -496,8 +525,12 @@ export function GameScreens({
   if (hud.phase === 'menu') {
     return (
       <div
-        className="pointer-events-auto fixed inset-0 z-30 flex items-center px-6 py-6 sm:px-12 lg:px-20 overflow-hidden"
+        className="pointer-events-auto fixed inset-0 z-30 flex items-center sm:px-12 lg:px-20 overflow-y-auto"
         style={{
+          paddingTop: 'max(1.25rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
           background:
             'linear-gradient(100deg, rgba(6,8,10,0.92) 0%, rgba(7,9,11,0.74) 40%, rgba(7,9,11,0.18) 72%, rgba(5,6,8,0.14) 100%)',
         }}
@@ -511,11 +544,11 @@ export function GameScreens({
         </div>
 
         {showSettings ? (
-          <div className="relative z-10 w-full flex items-center justify-center">
+          <div className="relative z-10 w-full flex items-center justify-center my-auto">
             {renderSettingsPanel()}
           </div>
         ) : (
-          <div className="relative z-10 flex flex-col justify-between h-full max-h-[540px] w-full max-w-xl py-2 sm:py-4">
+          <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,340px)] h-full max-h-[540px] w-full max-w-xl py-2 sm:py-4 my-auto">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
               <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
@@ -625,7 +658,7 @@ export function GameScreens({
           renderSettingsPanel()
         ) : (
           <div
-            className="flex flex-col items-stretch gap-3 w-full max-w-sm p-8 border border-[#e6ddd0]/18 shadow-2xl"
+            className="flex flex-col items-stretch gap-2.5 sm:gap-3 w-full max-w-sm max-h-[92vh] overflow-y-auto p-5 sm:p-8 border border-[#e6ddd0]/18 shadow-2xl"
             style={{ backgroundColor: 'rgba(11, 14, 17, 0.94)' }}
           >
             <div className="pb-4 mb-1 border-b border-[#e6ddd0]/12">
@@ -781,8 +814,10 @@ export function GameScreens({
   if (hud.phase === 'caught') {
     return (
       <div
-        className="pointer-events-auto fixed inset-0 z-30 flex flex-col items-center justify-end pb-16 px-6"
+        className="pointer-events-auto fixed inset-0 z-30 flex flex-col items-center justify-end px-6 overflow-y-auto"
         style={{
+          paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom))',
           background:
             'linear-gradient(180deg, rgba(44,8,8,0.22) 0%, rgba(12,4,4,0.88) 70%, rgba(6,2,2,0.97) 100%)',
         }}

@@ -49,7 +49,7 @@ const INITIAL_HUD: GameHudState = {
     { code: 'Р-П', zoneName: 'Прессово-термический зал', active: false },
   ],
   cluesFound: 0,
-  cluesTotal: 3,
+  cluesTotal: 4,
   bossPhase: 0,
   checkpointAvailable: false,
   trapArmed: false,
@@ -171,7 +171,7 @@ export default function App() {
               const params = new URLSearchParams(window.location.search);
               if (params.get('autostart') === '1') {
                 setHideLoader(true);
-                window.setTimeout(() => {
+                hideTimer = window.setTimeout(() => {
                   if (!cancelled) engineRef.current?.startNewGame(false);
                 }, 40);
                 return;
@@ -301,6 +301,7 @@ export default function App() {
       {/* Touch joystick and action buttons (mobile / tablet devices) */}
       <MobileControls
         hud={hud}
+        vibrationEnabled={settings.vibrationEnabled}
         onMove={(x, z) => engineRef.current?.setTouchMove(x, z)}
         onLook={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
         onSprint={(active) => engineRef.current?.setTouchSprint(active)}

@@ -39,15 +39,29 @@ export function PWAInstallButton() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!showGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGuide(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showGuide]);
+
   if (isInstalled) return null;
 
   const handleInstall = async () => {
     if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setIsInstalled(true);
-        setDeferredPrompt(null);
+      const promptEvent = deferredPrompt;
+      setDeferredPrompt(null);
+      try {
+        await promptEvent.prompt();
+        const { outcome } = await promptEvent.userChoice;
+        if (outcome === 'accepted') {
+          setIsInstalled(true);
+        }
+      } catch {
+        setShowGuide(true);
       }
       return;
     }
@@ -67,6 +81,9 @@ export function PWAInstallButton() {
 
       {showGuide && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Установка на телефон"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => setShowGuide(false)}
         >

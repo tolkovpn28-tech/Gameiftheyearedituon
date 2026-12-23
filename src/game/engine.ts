@@ -120,6 +120,7 @@ const _vecMove = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
 const _headWorldPos = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const WHISKER_ANGLES = [0, 0.45, -0.45, 0.9, -0.9, 1.36, -1.36, 1.85, -1.85] as const;
 
 const HorrorPostShader = {
   uniforms: {
@@ -1219,6 +1220,7 @@ export class FactoryGameEngine {
         bolts: this.bolts,
         fusesCollected: this.map.fuses.filter((f) => f.collected).map((f) => f.id),
         batteriesCollected: this.map.batteries.filter((b) => b.collected).map((b) => b.id),
+        boltsCollected: this.map.bolts.filter((bp) => bp.collected).map((bp) => bp.id),
         tapesPlayed: this.map.tapes.filter((t) => t.played).map((t) => t.id),
         cluesFound: this.map.puzzleClues.filter((c) => c.found).map((c) => c.id),
         valveValues: this.map.puzzleValves.map((v) => ({ id: v.id, value: v.value })),
@@ -1265,6 +1267,7 @@ export class FactoryGameEngine {
       bolts?: number;
       fusesCollected?: string[];
       batteriesCollected?: string[];
+      boltsCollected?: string[];
       tapesPlayed?: string[];
       cluesFound?: string[];
       valveValues?: Array<{ id: string; value: number }>;
@@ -1334,6 +1337,15 @@ export class FactoryGameEngine {
       if (batSet.has(b.id)) {
         b.collected = true;
         const m = this.factory.batteryMeshes.get(b.id);
+        if (m) m.visible = false;
+      }
+    });
+
+    const boltSet = new Set(data.boltsCollected ?? []);
+    this.map.bolts.forEach((bp) => {
+      if (boltSet.has(bp.id)) {
+        bp.collected = true;
+        const m = this.factory.boltMeshes.get(bp.id);
         if (m) m.visible = false;
       }
     });
@@ -1687,11 +1699,13 @@ export class FactoryGameEngine {
   public skipCutscene() {
     if (this.phase !== 'cutscene') return;
     this.audio.unlock();
+    this.audio.stopCharacterVoice();
     this.phase = 'playing';
     this.lastCutsceneFrame = null;
     this.factory.setTrenchBreak(1);
     this.denisX = this.map.denisSpawnX;
     this.denisZ = this.map.denisSpawnZ;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
     this.yaw = 0;
     this.pitch = 0;
     this.showSubtitle('Денчик', 'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.');
@@ -1732,6 +1746,11 @@ export class FactoryGameEngine {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
     this.keys.clear();
+    this.holdingBreath = false;
+    this.touchHoldBreath = false;
+    this.touchSprint = false;
+    this.playerMoveSpeed = 0;
+    this.audio.stopPlayerFootsteps();
     this.audio.setTapeDucked(true);
     this.exitPointerLockSafe();
     this.emitHud();
@@ -2014,6 +2033,17 @@ export class FactoryGameEngine {
 
     if (this.phase !== 'playing') return;
 
+    if (e.code === 'KeyE') {
+      if (this.activeNote) {
+        this.closeNote();
+      } else {
+        this.handleInteract();
+      }
+      return;
+    }
+
+    if (this.activeNote) return;
+
     if (e.code === 'KeyF') {
       if (e.repeat) return;
       if (this.hidingLocker) {
@@ -2031,15 +2061,10 @@ export class FactoryGameEngine {
         this.sprintToggled = !this.sprintToggled;
         if (this.sprintToggled) this.crouching = false;
       }
-    } else if (e.code === 'KeyE') {
-      if (this.activeNote) {
-        this.closeNote();
-      } else {
-        this.handleInteract();
-      }
     } else if (e.code === 'KeyR') {
       if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
         this.radarEquipped = !this.radarEquipped;
+        if (this.radarEquipped) this.lastRadarBlipsTime = -1;
         this.audio.playFlashlightClick();
       }
     } else if (e.code === 'KeyT') {
@@ -2170,7 +2195,20 @@ export class FactoryGameEngine {
     this.touchMoveX = 0;
     this.touchMoveZ = 0;
     this.touchSprint = false;
+    this.sprintToggled = false;
     this.touchHoldBreath = false;
+    this.holdingBreath = false;
+    this.playerMoveSpeed = 0;
+    this.audio.stopPlayerFootsteps();
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.onWindowBlur();
+      if (this.phase === 'playing') {
+        this.pauseGame();
+      }
+    }
   };
 
   private bindEvents() {
@@ -2178,6 +2216,7 @@ export class FactoryGameEngine {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('pointerdown', this.onFirstUserGesture, { once: true, passive: true });
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('mousemove', this.onMouseMove);
@@ -2619,6 +2658,7 @@ export class FactoryGameEngine {
         if (Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) > 16) {
           this.denisX = reenter.x;
           this.denisZ = reenter.z;
+          this.denis.root.position.set(this.denisX, 0, this.denisZ);
         }
         this.denisPatrolIdx = 0;
         this.denisPatrolCounter = 0;
@@ -2844,6 +2884,8 @@ export class FactoryGameEngine {
         this.activeNote = n;
         this.keys.clear();
         this.isDraggingLook = false;
+        this.playerMoveSpeed = 0;
+        this.audio.stopPlayerFootsteps();
         this.exitPointerLockSafe();
         this.emitHud();
       }
@@ -2980,7 +3022,11 @@ export class FactoryGameEngine {
         this.pitch = 0;
         this.crouching = false;
         this.sprinting = false;
+        this.sprintToggled = false;
+        this.touchSprint = false;
+        this.playerMoveSpeed = 0;
         this.flashlightOn = false;
+        this.audio.stopPlayerFootsteps();
         this.audio.playLockerCreak(true);
         if (rig) rig.targetOpen = 0.0;
       }
@@ -3494,9 +3540,8 @@ export class FactoryGameEngine {
       let chosenNx = baseNx;
       let chosenNz = baseNz;
       let moved = false;
-      const angles = [0, 0.45 * this.denisSideDir, -0.45 * this.denisSideDir, 0.9 * this.denisSideDir, -0.9 * this.denisSideDir, 1.36 * this.denisSideDir, -1.36 * this.denisSideDir, 1.85 * this.denisSideDir, -1.85 * this.denisSideDir];
-      for (let i = 0; i < angles.length; i++) {
-        const ang = angles[i];
+      for (let i = 0; i < WHISKER_ANGLES.length; i++) {
+        const ang = WHISKER_ANGLES[i] * this.denisSideDir;
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
         const tx = baseNx * ca - baseNz * sa;
@@ -3532,8 +3577,8 @@ export class FactoryGameEngine {
         if (movedDist < 0.28) {
           this.denisSideDir = -this.denisSideDir;
           this.denisPathTimer = 0;
-          if (this.map.isSolidWorld(this.denisX, this.denisZ, 0.52)) {
-            const fixedD = this.map.resolveSolidOverlap(this.denisX, this.denisZ, 0.54);
+          if (this.map.isSolidWorld(this.denisX, this.denisZ, bodyRadius)) {
+            const fixedD = this.map.resolveSolidOverlap(this.denisX, this.denisZ, bodyRadius + 0.02);
             this.denisX = fixedD.x;
             this.denisZ = fixedD.z;
           }
@@ -3668,6 +3713,10 @@ export class FactoryGameEngine {
     this.camera.near = 0.04;
     this.camera.updateProjectionMatrix();
     this.hidingLocker = null;
+    this.holdingBreath = false;
+    this.touchHoldBreath = false;
+    this.playerMoveSpeed = 0;
+    this.audio.stopPlayerFootsteps();
     this.subtitle = null;
     this.exitPointerLockSafe();
 
@@ -4205,7 +4254,7 @@ export class FactoryGameEngine {
         blips: this.phase === 'playing' && showHandheldRadar ? this.cachedRadarBlips : this.emptyBlips,
         sweepAngle: this.radarSweepAngle,
         danger: this.denisDanger,
-        denisDist: Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
+        denisDist: this.denisKilled ? 999 : Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
         powerRestored: this.powerRestored,
         denisOnly: this.radarTargetMode === 'denis',
       },
@@ -6020,6 +6069,7 @@ export class FactoryGameEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('pointerdown', this.onFirstUserGesture);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('mousemove', this.onMouseMove);

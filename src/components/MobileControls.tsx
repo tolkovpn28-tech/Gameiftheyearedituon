@@ -4,6 +4,7 @@ import type { GameHudState } from '../game/types';
 
 interface MobileControlsProps {
   hud: GameHudState;
+  vibrationEnabled: boolean;
   onMove: (x: number, z: number) => void;
   onLook: (dx: number, dy: number) => void;
   onSprint: (active: boolean) => void;
@@ -19,7 +20,8 @@ interface MobileControlsProps {
 const MAX_RADIUS = 48;
 const DEADZONE = 0.08;
 
-function pulseHaptic(ms = 10) {
+function pulseHaptic(ms = 10, enabled = true) {
+  if (!enabled) return;
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(ms);
@@ -38,6 +40,7 @@ function shortPromptLabel(prompt: string | null): string {
 
 export function MobileControls({
   hud,
+  vibrationEnabled,
   onMove,
   onLook,
   onSprint,
@@ -70,7 +73,12 @@ export function MobileControls({
     };
     check();
     window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
+    const mq = window.matchMedia('(pointer: coarse)');
+    mq.addEventListener?.('change', check);
+    return () => {
+      window.removeEventListener('resize', check);
+      mq.removeEventListener?.('change', check);
+    };
   }, []);
 
   // Reset sprint toggle and movement if player hides, pauses, dies, or opens a note
@@ -89,6 +97,15 @@ export function MobileControls({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hud.phase, hud.hiding, hud.activeNote, hud.mapExpanded]);
+
+  // Clear local sprint lock if the engine stopped sprinting due to exhausted stamina
+  useEffect(() => {
+    if (sprintLocked && !hud.sprinting && hud.stamina <= 6) {
+      setSprintLocked(false);
+      onSprint(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sprintLocked, hud.sprinting, hud.stamina]);
 
   if (!isTouchDevice || hud.phase !== 'playing' || hud.activeNote || hud.mapExpanded) return null;
 
@@ -190,7 +207,7 @@ export function MobileControls({
 
   const toggleSprint = (e: React.TouchEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    pulseHaptic(10);
+    pulseHaptic(10, vibrationEnabled);
     const next = !sprintLocked;
     setSprintLocked(next);
     onSprint(next);
@@ -198,7 +215,7 @@ export function MobileControls({
 
   const handleCrouchTap = (e: React.TouchEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    pulseHaptic(8);
+    pulseHaptic(8, vibrationEnabled);
     if (!hud.crouching && sprintLocked) {
       setSprintLocked(false);
       onSprint(false);
@@ -289,7 +306,7 @@ export function MobileControls({
             onTouchStart={(e) => {
               e.stopPropagation();
               if (!canInteract) return;
-              pulseHaptic(14);
+              pulseHaptic(14, vibrationEnabled);
               onInteract();
             }}
             onTouchMove={swallowMove}
@@ -316,7 +333,7 @@ export function MobileControls({
               type="button"
               onTouchStart={(e) => {
                 e.stopPropagation();
-                pulseHaptic(12);
+                pulseHaptic(12, vibrationEnabled);
                 onInteract();
               }}
               onTouchMove={swallowMove}
@@ -330,7 +347,7 @@ export function MobileControls({
               type="button"
               onTouchStart={(e) => {
                 e.stopPropagation();
-                pulseHaptic(10);
+                pulseHaptic(10, vibrationEnabled);
                 onHoldBreath(true);
               }}
               onTouchMove={swallowMove}
@@ -344,6 +361,8 @@ export function MobileControls({
                 backgroundColor: hud.holdingBreath ? 'rgba(116, 226, 160, 0.36)' : 'rgba(184, 42, 34, 0.84)',
                 borderColor: hud.holdingBreath ? '#74e2a0' : '#ef6351',
               }}
+              aria-pressed={hud.holdingBreath}
+              aria-label="Задержать дыхание"
             >
               <Wind className="w-4.5 h-4.5" />
               <span>Дыхание</span>
@@ -357,7 +376,7 @@ export function MobileControls({
                 type="button"
                 onTouchStart={(e) => {
                   e.stopPropagation();
-                  pulseHaptic(8);
+                  pulseHaptic(8, vibrationEnabled);
                   onToggleRadarTarget();
                 }}
                 onTouchMove={swallowMove}
@@ -384,7 +403,7 @@ export function MobileControls({
                 onTouchStart={(e) => {
                   e.stopPropagation();
                   if (hud.bolts <= 0) return;
-                  pulseHaptic(10);
+                  pulseHaptic(10, vibrationEnabled);
                   onThrowBolt();
                 }}
                 onTouchMove={swallowMove}
@@ -401,18 +420,22 @@ export function MobileControls({
               </button>
               <button
                 type="button"
+                disabled={hud.shoutCooldown > 0}
                 onTouchStart={(e) => {
                   e.stopPropagation();
-                  pulseHaptic(10);
+                  if (hud.shoutCooldown > 0) return;
+                  pulseHaptic(10, vibrationEnabled);
                   onShout();
                 }}
                 onTouchMove={swallowMove}
-                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 touch-none"
+                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 disabled:opacity-35 touch-none"
                 style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
                 aria-label="Крик"
               >
                 <Volume2 className="w-4.5 h-4.5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">Крик</span>
+                <span className="text-[8px] font-mono-num leading-none mt-0.5">
+                  {hud.shoutCooldown > 0 ? `${Math.ceil(hud.shoutCooldown)}с` : 'Крик'}
+                </span>
               </button>
             </div>
 
@@ -422,7 +445,7 @@ export function MobileControls({
                 type="button"
                 onTouchStart={(e) => {
                   e.stopPropagation();
-                  pulseHaptic(8);
+                  pulseHaptic(8, vibrationEnabled);
                   onFlashlight();
                 }}
                 onTouchMove={swallowMove}
@@ -432,6 +455,7 @@ export function MobileControls({
                   borderColor: hud.flashlightOn ? '#e6be72' : 'rgba(209, 163, 90, 0.42)',
                   color: hud.flashlightOn ? '#f5e4be' : '#cfd6dc',
                 }}
+                aria-pressed={hud.flashlightOn}
                 aria-label="Фонарик"
               >
                 <Flashlight className="w-5 h-5" />
@@ -447,6 +471,7 @@ export function MobileControls({
                   borderColor: hud.crouching ? '#74e2a0' : 'rgba(255,255,255,0.28)',
                   color: hud.crouching ? '#b8f5cf' : '#ece7dc',
                 }}
+                aria-pressed={hud.crouching}
                 aria-label="Присесть"
               >
                 <PersonStanding className="w-5 h-5" />
@@ -465,6 +490,7 @@ export function MobileControls({
                   color: sprintLocked || hud.sprinting ? '#fff2cf' : '#d1a35a',
                   boxShadow: sprintLocked ? '0 0 18px rgba(209, 163, 90, 0.4)' : 'none',
                 }}
+                aria-pressed={sprintLocked || hud.sprinting}
                 aria-label="Бег (переключатель)"
               >
                 <Zap className="w-5 h-5" />

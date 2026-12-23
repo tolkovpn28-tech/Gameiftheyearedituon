@@ -1037,7 +1037,7 @@ export function createPlayerBody(): PlayerBodyRig {
           ctx.textAlign = 'center';
           const tagX = Math.max(76, Math.min(436, bx));
           const tagY = Math.max(92, Math.min(414, by < cy ? by + 38 : by - 22));
-          const tagText = denisDist < 99 ? `${Math.round(denisDist)}м` : '>46м';
+          const tagText = Number.isFinite(denisDist) && denisDist < 500 ? `${Math.round(denisDist)}м` : '>46м';
           ctx.fillStyle = '#060202';
           ctx.fillText(tagText, tagX + 2, tagY + 2);
           ctx.fillStyle = '#ffe5de';
@@ -1143,7 +1143,8 @@ export function createPlayerBody(): PlayerBodyRig {
 
     ctx.textAlign = 'right';
     ctx.fillStyle = isRed ? '#ffd5cc' : '#dcffe8';
-    const distStr = denisDist < 99 ? `${Math.round(denisDist)}м` : 'НЕТ';
+    const hasDenisTarget = Number.isFinite(denisDist) && denisDist < 500;
+    const distStr = hasDenisTarget ? `${Math.round(denisDist)}м` : 'НЕТ';
     ctx.fillText(distStr, 488, 48);
 
     if (denisOnly) {
@@ -1156,7 +1157,7 @@ export function createPlayerBody(): PlayerBodyRig {
       ctx.textAlign = 'center';
       ctx.font = 'bold 36px monospace';
       ctx.fillStyle = '#ffeae4';
-      const banner = denisDist < 99 ? `ДО НЕГО: ${Math.round(denisDist)} м` : 'ЦЕЛЬ НЕ НАЙДЕНА';
+      const banner = hasDenisTarget ? `ДО НЕГО: ${Math.round(denisDist)} м` : 'ЦЕЛЬ НЕ НАЙДЕНА';
       ctx.fillText(banner, 256, 476);
     } else {
       ctx.textAlign = 'left';
@@ -1518,11 +1519,13 @@ export function createPlayerBody(): PlayerBodyRig {
     const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
 
     // Normalize materials so photo-scanned denim overalls/skin react naturally to factory lighting
+    const replacedMats = new Set<THREE.Material>();
+    const keptTexs = new Set<THREE.Texture>();
     rawScene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = false; // Prevent shoulder self-shadowing camera-attached flashlight
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = !isTouchHardware;
       mesh.frustumCulled = false; // Keep skinned body visible when looking straight down
 
       const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1533,7 +1536,9 @@ export function createPlayerBody(): PlayerBodyRig {
           baseMap.colorSpace = THREE.SRGBColorSpace;
           baseMap.anisotropy = anisotropy;
           baseMap.needsUpdate = true;
+          keptTexs.add(baseMap);
         }
+        if (m) replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           map: baseMap,
           color: baseMap ? 0xc8c8c8 : 0x2d445d,
@@ -1544,6 +1549,14 @@ export function createPlayerBody(): PlayerBodyRig {
         });
       });
       mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0];
+    });
+    replacedMats.forEach((m) => {
+      for (const value of Object.values(m)) {
+        if (value instanceof THREE.Texture && !keptTexs.has(value)) {
+          value.dispose();
+        }
+      }
+      m.dispose();
     });
 
     // Measure exact bind-pose bounds before rotating/scaling so proportions stay 100% intact

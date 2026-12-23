@@ -109,7 +109,7 @@ const VOICE_TEXT_TO_KEY: Record<VoiceSpeaker, Record<string, AudioKey>> = {
     'Да пошёл ты нахрен, я щас щиток врублю и свалю!': 'sanya_shout_2',
     'Эй, я вообще приехал трубы чинить, а не бегать от дебила!': 'sanya_shout_3',
     'Гляди, Денчик, у тебя каска сползла! (да пошёл ты)': 'sanya_shout_4',
-    'Я просто приехал в ночную спасти наш родной завод... Никогда больше не буду брать смены по объявлению в газете. Пора включить свет и сваливать отсюда, пока он не дотянулся.':
+    'Я просто приехал в ночную спасти наш родной завод... Никогда больше не буду брать смены по объявлению в газете. Пора включить свет и разобраться, что тут происходит на самом деле.':
       'sanya_diary',
   },
   'Денчик': {
@@ -2463,6 +2463,7 @@ export class HorrorAudioEngine {
   public playPuddleSplash(heavy: boolean) {
     const ctx = this.ctx;
     if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    this.stopPlayerFootsteps();
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -2477,8 +2478,15 @@ export class HorrorAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.26 : 0.17));
     src.connect(bp);
     bp.connect(g);
-    g.connect(this.masterGain);
-    if (this.reverbNode) g.connect(this.reverbNode);
+    this.route(g, 0.22);
+    this.activePlayerStepSource = src;
+    this.activePlayerStepGain = g;
+    src.onended = () => {
+      if (this.activePlayerStepSource === src) {
+        this.activePlayerStepSource = null;
+        this.activePlayerStepGain = null;
+      }
+    };
     src.start(now);
     src.stop(now + 0.3);
   }
@@ -2618,7 +2626,6 @@ export class HorrorAudioEngine {
     const master = this.masterGain;
     if (!ctx || !master) return;
     const now = ctx.currentTime;
-    const rev: AudioNode = this.reverbNode || master;
     const freqs = heavy ? [240, 382, 610] : [275, 440];
     freqs.forEach((f, idx) => {
       const osc = ctx.createOscillator();
@@ -2635,8 +2642,7 @@ export class HorrorAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.26 : 0.16));
       osc.connect(bp);
       bp.connect(g);
-      g.connect(master);
-      g.connect(rev);
+      this.route(g, 0.25);
       osc.start(now);
       osc.stop(now + 0.28);
     });
@@ -2694,6 +2700,25 @@ export class HorrorAudioEngine {
     this.disposed = true;
     this.stopTapeVoice();
     this.stopCharacterVoice();
+    this.stopPlayerFootsteps();
+    if (this.activeClickSource) {
+      try {
+        this.activeClickSource.stop();
+        this.activeClickSource.disconnect();
+      } catch {
+        // already stopped
+      }
+      this.activeClickSource = null;
+    }
+    for (const osc of this.activeClickOscs) {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // already stopped
+      }
+    }
+    this.activeClickOscs = [];
     for (const ch of this.loops.values()) {
       try {
         ch.source.stop();

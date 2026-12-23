@@ -35,6 +35,7 @@ export const UI_ASSETS = {
   signVoltage: '/assets/aistudio/board__3__d5459de8.png',
   signSkull: '/assets/aistudio/board__4__c5a7dcdc.png',
   keypadSprite: '/assets/aistudio/misc__1__effee78d.png',
+  pauseText: '/assets/aistudio/Cropped_Pause-Text_babea5c4.png',
 } as const;
 
 export type UiSkinId = 'steel' | 'rust' | 'phosphor' | 'blood' | 'teal';
@@ -210,6 +211,17 @@ export function PsxMenuButton({
         </span>
         <span className="truncate">{children}</span>
       </span>
+      {/* Subtle PSX industrial corner rivets */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0.5 left-0.5 w-1.5 h-1.5 border-t border-l opacity-45 group-hover:opacity-90 transition-opacity"
+        style={{ borderColor: accent }}
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0.5 right-0.5 w-1.5 h-1.5 border-b border-r opacity-45 group-hover:opacity-90 transition-opacity"
+        style={{ borderColor: accent }}
+      />
     </button>
   );
 }

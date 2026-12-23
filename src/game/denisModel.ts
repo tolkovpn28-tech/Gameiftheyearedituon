@@ -24,6 +24,7 @@ export interface DenisRig {
     lunge: number,
     scareTime?: number,
     stalking?: boolean,
+    chaseMode?: 'drop' | 'crawl_run' | 'swipe' | 'door_slam',
   ) => void;
   dispose: () => void;
 }
@@ -1509,15 +1510,25 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     lunge: number,
     scareTime?: number,
     stalking = false,
+    chaseMode?: 'drop' | 'crawl_run' | 'swipe' | 'door_slam',
   ) => {
     if (isDefeated) {
       return;
     }
     const moveFactor = Math.min(1, speed / 3.8);
-    const freq = chasing ? (enraged || transformAmt > 0.5 ? 11.8 : 9.2) : 4.8;
+    const freq =
+      chaseMode === 'crawl_run'
+        ? 14.2
+        : chaseMode === 'door_slam'
+        ? 11.5
+        : chasing
+        ? enraged || transformAmt > 0.5
+          ? 11.8
+          : 9.2
+        : 4.8;
     const phase = time * freq;
 
-    const legSwing = Math.sin(phase) * 0.62 * moveFactor;
+    const legSwing = Math.sin(phase) * (chaseMode === 'crawl_run' ? 0.88 : 0.62) * moveFactor;
     leftLeg.rotation.x = legSwing;
     rightLeg.rotation.x = -legSwing;
     // Sway tattered industrial apron flaps with stride
@@ -1531,7 +1542,67 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     const baseArmXZ = 1 + transformAmt * 0.14;
     const baseArmY = 1 + transformAmt * 0.16;
 
-    if (isScare && scareTime !== undefined) {
+    if (chaseMode === 'drop') {
+      // Heavy ceiling-grate landing impact: crouched coil then violent upward roar
+      const impact = Math.max(0, Math.min(1, lunge));
+      const crouchAmt = 1 - impact;
+      leftLeg.rotation.x = -0.78 * crouchAmt;
+      rightLeg.rotation.x = -0.66 * crouchAmt;
+      body.position.y = -0.62 * crouchAmt + Math.sin(time * 28) * 0.025 * impact;
+      body.rotation.set(0.66 * crouchAmt + 0.18 * impact, Math.sin(time * 16) * 0.08 * impact, Math.sin(time * 22) * 0.06);
+      leftArm.scale.set(baseArmXZ * 1.12, baseArmY * 1.14, baseArmXZ * 1.12);
+      rightArm.scale.set(baseArmXZ * 1.12, baseArmY * 1.14, baseArmXZ * 1.12);
+      leftArm.rotation.set(-0.95 * crouchAmt - 1.65 * impact + Math.sin(time * 24) * 0.12, -0.15, -0.35 - 0.32 * impact);
+      rightArm.rotation.set(-0.85 * crouchAmt - 1.55 * impact + Math.cos(time * 22) * 0.12, 0.15, 0.35 + 0.32 * impact);
+      head.rotation.set(-0.28 * impact + 0.22 * crouchAmt, Math.sin(time * 18) * 0.12 * impact, Math.sin(time * 31) * 0.14 * impact);
+      humanJawGroup.rotation.x = 0.72 * impact + 0.16 + Math.sin(time * 36) * 0.1;
+      jawGroup.rotation.x = 0.96 * impact + 0.24 + Math.sin(time * 34) * 0.12;
+    } else if (chaseMode === 'crawl_run') {
+      // Feral Poppy-Playtime asymmetrical hunched sprint with wild flailing claw reaches
+      leftArm.scale.set(baseArmXZ * 1.08, baseArmY * 1.16, baseArmXZ * 1.08);
+      rightArm.scale.set(baseArmXZ * 1.08, baseArmY * 1.16, baseArmXZ * 1.08);
+      const strideSin = Math.sin(phase);
+      const strideCos = Math.cos(phase);
+      leftLeg.rotation.x = strideSin * 0.95 - 0.16;
+      rightLeg.rotation.x = -strideSin * 0.95 - 0.16;
+      leftArm.rotation.set(-1.12 - strideSin * 0.92, -0.18 + strideCos * 0.14, 0.28 + Math.abs(strideCos) * 0.26);
+      rightArm.rotation.set(-1.26 + strideSin * 0.88, 0.18 - strideCos * 0.14, -0.28 - Math.abs(strideSin) * 0.24);
+      body.position.y = Math.abs(strideCos) * 0.18 - 0.14;
+      body.rotation.set(0.56 + Math.abs(strideSin) * 0.08, strideSin * 0.16, strideCos * 0.13);
+      head.rotation.set(-0.34 + Math.sin(time * 19) * 0.08, strideSin * 0.12 + Math.sin(time * 27) * 0.06, Math.sin(time * 23) * 0.18);
+      humanJawGroup.rotation.x = 0.54 + Math.sin(time * 28) * 0.14;
+      jawGroup.rotation.x = 0.82 + Math.sin(time * 25) * 0.16;
+    } else if (chaseMode === 'swipe') {
+      // Brutal leaping haymaker claw slash straight toward camera lens
+      const k = Math.max(0, Math.min(1, lunge));
+      const whip = Math.pow(k, 0.55);
+      leftArm.scale.set(baseArmXZ * (1.1 + whip * 0.24), baseArmY * (1.12 + whip * 0.24), baseArmXZ * (1.1 + whip * 0.24));
+      rightArm.scale.set(baseArmXZ * 1.08, baseArmY * 1.08, baseArmXZ * 1.08);
+      leftLeg.rotation.x = -0.35 + whip * 0.72;
+      rightLeg.rotation.x = 0.42 - whip * 0.86;
+      leftArm.rotation.set(-1.35 - whip * 0.92, -0.45 + whip * 0.95, -0.95 + whip * 1.95);
+      rightArm.rotation.set(-1.72 + whip * 0.42, 0.1, 0.34);
+      body.position.y = 0.12 * Math.sin(k * Math.PI) - 0.08;
+      body.rotation.set(0.38 + whip * 0.28, -0.42 + whip * 0.88, -0.14 + whip * 0.3);
+      head.rotation.set(-0.2 + Math.sin(time * 32) * 0.06, 0.22 - whip * 0.44, Math.sin(time * 29) * 0.14);
+      humanJawGroup.rotation.x = 0.86 + Math.sin(time * 38) * 0.12;
+      jawGroup.rotation.x = 1.04 + Math.sin(time * 36) * 0.14;
+    } else if (chaseMode === 'door_slam') {
+      // Furious double-fist pounding & downward claw-scrape against sealed blast door slit
+      const pound = Math.sin(time * 13.5);
+      const scrape = Math.sin(time * 3.8) * 0.5 + 0.5;
+      leftArm.scale.set(baseArmXZ * 1.15, baseArmY * 1.15, baseArmXZ * 1.15);
+      rightArm.scale.set(baseArmXZ * 1.15, baseArmY * 1.15, baseArmXZ * 1.15);
+      leftLeg.rotation.x = 0.12;
+      rightLeg.rotation.x = -0.18;
+      leftArm.rotation.set(-1.68 - Math.max(0, pound) * 0.45 + scrape * 0.38, 0.08, -0.22 + Math.sin(time * 21) * 0.16);
+      rightArm.rotation.set(-1.68 - Math.max(0, -pound) * 0.45 + scrape * 0.38, -0.08, 0.22 - Math.cos(time * 19) * 0.16);
+      body.position.y = Math.abs(pound) * 0.06 - 0.04;
+      body.rotation.set(0.32 + Math.abs(pound) * 0.16, Math.sin(time * 9.5) * 0.12, Math.sin(time * 16) * 0.08);
+      head.rotation.set(-0.08 + Math.sin(time * 26) * 0.08, Math.sin(time * 20) * 0.14, Math.cos(time * 24) * 0.16);
+      humanJawGroup.rotation.x = 0.88 + Math.sin(time * 36) * 0.1;
+      jawGroup.rotation.x = 1.08 + Math.sin(time * 32) * 0.12;
+    } else if (isScare && scareTime !== undefined) {
       // Jumpscare 4-beat animation:
       // 0.00..0.92: frantic scream lunge straight into viewer's face
       // 0.92..1.24: chained LEFT arm winds wide back & torso coils

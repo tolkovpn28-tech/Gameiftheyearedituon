@@ -1,0 +1,651 @@
+import * as THREE from 'three';
+import type { FactoryMaterialLibrary } from './materials';
+import { createWallSignTexture } from './signTextures';
+import type { CutsceneFrame } from './types';
+
+export const CHASE_DURATION = 30.0;
+export const CHASE_ORIGIN_X = -220;
+const TUNNEL_LEN = 136;
+const TUNNEL_W = 5.4;
+const TUNNEL_H = 4.6;
+const EXIT_DOOR_Z = 122;
+const SHUTTER_Z = 56;
+
+export interface ChaseTunnelRig {
+  root: THREE.Group;
+  shutterPanel: THREE.Group;
+  exitDoorPanel: THREE.Group;
+  exitBeaconMat: THREE.MeshStandardMaterial;
+  strobeMats: THREE.MeshStandardMaterial[];
+  strobeLights: THREE.PointLight[];
+  steamPlumes: Array<{ mesh: THREE.Mesh; baseZ: number; side: number; phase: number }>;
+  sparkParticles: THREE.Points;
+  sparkPos: Float32Array;
+  sparkVel: Float32Array;
+  sparkLife: Float32Array;
+  dispose: () => void;
+}
+
+export interface ChaseEvalState {
+  frame: CutsceneFrame;
+  camPos: THREE.Vector3;
+  camTarget: THREE.Vector3;
+  camRoll: number;
+  camFov: number;
+  flashlightIntensity: number;
+  handBobX: number;
+  handBobY: number;
+  handTiltZ: number;
+  denisPos: THREE.Vector3;
+  denisYaw: number;
+  denisSpeed: number;
+  denisLunge: number;
+  denisVisible: boolean;
+  denisMode: 'drop' | 'crawl_run' | 'swipe' | 'door_slam';
+  shutterY: number;
+  exitDoorY: number;
+  exitBeaconRed: boolean;
+  strobePulse: number;
+  shake: number;
+  cues: {
+    drop?: boolean;
+    roar?: boolean;
+    shutterStart?: boolean;
+    swipe?: boolean;
+    alarm?: boolean;
+    doorSlam?: boolean;
+    denisImpact?: boolean;
+    clawScrape?: boolean;
+    stepInterval: number;
+    playerRunning: boolean;
+  };
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const k = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+  return k * k * (3 - 2 * k);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function formatChaseTimecode(t: number): string {
+  const sec = Math.min(30, Math.floor(t));
+  const tenths = Math.floor((t - Math.floor(t)) * 10);
+  return `ПОГОНЯ · 00:${String(sec).padStart(2, '0')}.${tenths}`;
+}
+
+export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
+  const root = new THREE.Group();
+  root.position.set(CHASE_ORIGIN_X, 0, 0);
+  root.visible = false;
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const localMaterials: THREE.Material[] = [];
+  const signTextures: THREE.CanvasTexture[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    localMaterials.push(m);
+    return m;
+  };
+
+  // Floor slab + recessed hazard edge curbing + center walkway grate (distinct Y offsets -> zero z-fighting!)
+  const floorGeo = trackGeo(new THREE.PlaneGeometry(TUNNEL_W + 0.8, TUNNEL_LEN));
+  const floor = new THREE.Mesh(floorGeo, mats.floor);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, 0, TUNNEL_LEN * 0.5);
+  root.add(floor);
+
+  const grateGeo = trackGeo(new THREE.BoxGeometry(2.05, 0.04, TUNNEL_LEN - 4));
+  const grate = new THREE.Mesh(grateGeo, mats.diamondPlate);
+  grate.position.set(0, 0.02, TUNNEL_LEN * 0.5);
+  root.add(grate);
+
+  const curbGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.14, TUNNEL_LEN));
+  for (const sx of [-1, 1]) {
+    const curb = new THREE.Mesh(curbGeo, mats.hazard);
+    curb.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.07, TUNNEL_LEN * 0.5);
+    root.add(curb);
+  }
+
+  // Side concrete walls & heavy industrial ceiling
+  const wallGeo = trackGeo(new THREE.BoxGeometry(0.4, TUNNEL_H, TUNNEL_LEN));
+  for (const sx of [-1, 1]) {
+    const wall = new THREE.Mesh(wallGeo, sx < 0 ? mats.wallConcrete : mats.wallTeal);
+    wall.position.set(sx * (TUNNEL_W * 0.5 + 0.2), TUNNEL_H * 0.5, TUNNEL_LEN * 0.5);
+    root.add(wall);
+  }
+
+  const ceilGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 0.8, 0.4, TUNNEL_LEN));
+  const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
+  ceil.position.set(0, TUNNEL_H + 0.2, TUNNEL_LEN * 0.5);
+  root.add(ceil);
+
+  // Back wall closing off tunnel start
+  const capGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 0.8, TUNNEL_H + 0.4, 0.5));
+  const startCap = new THREE.Mesh(capGeo, mats.wallConcrete);
+  startCap.position.set(0, TUNNEL_H * 0.5, -0.25);
+  root.add(startCap);
+
+  const endCap = new THREE.Mesh(capGeo, mats.wallConcrete);
+  endCap.position.set(0, TUNNEL_H * 0.5, TUNNEL_LEN + 0.25);
+  root.add(endCap);
+
+  // Steel rib arches + overhead pipes + cable trays every 4.5m for roaring parallax speed sense!
+  const ribCount = Math.floor(TUNNEL_LEN / 4.5);
+  const sideRibGeo = trackGeo(new THREE.BoxGeometry(0.28, TUNNEL_H, 0.34));
+  const topRibGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W, 0.32, 0.36));
+  const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, TUNNEL_LEN - 2, 10));
+  pipeGeo.rotateX(Math.PI / 2);
+
+  for (const sx of [-1, 1]) {
+    const pLow = new THREE.Mesh(pipeGeo, sx < 0 ? mats.pipeWarm : mats.pipeCool);
+    pLow.position.set(sx * (TUNNEL_W * 0.5 - 0.32), 2.95, TUNNEL_LEN * 0.5);
+    root.add(pLow);
+
+    const pHigh = new THREE.Mesh(pipeGeo, mats.steelRusted);
+    pHigh.position.set(sx * (TUNNEL_W * 0.5 - 0.38), 3.45, TUNNEL_LEN * 0.5);
+    root.add(pHigh);
+
+    const tray = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.32, 0.08, TUNNEL_LEN - 2)),
+      mats.steelDark,
+    );
+    tray.position.set(sx * (TUNNEL_W * 0.5 - 0.68), TUNNEL_H - 0.42, TUNNEL_LEN * 0.5);
+    root.add(tray);
+  }
+
+  for (let i = 1; i < ribCount; i++) {
+    const rz = i * 4.5;
+    for (const sx of [-1, 1]) {
+      const col = new THREE.Mesh(sideRibGeo, mats.steelDark);
+      col.position.set(sx * (TUNNEL_W * 0.5 - 0.14), TUNNEL_H * 0.5, rz);
+      root.add(col);
+    }
+    const beam = new THREE.Mesh(topRibGeo, mats.steelDark);
+    beam.position.set(0, TUNNEL_H - 0.16, rz);
+    root.add(beam);
+  }
+
+  // Torn ceiling grate at z=12 (Denis drops straight from here!)
+  const ventFrame = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(2.8, 0.25, 3.0)),
+    mats.steelDark,
+  );
+  ventFrame.position.set(0, TUNNEL_H - 0.06, 12);
+  root.add(ventFrame);
+  const brokenGrateL = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.2, 0.06, 2.5)),
+    mats.steelRusted,
+  );
+  brokenGrateL.position.set(-1.1, TUNNEL_H - 0.58, 12);
+  brokenGrateL.rotation.z = 0.85;
+  root.add(brokenGrateL);
+  const brokenGrateR = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.2, 0.06, 2.5)),
+    mats.steelRusted,
+  );
+  brokenGrateR.position.set(1.12, TUNNEL_H - 0.65, 12);
+  brokenGrateR.rotation.z = -1.05;
+  root.add(brokenGrateR);
+
+  // Red emergency cage strobes & pooled point lights down the gallery
+  const strobeMats: THREE.MeshStandardMaterial[] = [];
+  const strobeLights: THREE.PointLight[] = [];
+  const cageGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.22, 0.62));
+  const bulbGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.12, 0.5));
+  for (let z = 9; z <= EXIT_DOOR_Z + 8; z += 13.5) {
+    const cage = new THREE.Mesh(cageGeo, mats.steelDark);
+    cage.position.set(0, TUNNEL_H - 0.22, z);
+    root.add(cage);
+
+    const isRefuge = z > EXIT_DOOR_Z;
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isRefuge ? 0x628068 : 0x5c1814,
+        emissive: isRefuge ? 0x4de088 : 0xff2218,
+        emissiveIntensity: isRefuge ? 1.6 : 2.1,
+        roughness: 0.35,
+      }),
+    );
+    const bulb = new THREE.Mesh(bulbGeo, mat);
+    bulb.position.set(0, TUNNEL_H - 0.32, z);
+    root.add(bulb);
+    strobeMats.push(mat);
+
+    const pl = new THREE.PointLight(isRefuge ? 0x6ae89e : 0xff2b1f, isRefuge ? 14 : 18, 22, 1.6);
+    pl.position.set(0, TUNNEL_H - 0.65, z);
+    root.add(pl);
+    strobeLights.push(pl);
+  }
+
+  // Maintenance shutter #1 at z=56 (Sanya slides underneath!)
+  const shutterPanel = new THREE.Group();
+  shutterPanel.position.set(0, 3.6, SHUTTER_Z);
+  const shSlab = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.1, 2.8, 0.32)),
+    mats.steelRusted,
+  );
+  shutterPanel.add(shSlab);
+  const shStripe = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.2, 0.38, 0.38)),
+    mats.hazard,
+  );
+  shStripe.position.set(0, -1.2, 0);
+  shutterPanel.add(shStripe);
+  root.add(shutterPanel);
+
+  // Final Massive Blast Door («УЗЕЛ КИПиА») at z=122 with barred slit so you see Denis slam behind it!
+  const doorHeader = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W, 1.2, 0.55)),
+    mats.steelDark,
+  );
+  doorHeader.position.set(0, TUNNEL_H - 0.6, EXIT_DOOR_Z);
+  root.add(doorHeader);
+
+  const exitSignTex = createWallSignTexture('УЗЕЛ КИПиА · ШЛЮЗ', '#52eb94', 'СЕКТОР 2 · АВАРИЙНОЕ ЗАКРЫТИЕ', 'none');
+  signTextures.push(exitSignTex);
+  const exitSign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(3.2, 0.72)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: exitSignTex,
+        emissive: 0x1a5a38,
+        emissiveMap: exitSignTex,
+        emissiveIntensity: 0.75,
+        roughness: 0.55,
+      }),
+    ),
+  );
+  exitSign.position.set(0, TUNNEL_H - 0.72, EXIT_DOOR_Z - 0.32);
+  exitSign.rotation.y = Math.PI;
+  root.add(exitSign);
+
+  const exitBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x224432,
+      emissive: 0x4ae88c,
+      emissiveIntensity: 2.2,
+      roughness: 0.35,
+    }),
+  );
+  for (const sx of [-1, 1]) {
+    const bMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.52, 0.28)), exitBeaconMat);
+    bMesh.position.set(sx * 2.15, 2.75, EXIT_DOOR_Z - 0.35);
+    root.add(bMesh);
+    const bBack = bMesh.clone();
+    bBack.position.z = EXIT_DOOR_Z + 0.35;
+    root.add(bBack);
+  }
+
+  // Exit blast door panel with upper observation bars (so Denis looms behind it slamming the glass/bars!)
+  const exitDoorPanel = new THREE.Group();
+  exitDoorPanel.position.set(0, 4.4, EXIT_DOOR_Z);
+  const lowerSlab = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.12, 2.05, 0.42)),
+    mats.gateMat,
+  );
+  lowerSlab.position.y = -0.98;
+  exitDoorPanel.add(lowerSlab);
+
+  const topSlab = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.12, 1.05, 0.42)),
+    mats.gateMat,
+  );
+  topSlab.position.y = 1.6;
+  exitDoorPanel.add(topSlab);
+
+  for (const sx of [-1, 1]) {
+    const sideSlab = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.15, 1.25, 0.42)),
+      mats.steelDark,
+    );
+    sideSlab.position.set(sx * 2.05, 0.52, 0);
+    exitDoorPanel.add(sideSlab);
+  }
+  const barGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 1.2, 8));
+  for (let i = -3; i <= 3; i++) {
+    const bar = new THREE.Mesh(barGeo, mats.steelRusted);
+    bar.position.set(i * 0.42, 0.52, 0);
+    exitDoorPanel.add(bar);
+  }
+  const hazardEdge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.1, 0.28, 0.46)),
+    mats.hazard,
+  );
+  hazardEdge.position.y = -1.9;
+  exitDoorPanel.add(hazardEdge);
+  root.add(exitDoorPanel);
+
+  // Steam blast plumes along corridor
+  const steamPlumes: Array<{ mesh: THREE.Mesh; baseZ: number; side: number; phase: number }> = [];
+  const steamMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: mats.softParticleTex,
+      color: 0xd8c8be,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const steamGeo = trackGeo(new THREE.PlaneGeometry(3.4, 2.8));
+  [
+    { z: 48, side: -1 },
+    { z: 78, side: 1 },
+    { z: 104, side: -1 },
+  ].forEach((sp, idx) => {
+    for (let k = 0; k < 3; k++) {
+      const m = new THREE.Mesh(steamGeo, steamMat);
+      m.position.set(sp.side * 0.85, 1.7 + k * 0.3, sp.z + (k - 1) * 0.9);
+      root.add(m);
+      steamPlumes.push({ mesh: m, baseZ: sp.z, side: sp.side, phase: idx * 2.1 + k * 1.4 });
+    }
+  });
+
+  // Flying sparks burst pool (triggered on ceiling drop, shutter scrape & door slam!)
+  const sparkCount = 90;
+  const sparkPos = new Float32Array(sparkCount * 3);
+  const sparkVel = new Float32Array(sparkCount * 3);
+  const sparkLife = new Float32Array(sparkCount);
+  const sparkGeo = trackGeo(new THREE.BufferGeometry());
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  const sparkMat = trackMat(
+    new THREE.PointsMaterial({
+      color: 0xffb347,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const sparkParticles = new THREE.Points(sparkGeo, sparkMat);
+  sparkParticles.frustumCulled = false;
+  root.add(sparkParticles);
+
+  return {
+    root,
+    shutterPanel,
+    exitDoorPanel,
+    exitBeaconMat,
+    strobeMats,
+    strobeLights,
+    steamPlumes,
+    sparkParticles,
+    sparkPos,
+    sparkVel,
+    sparkLife,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      localMaterials.forEach((m) => m.dispose());
+      signTextures.forEach((t) => t.dispose());
+    },
+  };
+}
+
+export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY = 0): ChaseEvalState {
+  const t = Math.max(0, Math.min(CHASE_DURATION, tRaw));
+  const ox = CHASE_ORIGIN_X;
+
+  // Player longitudinal Z travel (0 -> 128m over 26.8s, decelerating in refuge vestibule)
+  let pz = 5.0;
+  if (t < 3.6) {
+    // Freeze in shock watching Denis drop from ceiling grate!
+    pz = 4.6;
+  } else if (t < 5.2) {
+    // Whip around and break into dead sprint!
+    const k = smoothstep(3.6, 5.2, t);
+    pz = lerp(4.6, 11.2, k * k);
+  } else if (t < 13.0) {
+    pz = lerp(11.2, 49.5, (t - 5.2) / 7.8);
+  } else if (t < 15.1) {
+    // Slide under shutter #1 at z=56!
+    pz = lerp(49.5, 62.5, smoothstep(13.0, 15.1, t));
+  } else if (t < 24.4) {
+    pz = lerp(62.5, 111.5, (t - 15.1) / 9.3);
+  } else if (t < 26.85) {
+    // Last-second desperate dive-slide underneath slamming steel blast door at z=122!
+    const k = smoothstep(24.4, 26.85, t);
+    pz = lerp(111.5, 126.4, k);
+  } else {
+    // Skid to a stop inside safe vestibule facing the slammed steel door!
+    pz = lerp(126.4, 127.8, smoothstep(26.85, 28.0, t));
+  }
+
+  // Player height (standing sprint 1.66m, crouch-slide 0.62m under shutter & exit door!)
+  let py = 1.66;
+  let slideRoll = 0;
+  if (t >= 12.8 && t <= 15.3) {
+    const k = t < 13.8 ? smoothstep(12.8, 13.8, t) : 1 - smoothstep(14.4, 15.3, t);
+    py = lerp(1.66, 0.62, k);
+    slideRoll = -0.18 * k;
+  } else if (t >= 25.0 && t <= 27.6) {
+    const k = t < 25.75 ? smoothstep(25.0, 25.75, t) : 1 - smoothstep(26.7, 27.6, t);
+    py = lerp(1.66, 0.58, k);
+    slideRoll = 0.22 * k;
+  }
+
+  // Sprint bob + lateral weave
+  const isRunning = t >= 4.0 && t < 26.85;
+  const isSliding = (t >= 13.0 && t <= 14.9) || (t >= 25.2 && t <= 26.9);
+  const runAmp = isRunning && !isSliding ? 1 : 0;
+  const bobY = Math.abs(Math.sin(t * 10.6)) * 0.14 * runAmp + Math.sin(t * 5.2) * 0.025 * (isRunning ? 0 : 1);
+  const bobX = Math.sin(t * 5.3) * 0.14 * runAmp + Math.sin(t * 1.4) * 0.06;
+
+  // Shoulder-check look-back beats (Poppy-Playtime iconic terror glances!)
+  let lookBack = 0; // 0 = forward (+Z), 1 = backward (-Z toward Denis!)
+  if (t < 3.7) lookBack = 0; // facing Denis directly at start (z=12 -> looking +Z!)
+  else if (t >= 8.2 && t <= 10.4) {
+    lookBack = t < 8.65 ? smoothstep(8.2, 8.65, t) : t > 9.9 ? 1 - smoothstep(9.9, 10.4, t) : 1;
+  } else if (t >= 16.4 && t <= 18.6) {
+    lookBack = t < 16.85 ? smoothstep(16.4, 16.85, t) : t > 18.1 ? 1 - smoothstep(18.1, 18.6, t) : 1;
+  } else if (t >= 22.8 && t <= 24.4) {
+    lookBack = t < 23.2 ? smoothstep(22.8, 23.2, t) : t > 23.95 ? 1 - smoothstep(23.95, 24.4, t) : 1;
+  } else if (t >= 26.75) {
+    // Turn back to watch the blast door SLAM shut and Denis hammer the bars!
+    lookBack = smoothstep(26.75, 27.35, t);
+  }
+
+  // Note: at t < 3.7 Denis is AHEAD of Sanya (z=12) while Sanya hasn't turned yet — actually let's place camera facing +Z toward Denis,
+  // Wait: if camera faces +Z toward exit (z=122) during sprint, then at t < 3.7 Denis drops from ceiling AHEAD? No, in Poppy Playtime
+  // you turn and run DOWN the corridor away from him! So we put camera at z=16 looking -Z toward Denis at z=10? Better:
+  // Put camera starting at z=15.5 facing -Z (Denis drops at z=11), then at t=3.8 Sanya whips 180° to face +Z and sprints toward z=122!
+  const startWait = t < 3.6 ? 1 : t < 4.35 ? 1 - smoothstep(3.6, 4.35, t) : 0;
+  const totalLookBack = Math.max(lookBack, startWait);
+
+  // Denis position & animation state machine
+  let dz = 11.0;
+  let dy = 0;
+  let denisMode: 'drop' | 'crawl_run' | 'swipe' | 'door_slam' = 'crawl_run';
+  let denisLunge = 0;
+  let denisSpeed = 5.8;
+  let denisVisible = true;
+
+  if (t < 0.7) {
+    denisVisible = false;
+  } else if (t < 1.35) {
+    // Drops furiously straight down from the broken ceiling grate at z=12!
+    const k = (t - 0.7) / 0.65;
+    dz = 12.0;
+    dy = lerp(4.2, 0, k * k);
+    denisMode = 'drop';
+    denisLunge = 0;
+    denisSpeed = 0;
+  } else if (t < 3.65) {
+    // Lands, unfolds, roars straight at camera!
+    dz = 12.0;
+    dy = 0;
+    denisMode = 'drop';
+    denisLunge = smoothstep(1.35, 2.35, t);
+    denisSpeed = 0;
+  } else if (t < 16.9) {
+    // Feral sprint chasing behind Sanya (closing in smoothly for terrifying shoulder checks!)
+    const targetDz = t < 5.2 ? lerp(12.0, 5.2, smoothstep(3.65, 5.2, t)) : pz - lerp(6.8, 4.1, smoothstep(5.2, 16.9, t));
+    dz = Math.max(4.5, targetDz);
+    denisMode = 'crawl_run';
+    denisSpeed = 6.2;
+  } else if (t < 18.25) {
+    // Terrifying leaping claw swipe barely missing the lens!
+    dz = pz - lerp(4.1, 2.45, Math.sin(((t - 16.9) / 1.35) * Math.PI));
+    denisMode = 'swipe';
+    denisLunge = Math.sin(((t - 16.9) / 1.35) * Math.PI);
+    denisSpeed = 6.6;
+  } else if (t < 26.85) {
+    // All-out final sprint right on Sanya's heels!
+    dz = Math.min(EXIT_DOOR_Z - 1.35, pz - lerp(3.9, 2.25, smoothstep(18.25, 26.4, t)));
+    denisMode = 'crawl_run';
+    denisSpeed = 6.9;
+  } else {
+    // Slammed right against the sealed blast door observation bars!
+    dz = EXIT_DOOR_Z - 1.25;
+    denisMode = 'door_slam';
+    denisSpeed = 0;
+    denisLunge = 0.85;
+  }
+
+  // Shutter #1 (z=56) drops halfway down so Sanya slides underneath
+  const shutterDrop = smoothstep(10.6, 13.3, t);
+  const shutterY = lerp(4.5, 2.62, shutterDrop);
+
+  // Final massive blast door (z=122) slams down just as Sanya dives underneath!
+  let exitDoorY = 4.55;
+  if (t >= 20.0 && t < 26.35) {
+    exitDoorY = lerp(4.55, 3.05, smoothstep(20.0, 26.35, t));
+  } else if (t >= 26.35 && t < 26.92) {
+    const k = (t - 26.35) / 0.57;
+    exitDoorY = lerp(3.05, 1.98, k * k);
+  } else if (t >= 26.92) {
+    exitDoorY = 1.98;
+  }
+
+  const exitBeaconRed = t >= 26.85;
+
+  // Camera placement (at t < 3.6 Sanya starts around z=18.2 looking back at Denis at z=12)
+  const camZ = t < 3.6 ? 18.0 : t < 4.4 ? lerp(18.0, pz, smoothstep(3.6, 4.4, t)) : pz;
+  const camX = ox + bobX * 0.65;
+  const camY = py + bobY;
+
+  const lookDist = 11.0;
+  const lookAngle = totalLookBack * Math.PI; // 0 -> +Z forward, PI -> -Z backward at Denis!
+  const lookDirX = Math.sin(lookAngle) * 0.25 + lookOffsetX * 0.55;
+  const lookDirZ = Math.cos(lookAngle);
+  const lookYOffset = totalLookBack > 0.5 ? (t >= 26.8 ? 0.12 : 0.28) : isSliding ? -0.18 : 0.04;
+
+  const camPos = new THREE.Vector3(camX, camY, camZ);
+  const camTarget = new THREE.Vector3(
+    camX + lookDirX * lookDist,
+    camY + lookYOffset * lookDist * 0.35 + lookOffsetY * 2.1,
+    camZ + lookDirZ * lookDist,
+  );
+
+  // Subtle camera roll (sway + slide tilt + impact jolt)
+  const camRoll = slideRoll + Math.sin(t * 5.3) * 0.022 * runAmp + (t >= 17.3 && t <= 17.85 ? -0.14 : 0);
+
+  // Dynamic adrenaline FOV widening!
+  const camFov =
+    t < 3.6
+      ? lerp(72, 66, smoothstep(1.2, 2.8, t))
+      : t < 26.85
+      ? lerp(76, 86, smoothstep(4.2, 24.5, t)) + (isSliding ? 4 : 0)
+      : lerp(84, 72, smoothstep(26.85, 29.0, t));
+
+  // Hand & flashlight frantically pumping during sprint (dims briefly when Denis swipes!)
+  const swipeFlicker = t >= 17.3 && t <= 17.9 ? (Math.sin(t * 55) > 0 ? 0.15 : 1.0) : 1.0;
+  const strobeFlicker = Math.sin(t * 14.5) > 0.65 ? 0.72 : 1.0;
+  const flashlightIntensity = 175 * swipeFlicker * strobeFlicker * (t > 29.2 ? 1 - smoothstep(29.2, 30.0, t) : 1);
+
+  // Red emergency strobe pulse
+  const strobePulse = 0.55 + 0.45 * Math.sin(t * 9.8);
+
+  // Camera shake spikes on key beats
+  let shake = isRunning ? 0.032 : 0.008;
+  if (t >= 1.32 && t <= 1.75) shake = 0.36;
+  if (t >= 2.0 && t <= 2.9) shake = 0.14;
+  if (t >= 17.35 && t <= 17.85) shake = 0.28;
+  if (t >= 26.82 && t <= 27.25) shake = 0.42;
+  if (t >= 27.38 && t <= 28.65) shake = 0.22 * (0.6 + 0.4 * Math.abs(Math.sin(t * 13.5)));
+
+  // Caption & progress beats (Poppy Playtime Russian horror tension!)
+  let caption = '';
+  let shotIndex = 0;
+  if (t < 1.35) {
+    caption = 'Что-то грохочет прямо в вентиляции над головой...';
+    shotIndex = 0;
+  } else if (t < 3.8) {
+    caption = 'ДЕНИС: «ПОПАЛСЯ, САША! НИКУДА ТЫ НЕ УЙДЁШЬ!»';
+    shotIndex = 1;
+  } else if (t < 8.4) {
+    caption = 'БЕГИ ПО СЕРВИСНОМУ ТУННЕЛЮ К УЗЛУ КИПиА!';
+    shotIndex = 2;
+  } else if (t < 12.6) {
+    caption = 'ОН БУКВАЛЬНО НА ХВОСТЕ — НЕ ОГЛЯДЫВАЙСЯ!';
+    shotIndex = 3;
+  } else if (t < 15.6) {
+    caption = 'ЗАСЛОНКА ЗАКРЫВАЕТСЯ — ПРОСКАЛЬЗЫВАЙ ПОД НЕЙ!';
+    shotIndex = 4;
+  } else if (t < 19.2) {
+    caption = 'ПРОМАЗАЛ! ЖМИ НА ПОЛНУЮ, ДВЕРЬ ВПЕРЕДИ!';
+    shotIndex = 5;
+  } else if (t < 24.4) {
+    caption = 'АВАРИЙНОЕ ЗАКРЫТИЕ ШЛЮЗА — УСПЕЙ ДО УДАРА!';
+    shotIndex = 6;
+  } else if (t < 26.95) {
+    caption = 'НЫРЯЙ ПОД ГЕРМОДВЕРЬ!';
+    shotIndex = 7;
+  } else if (t < 29.3) {
+    caption = 'ГЕРМОДВЕРЬ ВЫДЕРЖАЛА... Он скребёт когтями по стали.';
+    shotIndex = 8;
+  } else {
+    caption = 'Вход в «Узел КИПиА»...';
+    shotIndex = 9;
+  }
+
+  // Soft fade-out at the very end to blend seamlessly into Узел КИПиА!
+  const fade = t < 0.3 ? 1 - t / 0.3 : t > 29.25 ? smoothstep(29.25, 30.0, t) : 0;
+
+  return {
+    frame: {
+      shotIndex,
+      caption,
+      timecode: formatChaseTimecode(t),
+      progress: t / CHASE_DURATION,
+      fade,
+    },
+    camPos,
+    camTarget,
+    camRoll,
+    camFov,
+    flashlightIntensity,
+    handBobX: Math.sin(t * 5.8) * 0.045 * runAmp,
+    handBobY: Math.abs(Math.cos(t * 10.6)) * 0.04 * runAmp,
+    handTiltZ: slideRoll * 0.8 + Math.sin(t * 5.8) * 0.06 * runAmp,
+    denisPos: new THREE.Vector3(ox, dy, dz),
+    denisYaw: t < 3.6 ? 0 : 0, // Denis always faces +Z toward Sanya (except at start, still +Z!)
+    denisSpeed,
+    denisLunge,
+    denisVisible,
+    denisMode,
+    shutterY,
+    exitDoorY,
+    exitBeaconRed,
+    strobePulse,
+    shake,
+    cues: {
+      drop: t >= 1.32 && t < 1.5,
+      roar: t >= 1.9 && t < 2.1,
+      shutterStart: t >= 10.6 && t < 10.8,
+      swipe: t >= 17.32 && t < 17.5,
+      alarm: t >= 20.0 && t < 20.2,
+      doorSlam: t >= 26.85 && t < 27.05,
+      denisImpact: t >= 27.32 && t < 27.52,
+      clawScrape: t >= 27.85 && t < 28.05,
+      stepInterval: isSliding ? 99 : 0.31,
+      playerRunning: isRunning && !isSliding,
+    },
+  };
+}

@@ -166,11 +166,11 @@ function normalizeModelGroup(
         replacedMats.add(m);
         return new THREE.MeshStandardMaterial({
           color: 0x101820,
-          roughness: 0.14,
-          metalness: 0.45,
+          roughness: 0.28,
+          metalness: 0.32,
           transparent: true,
           opacity: 0.86,
-          envMapIntensity: 0.9,
+          envMapIntensity: 0.30,
           depthWrite: false,
         });
       }
@@ -182,9 +182,9 @@ function normalizeModelGroup(
           color: 0xbcd0d8,
           transparent: true,
           opacity: 0.36,
-          roughness: 0.30,
-          metalness: 0.14,
-          envMapIntensity: 0.65,
+          roughness: 0.38,
+          metalness: 0.08,
+          envMapIntensity: 0.26,
           depthWrite: false,
         });
       }
@@ -211,8 +211,13 @@ function normalizeModelGroup(
         m.emissiveIntensity = 1.65;
       }
       if (key === 'crt_monitor' && !m.roughnessMap) {
-        m.roughness = 0.56;
-        m.metalness = 0.12;
+        m.roughness = 0.62;
+        m.metalness = 0.08;
+      } else if (!m.roughnessMap) {
+        m.roughness = Math.max(m.roughness, 0.38);
+      }
+      if (m.normalMap) {
+        m.normalScale.multiplyScalar(0.8);
       }
       m.envMapIntensity = envIntensity;
       m.needsUpdate = true;
@@ -312,7 +317,7 @@ function splitTrashCans(
       anisotropy,
       isSoftwareGl,
       isTouchHardware,
-      0.60,
+      0.26,
       true,
       'trash_can',
     );
@@ -324,7 +329,7 @@ function splitTrashCans(
       anisotropy,
       isSoftwareGl,
       isTouchHardware,
-      0.58,
+      0.24,
       true,
       'trash_can_rust',
     );
@@ -341,7 +346,7 @@ export async function loadFactoryModels(
 ): Promise<ModelAssetPack> {
   THREE.Cache.enabled = true;
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(16, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
   const gltfLoader = new GLTFLoader();
   const texLoader = new THREE.TextureLoader();
 
@@ -370,12 +375,12 @@ export async function loadFactoryModels(
             key === 'cross_pein_hammer' ||
             key === 'sledgehammer' ||
             key === 'security_camera'
-              ? 0.72
+              ? 0.34
               : key === 'concrete_road_barrier'
-                ? 0.48
+                ? 0.18
                 : key === 'crt_monitor'
-                  ? 0.55
-                  : 0.62;
+                  ? 0.24
+                  : 0.28;
           const norm = normalizeModelGroup(
             gltf.scene,
             anisotropy,

@@ -56,15 +56,24 @@ export function GameHud({
 }: GameHudProps) {
   const isTouch = useIsTouchDevice();
 
-  // Intro, transformation, execution & descent cutscenes
-  if ((hud.phase === 'cutscene' || hud.phase === 'transform' || hud.phase === 'boss_kill' || hud.phase === 'descent_cutscene') && hud.cutscene) {
+  // Intro, transformation, chase, execution & descent cutscenes
+  if ((hud.phase === 'cutscene' || hud.phase === 'transform' || hud.phase === 'chase' || hud.phase === 'boss_kill' || hud.phase === 'descent_cutscene') && hud.cutscene) {
     const isTransform = hud.phase === 'transform';
+    const isChase = hud.phase === 'chase';
     const isBossKill = hud.phase === 'boss_kill';
     const isDescent = hud.phase === 'descent_cutscene';
-    const accentColor = isBossKill ? '#69b88a' : isTransform || isDescent ? '#d4493b' : '#c49650';
+    const accentColor = isBossKill ? '#69b88a' : isTransform || isChase || isDescent ? '#d4493b' : '#c49650';
     const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+        {isChase && (
+          <div
+            className="pointer-events-none fixed inset-0"
+            style={{
+              boxShadow: 'inset 0 0 110px rgba(180,22,16,0.52), inset 0 0 42px rgba(220,38,24,0.34)',
+            }}
+          />
+        )}
         {fadeOpacity > 0.005 && (
           <div
             className="pointer-events-none fixed inset-0 bg-[#050608]"
@@ -78,7 +87,7 @@ export function GameHud({
             paddingTop: 'max(1rem, env(safe-area-inset-top))',
             paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
             paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
-            background: isTransform || isDescent
+            background: isTransform || isChase || isDescent
               ? 'linear-gradient(to bottom, rgba(16,4,4,0.92) 0%, rgba(16,4,4,0) 100%)'
               : 'linear-gradient(to bottom, rgba(5,6,8,0.9) 0%, rgba(5,6,8,0) 100%)',
           }}
@@ -95,8 +104,8 @@ export function GameHud({
               onClick={onSkipCutscene}
               className="pointer-events-auto flex items-center gap-1.5 text-xs text-[#e6ddd0]/85 hover:text-white border-b border-white/25 hover:border-[#c49650] pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {!isTouch && <KeyPrompt glyph="space" size={16} color="#c49650" />}
-              <span>Пропустить</span>
+              {!isTouch && <KeyPrompt glyph="space" size={16} color={isChase ? '#d4493b' : '#c49650'} />}
+              <span>{isChase ? 'Пропустить погоню' : 'Пропустить'}</span>
             </button>
           )}
         </div>

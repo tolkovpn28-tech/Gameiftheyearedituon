@@ -37,6 +37,7 @@ import {
   GATE_ESCAPE_LINE,
   MONSTER_CAUGHT_LINE,
   MONSTER_HUNT_LINES,
+  CHASE_TRIGGER_LINE,
   MONSTER_PATROL_LINES,
   NOTES_STORAGE_KEY,
   OVERLOAD_HEROIC_LINE,
@@ -103,6 +104,12 @@ import {
   type SoundEvent,
   type SoundEventKind,
 } from './gameSystems';
+import {
+  CHASE_DURATION,
+  buildChaseTunnel,
+  evaluateChaseSequence,
+  type ChaseTunnelRig,
+} from './chaseSequence';
 import { createPlayerBody, loadSanyaModel, type PlayerBodyRig } from './playerBody';
 import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
 import { createFactoryMap, type FactoryMapData } from './factoryMap';
@@ -475,6 +482,13 @@ export class FactoryGameEngine {
   private flashSparkPos = new THREE.Vector3();
   private powerRestored = false;
   private blastDoorsOpen = false;
+  private chaseDone = false;
+  private chaseTime = 0;
+  private chaseStepTimer = 0;
+  private chaseHeartTimer = 0;
+  private chaseCuesFired = new Set<string>();
+  private lastChaseFrame: CutsceneFrame | null = null;
+  private chaseRig: ChaseTunnelRig | null = null;
   private puzzleEntered = false;
   private puzzleSolved = false;
   private puzzleGearCollected = false;
@@ -651,7 +665,7 @@ export class FactoryGameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(this.settings.brightness ?? 1.0, 0.7, 1.6);
+    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(this.settings.brightness ?? 1.0, 0.7, 1.6) * 0.88;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : this.getTargetPixelRatio());
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl &&
@@ -673,14 +687,14 @@ export class FactoryGameEngine {
     try {
       this.industrialEnv = createIndustrialEnvironment(this.renderer);
       this.scene.environment = this.industrialEnv.texture;
-      this.scene.environmentIntensity = 0.28;
+      this.scene.environmentIntensity = 0.12;
     } catch {
       // Safe fallback if PMREM fails on restricted WebGL drivers
     }
 
-    // Camera
+    // Camera (raised near & tightened far for much stronger depth-buffer precision & zero surface flicker!)
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.12, 160);
+    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.15, 130);
     this.scene.add(this.camera);
 
     // Tight dark warm bounce so real PointLight pools cut dramatically out of velvet shadow
@@ -713,6 +727,8 @@ export class FactoryGameEngine {
     }
     this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
+    this.chaseRig = buildChaseTunnel(this.mats);
+    this.scene.add(this.chaseRig.root);
 
     // Stream real GLTF hero models & PBR utility box textures asynchronously (zero boot stall!)
     void loadFactoryModels(this.renderer, this.isSoftwareGl, this.isTouchHardware).then((pack) => {
@@ -794,8 +810,8 @@ export class FactoryGameEngine {
     this.scene.add(this.boltSparkPts);
     this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
 
-    // High-contrast Soviet aluminum-reflector flashlight — crisp warm halogen throw + volumetric dust shaft
-    this.flashlight = new THREE.SpotLight(0xfff4e2, 310, 68, Math.PI / 3.9, 0.62, 1.28);
+    // Balanced warm halogen flashlight (reduced intensity & softer penumbra to stop blinding glare)
+    this.flashlight = new THREE.SpotLight(0xffeed6, 175, 58, Math.PI / 3.9, 0.72, 1.38);
     this.flashlightCookieTex = createFlashlightCookieTexture();
     this.flashlight.map = this.flashlightCookieTex;
     this.flashlight.position.set(0.24, -0.22, -0.64);
@@ -809,8 +825,8 @@ export class FactoryGameEngine {
     this.flashlight.shadow.mapSize.set(sm, sm);
     this.flashlight.shadow.camera.near = 0.28;
     this.flashlight.shadow.camera.far = 52;
-    this.flashlight.shadow.bias = -0.0005;
-    this.flashlight.shadow.normalBias = 0.025;
+    this.flashlight.shadow.bias = -0.0008;
+    this.flashlight.shadow.normalBias = 0.032;
     this.flashlight.shadow.focus = 1;
     this.flashlight.castShadow = allowFlashShadow;
     this.camera.add(this.flashlight);
@@ -824,7 +840,7 @@ export class FactoryGameEngine {
     this.flashlightBeamMat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(0xffeccf) },
-        uOpacity: { value: 0.095 },
+        uOpacity: { value: 0.068 },
         uTime: { value: 0 },
       },
       vertexShader: `
@@ -979,12 +995,12 @@ export class FactoryGameEngine {
     this.composer.setSize(w, h);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    // Low-resolution calibrated bloom (only enabled on desktop High quality)
+    // Subtle low-resolution bloom (only enabled on desktop High quality; high threshold stops glare)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(w * 0.25)), Math.max(1, Math.floor(h * 0.25))),
-      0.18,
-      0.38,
-      0.88,
+      0.07,
+      0.28,
+      0.94,
     );
     this.bloomPass.enabled = this.shouldEnableBloom();
     this.composer.addPass(this.bloomPass);
@@ -1039,6 +1055,11 @@ export class FactoryGameEngine {
     this.mapExpanded = false;
     this.powerRestored = false;
     this.blastDoorsOpen = false;
+    this.chaseDone = false;
+    this.chaseTime = 0;
+    this.chaseCuesFired.clear();
+    this.lastChaseFrame = null;
+    if (this.chaseRig) this.chaseRig.root.visible = false;
     this.puzzleEntered = false;
     this.puzzleSolved = false;
     this.puzzleGearCollected = false;
@@ -1364,6 +1385,7 @@ export class FactoryGameEngine {
         powerRestored: this.powerRestored,
         transformTriggered: this.transformTriggered,
         blastDoorsOpen: this.blastDoorsOpen,
+        chaseDone: this.chaseDone,
         puzzleEntered: this.puzzleEntered,
         puzzleSolved: this.puzzleSolved,
         puzzleGearCollected: this.puzzleGearCollected,
@@ -1475,6 +1497,7 @@ export class FactoryGameEngine {
       powerRestored?: boolean;
       transformTriggered?: boolean;
       blastDoorsOpen?: boolean;
+      chaseDone?: boolean;
       puzzleEntered?: boolean;
       puzzleSolved?: boolean;
       puzzleGearCollected?: boolean;
@@ -1521,6 +1544,7 @@ export class FactoryGameEngine {
     this.transformTriggered = Boolean(data.transformTriggered);
     this.powerRestored = Boolean(data.powerRestored);
     this.blastDoorsOpen = Boolean(data.blastDoorsOpen);
+    this.chaseDone = Boolean(data.chaseDone || data.puzzleEntered);
     this.puzzleEntered = Boolean(data.puzzleEntered);
     this.puzzleSolved = Boolean(data.puzzleSolved);
     this.puzzleGearCollected = Boolean(data.puzzleGearCollected);
@@ -1909,6 +1933,10 @@ export class FactoryGameEngine {
   }
 
   public skipCutscene() {
+    if (this.phase === 'chase') {
+      this.finishChaseSequence();
+      return;
+    }
     if (this.phase !== 'cutscene') return;
     this.audio.unlock();
     this.audio.stopCharacterVoice();
@@ -1923,6 +1951,91 @@ export class FactoryGameEngine {
     this.yaw = 0;
     this.pitch = 0;
     this.showSubtitle('Денчик', 'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.');
+    this.requestPointerLockSafe();
+    this.emitHud();
+  }
+
+  private startChaseSequence() {
+    if (!this.chaseRig || this.chaseDone) return;
+    this.chaseDone = true;
+    this.phase = 'chase';
+    this.chaseTime = 0;
+    this.chaseStepTimer = 0.25;
+    this.chaseHeartTimer = 0.4;
+    this.chaseCuesFired.clear();
+    this.hidingLocker = null;
+    this.keys.clear();
+    this.audio.stopPlayerFootsteps();
+    this.audio.stopCharacterVoice();
+    this.audio.playPowerCut();
+    this.audio.playBulbPop();
+    this.factory.root.visible = false;
+    this.chaseRig.root.visible = true;
+    this.denis.setTransform(1);
+    this.denis.root.visible = false;
+    this.scene.fog = new THREE.FogExp2(0x160404, 0.036);
+    this.hemiLight.color.setHex(0x6e1a18);
+    this.hemiLight.intensity = 0.34;
+    this.showSubtitle('Завод', CHASE_TRIGGER_LINE, true);
+    this.emitHud();
+  }
+
+  private triggerChaseSparks(x: number, y: number, z: number, count = 35) {
+    if (!this.chaseRig) return;
+    const { sparkPos, sparkVel, sparkLife, sparkParticles } = this.chaseRig;
+    const n = sparkLife.length;
+    let spawned = 0;
+    for (let i = 0; i < n && spawned < count; i++) {
+      if (sparkLife[i] <= 0) {
+        sparkPos[i * 3] = x + (Math.random() - 0.5) * 1.6;
+        sparkPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.6;
+        sparkPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.8;
+        sparkVel[i * 3] = (Math.random() - 0.5) * 7.5;
+        sparkVel[i * 3 + 1] = 1.5 + Math.random() * 5.2;
+        sparkVel[i * 3 + 2] = (Math.random() - 0.5) * 7.5;
+        sparkLife[i] = 0.45 + Math.random() * 0.55;
+        spawned++;
+      }
+    }
+    (sparkParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private finishChaseSequence() {
+    if (this.chaseRig) {
+      this.chaseRig.root.visible = false;
+    }
+    this.factory.root.visible = true;
+    this.lastChaseFrame = null;
+    this.puzzleEntered = true;
+    this.checkpointStage = 'puzzle';
+    this.map.setBlastDoorOpen('door_chase_in', false);
+    this.map.rebuildNavGrid();
+    this.factory.blastDoorRigs.forEach((d) => {
+      if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
+    });
+    // Place Sanya cleanly inside Узел КИПиА doorway facing East into the sanctuary!
+    this.playerX = 32.6 * this.map.cellSize;
+    this.playerZ = 15.5 * this.map.cellSize;
+    this.playerEyeY = PLAYER_EYE_STAND;
+    this.yaw = -Math.PI / 2;
+    this.pitch = 0.02;
+    this.camera.fov = this.settings.fov ?? 72;
+    this.camera.rotation.order = 'YXZ';
+    this.camera.updateProjectionMatrix();
+    this.playerBody.handGroup.rotation.set(0, 0, 0);
+    this.playerBody.handGroup.position.set(0, 0, 0);
+    this.denisDanger = 0;
+    this.denisState = 'patrol';
+    this.denis.root.visible = true;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.scene.fog = new THREE.FogExp2(0x090705, 0.022);
+    this.hemiLight.intensity = 0.18 + this.getEasyAmbientBoost() * 0.6;
+    this.hemiLight.color.setHex(0x463626);
+    this.phase = 'playing';
+    this.audio.playDoorSlam();
+    this.audio.playBreathPuff(true);
+    this.showSubtitle('Завод', PUZZLE_LOCKED_IN_LINE, false);
+    this.saveProgress();
     this.requestPointerLockSafe();
     this.emitHud();
   }
@@ -2097,8 +2210,8 @@ export class FactoryGameEngine {
     this.audio.setRadarPingEnabled(next.radarPingEnabled);
     this.audio.setHeartbeatEnabled(next.heartbeatEnabled);
 
-    this.renderer.toneMappingExposure = safeBrightness;
-    if (this.phase !== 'transform') {
+    this.renderer.toneMappingExposure = safeBrightness * 0.88;
+    if (this.phase !== 'transform' && this.phase !== 'chase') {
       this.applyStageHemiIntensity();
     }
 
@@ -2127,7 +2240,7 @@ export class FactoryGameEngine {
       }
       if (this.bloomPass) {
         this.bloomPass.enabled = this.shouldEnableBloom();
-        this.bloomPass.strength = 0.18;
+        this.bloomPass.strength = 0.07;
       }
       if (this.postPass) {
         this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
@@ -2239,7 +2352,7 @@ export class FactoryGameEngine {
     }
     this.keys.add(e.code);
 
-    if (this.phase === 'cutscene' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
+    if ((this.phase === 'cutscene' || this.phase === 'chase') && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
       this.skipCutscene();
       return;
     }
@@ -4460,6 +4573,19 @@ export class FactoryGameEngine {
       const targetEye = isCrouch ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
       this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
 
+      // Trigger 30s Poppy-Playtime-style scripted chase between Location 1 (РМЦ) and Location 2 (Узел КИПиА)!
+      if (
+        this.powerRestored &&
+        !this.puzzleEntered &&
+        !this.chaseDone &&
+        this.playerX > 27.6 * this.map.cellSize &&
+        this.playerZ > 13.8 * this.map.cellSize &&
+        this.playerZ < 17.2 * this.map.cellSize
+      ) {
+        this.startChaseSequence();
+        return;
+      }
+
       // Lock-in trigger when player escapes chase into Узел КИПиА (slams door shut behind Sanya!)
       if (
         this.powerRestored &&
@@ -4536,8 +4662,8 @@ export class FactoryGameEngine {
         : 1;
     this.flashWarmup = THREE.MathUtils.damp(this.flashWarmup, 0, 12, dt);
     const lightMult = lowFlicker * emiWave * (1 + this.flashWarmup * 0.42);
-    this.flashlight.intensity = this.flashlightOn ? 310 * lightMult : 0;
-    this.flashlightBounce.intensity = this.flashlightOn ? 4.6 * lightMult : 0.04;
+    this.flashlight.intensity = this.flashlightOn ? 175 * lightMult : 0;
+    this.flashlightBounce.intensity = this.flashlightOn ? 3.2 * lightMult : 0.04;
 
     // Cooldowns & bolt throw wind-up/release animation (no auto-recharge: collect bolts on the map!)
     if (this.shoutCooldown > 0) this.shoutCooldown = Math.max(0, this.shoutCooldown - dt);
@@ -4815,7 +4941,7 @@ export class FactoryGameEngine {
           entry.currentIntensity = entry.baseIntensity * drop * mult;
           entry.currentColor = entry.color;
           const visMult = THREE.MathUtils.clamp(drop, 0.04, 1.0) * (this.powerRestored ? 1.14 : 1.0);
-          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 3.5 : drop > 0.2 ? 1.4 : 0.12) * mult;
+          if (entry.bulbMat) entry.bulbMat.emissiveIntensity = (drop > 0.5 ? 2.1 : drop > 0.2 ? 0.95 : 0.1) * mult;
           if (entry.haloMat && entry.baseHaloOpacity !== undefined) {
             entry.haloMat.opacity = entry.baseHaloOpacity * visMult;
           }
@@ -4860,9 +4986,9 @@ export class FactoryGameEngine {
         if (d2 < (inCutscene ? 34 * 34 : 42 * 42)) {
           pl.position.set(e.x, e.y, e.z);
           pl.color.setHex(e.currentColor);
-          // Compensate inverse-square falloff (decay 1.92) so bulbs throw rich incandescent wall & floor pools!
-          pl.intensity = e.currentIntensity * 1.9;
-          pl.distance = Math.min(26, e.distance * 1.18);
+          // Balanced inverse-square falloff without blowing out specular highlights
+          pl.intensity = e.currentIntensity * 1.25;
+          pl.distance = Math.min(25, e.distance * 1.15);
         } else if (pl.intensity !== 0) {
           pl.intensity = 0;
         }
@@ -5768,6 +5894,8 @@ export class FactoryGameEngine {
       cutscene:
         this.phase === 'cutscene' || this.phase === 'transform'
           ? this.lastCutsceneFrame
+          : this.phase === 'chase'
+          ? this.lastChaseFrame
           : this.phase === 'boss_kill'
           ? this.lastBossFrame
           : this.phase === 'descent_cutscene'
@@ -6102,6 +6230,145 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0.9, this.powerRestored, false);
       if (this.transformTime >= TRANSFORM_DURATION) {
         this.finishTransformCutscene();
+      }
+    } else if (this.phase === 'chase' && this.chaseRig) {
+      this.chaseTime += dt;
+      const ev = evaluateChaseSequence(this.chaseTime);
+      this.lastChaseFrame = ev.frame;
+
+      // Apply camera chase kinematics + dynamic FOV + roll + impact shake
+      const shakeAmt = this.settings.cameraShake ? ev.shake : ev.shake * 0.2;
+      this.camera.position.set(
+        ev.camPos.x + (Math.random() - 0.5) * shakeAmt,
+        ev.camPos.y + (Math.random() - 0.5) * shakeAmt,
+        ev.camPos.z,
+      );
+      this.camera.lookAt(ev.camTarget);
+      this.camera.rotateZ(ev.camRoll);
+      if (Math.abs(this.camera.fov - ev.camFov) > 0.1) {
+        this.camera.fov = ev.camFov;
+        this.camera.updateProjectionMatrix();
+      }
+
+      this.flashlight.intensity = ev.flashlightIntensity;
+      this.flashlightBounce.intensity = ev.flashlightIntensity > 5 ? 2.6 : 0.04;
+      this.playerBody.root.visible = false;
+      this.playerBody.handGroup.visible = true;
+      this.playerBody.handGroup.position.set(ev.handBobX, ev.handBobY, 0);
+      this.playerBody.handGroup.rotation.set(0, 0, ev.handTiltZ);
+
+      // Update Denis full-body Poppy-Playtime chase animation
+      this.denis.root.visible = ev.denisVisible;
+      this.denis.root.position.copy(ev.denisPos);
+      this.denis.root.rotation.y = ev.denisYaw;
+      this.denis.updateAnimation(
+        this.simTime * 1.15,
+        ev.denisSpeed,
+        true,
+        true,
+        ev.denisLunge,
+        undefined,
+        false,
+        ev.denisMode,
+      );
+
+      // Update tunnel doors, strobe lights, steam plumes & sparks
+      this.chaseRig.shutterPanel.position.y = ev.shutterY;
+      this.chaseRig.exitDoorPanel.position.y = ev.exitDoorY;
+      this.chaseRig.exitBeaconMat.emissive.setHex(ev.exitBeaconRed ? 0xe62d22 : 0x4ae88c);
+      for (let i = 0; i < this.chaseRig.strobeMats.length; i++) {
+        const isLast = i === this.chaseRig.strobeMats.length - 1;
+        if (!isLast) {
+          this.chaseRig.strobeMats[i].emissiveIntensity = 1.0 + ev.strobePulse * 1.9;
+          this.chaseRig.strobeLights[i].intensity = 8 + ev.strobePulse * 16;
+        }
+      }
+      for (const sp of this.chaseRig.steamPlumes) {
+        sp.mesh.position.x = sp.side * (0.4 + Math.sin(this.simTime * 2.2 + sp.phase) * 0.55);
+        sp.mesh.rotation.z = Math.sin(this.simTime * 0.9 + sp.phase) * 0.12;
+      }
+      const spPos = this.chaseRig.sparkPos;
+      const spVel = this.chaseRig.sparkVel;
+      const spLife = this.chaseRig.sparkLife;
+      let spDirty = false;
+      for (let i = 0; i < spLife.length; i++) {
+        if (spLife[i] > 0) {
+          spLife[i] -= dt;
+          spVel[i * 3 + 1] -= 11.5 * dt;
+          spPos[i * 3] += spVel[i * 3] * dt;
+          spPos[i * 3 + 1] = Math.max(0.04, spPos[i * 3 + 1] + spVel[i * 3 + 1] * dt);
+          spPos[i * 3 + 2] += spVel[i * 3 + 2] * dt;
+          spDirty = true;
+        } else if (spPos[i * 3 + 1] > -5) {
+          spPos[i * 3 + 1] = -20;
+          spDirty = true;
+        }
+      }
+      if (spDirty) {
+        (this.chaseRig.sparkParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      }
+
+      // One-shot chase audio & spark cues
+      const fire = (key: string, cond: boolean | undefined, fn: () => void) => {
+        if (cond && !this.chaseCuesFired.has(key)) {
+          this.chaseCuesFired.add(key);
+          fn();
+        }
+      };
+      fire('drop', ev.cues.drop, () => {
+        this.audio.playVentDrop(1.0);
+        this.audio.playGrateClank(true);
+        this.triggerChaseSparks(0, 0.4, 12, 40);
+      });
+      fire('roar', ev.cues.roar, () => {
+        this.audio.playTransformRoar();
+      });
+      fire('shutter', ev.cues.shutterStart, () => {
+        this.audio.playBlastDoorOpen();
+        this.audio.playSteamRelease();
+      });
+      fire('swipe', ev.cues.swipe, () => {
+        this.audio.playJumpscareSlap(true);
+        this.audio.playSparkBurst(0.95);
+        this.triggerChaseSparks(0, 1.4, ev.camPos.z - 2.2, 35);
+      });
+      fire('alarm', ev.cues.alarm, () => {
+        this.audio.playBlastDoorOpen();
+        this.audio.playDistantBang(0.95);
+      });
+      fire('slam', ev.cues.doorSlam, () => {
+        this.audio.playDoorSlam();
+        this.audio.playSparkBurst(1.0);
+        this.triggerChaseSparks(0, 1.0, 122, 45);
+      });
+      fire('impact', ev.cues.denisImpact, () => {
+        this.audio.playLockerKnock(1.0);
+        this.audio.playTransformRoar();
+        this.triggerChaseSparks(0, 1.6, 121.6, 40);
+      });
+      fire('scrape', ev.cues.clawScrape, () => {
+        this.audio.playLockerKnock(0.9);
+        this.audio.playSparkBurst(0.8);
+      });
+
+      if (ev.cues.playerRunning) {
+        this.chaseStepTimer -= dt;
+        if (this.chaseStepTimer <= 0) {
+          this.chaseStepTimer = ev.cues.stepInterval;
+          this.audio.playGrateClank(false);
+          this.audio.playFootstep(true, 0.78, true);
+        }
+      }
+      this.chaseHeartTimer -= dt;
+      if (this.chaseHeartTimer <= 0) {
+        this.chaseHeartTimer = 0.56;
+        this.audio.playHeartbeatPulse(0.92);
+      }
+
+      this.denisDanger = 0.95;
+      this.audio.updateAmbience(this.simTime, 1.0, true, false);
+      if (this.chaseTime >= CHASE_DURATION) {
+        this.finishChaseSequence();
       }
     } else if (this.phase === 'boss_kill') {
       this.bossKillTime += dt;
@@ -6540,15 +6807,15 @@ export class FactoryGameEngine {
     }
 
     // Sync volumetric flashlight dust shaft cone with actual flashlight intensity (cutscenes, flicker, EMI!)
-    const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 310, 0, 1.35);
+    const beamRatio = THREE.MathUtils.clamp(this.flashlight.intensity / 175, 0, 1.35);
     this.flashlightBeamCone.visible = beamRatio > 0.01;
     if (this.flashlightBeamCone.visible) {
-      this.flashlightBeamMat.uniforms.uOpacity.value = 0.095 * beamRatio;
+      this.flashlightBeamMat.uniforms.uOpacity.value = 0.068 * beamRatio;
       this.flashlightBeamMat.uniforms.uTime.value = this.simTime;
     }
 
     // Keep style fog density synchronized cleanly during active gameplay & menu
-    if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene') {
+    if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene' && this.phase !== 'chase') {
       const targetFog =
         this.settings.visualStyle === 'retro_ps1'
           ? 0.044
@@ -6660,6 +6927,7 @@ export class FactoryGameEngine {
     this.denis.dispose();
     this.playerBody.dispose();
     this.factory.dispose();
+    this.chaseRig?.dispose();
     this.loadedModels?.dispose();
     this.mats.dispose();
     this.industrialEnv?.dispose();

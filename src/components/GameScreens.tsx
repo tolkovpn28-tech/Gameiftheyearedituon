@@ -275,6 +275,27 @@ export function GameScreens({
         <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-4">
           {settingsTab === 'game' && (
             <>
+              <div
+                className="relative flex items-center gap-3 p-3 border overflow-hidden"
+                style={{
+                  borderColor: 'rgba(224, 155, 82, 0.28)',
+                  backgroundColor: 'rgba(12, 9, 6, 0.85)',
+                }}
+              >
+                <img
+                  src={UI_ASSETS.crtAmberDossier}
+                  alt="Досье смены"
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 object-contain shrink-0"
+                />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-mono-num text-xs text-[#f0c078]">ЛИЧНОЕ ДЕЛО · КИПиА-04</span>
+                  <span className="text-[11px] text-[#9fa7ae] leading-snug">
+                    Сложность, оформление панелей и параметры интерфейса ночной смены.
+                  </span>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-2">
                 <span className="text-xs text-[#8f969c]">Сложность смены</span>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -377,6 +398,27 @@ export function GameScreens({
 
           {settingsTab === 'controls' && (
             <>
+              <div
+                className="relative flex items-center gap-3 p-3 border overflow-hidden"
+                style={{
+                  borderColor: 'rgba(105, 184, 138, 0.28)',
+                  backgroundColor: 'rgba(8, 14, 10, 0.85)',
+                }}
+              >
+                <img
+                  src={UI_ASSETS.crtLayoutGrid}
+                  alt="Конфигурация управления"
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 object-contain shrink-0"
+                />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-mono-num text-xs text-[#8ee38b]">ПУЛЬТ УПРАВЛЕНИЯ · МД-13</span>
+                  <span className="text-[11px] text-[#9fa7ae] leading-snug">
+                    Чувствительность, режимы бега/приседания и отклик камеры.
+                  </span>
+                </div>
+              </div>
+
               {renderSliderRow(
                 'Чувствительность мыши',
                 `${settings.sensitivity.toFixed(1)}×`,
@@ -530,6 +572,27 @@ export function GameScreens({
 
           {settingsTab === 'graphics' && (
             <>
+              <div
+                className="relative flex items-center gap-3 p-3 border overflow-hidden"
+                style={{
+                  borderColor: 'rgba(224, 155, 82, 0.28)',
+                  backgroundColor: 'rgba(12, 9, 6, 0.85)',
+                }}
+              >
+                <img
+                  src={UI_ASSETS.crtAmberDashboard}
+                  alt="Диагностика графики"
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 object-contain shrink-0"
+                />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-mono-num text-xs text-[#f0c078]">ВИДЕОСИГНАЛ · КАМ-01</span>
+                  <span className="text-[11px] text-[#9fa7ae] leading-snug">
+                    Пресет качества, стиль картинки, масштаб рендера и тени.
+                  </span>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-2">
                 <span className="text-xs text-[#8f969c]">Качество графики</span>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -857,13 +920,29 @@ export function GameScreens({
             </div>
 
             <div className="flex items-center gap-3 pt-2 border-t border-[#69b88a]/15">
-              <img
-                src={UI_ASSETS.signBiohazard}
-                alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
-                className="w-7 h-7 object-contain opacity-85 shrink-0"
-              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <img
+                  src={UI_ASSETS.signBiohazard}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 object-contain opacity-85"
+                />
+                <img
+                  src={UI_ASSETS.signRadiation}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 object-contain opacity-85"
+                />
+                <img
+                  src={UI_ASSETS.signVoltage}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 object-contain opacity-85"
+                />
+              </div>
               <span className="text-[11px] text-[#98a697]">
                 Прячьтесь в металлических шкафчиках и задерживайте дыхание, когда шаги стихают рядом.
               </span>
@@ -898,6 +977,16 @@ export function GameScreens({
           }}
         />
 
+        {/* Subtle left-side uploaded vent grating trim */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-y-0 left-0 w-6 sm:w-8 opacity-[0.14] bg-repeat-y"
+          style={{
+            backgroundImage: `url("${UI_ASSETS.ventGrating}")`,
+            backgroundSize: '32px 32px',
+          }}
+        />
+
         {/* Subtle diegetic camcorder corner brackets framing the live 3D foundry */}
         <div className="pointer-events-none fixed inset-5 sm:inset-8 z-0 opacity-35">
           <div className="absolute top-0 left-0 w-5 h-5 border-t border-l border-[#e6ddd0]/60" />
@@ -915,6 +1004,20 @@ export function GameScreens({
         ) : (
           <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,380px)] h-full max-h-[580px] w-full max-w-md py-2 sm:py-4 my-auto">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
+              <img
+                src={UI_ASSETS.signRadiation}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 object-contain opacity-80 shrink-0"
+              />
+              <img
+                src={UI_ASSETS.signVoltage}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 object-contain opacity-80 shrink-0"
+              />
               <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
                 КАМ-01
@@ -1024,27 +1127,48 @@ export function GameScreens({
           </div>
         )}
 
-        {/* Interactive corner CRT Radar terminal opening the shift briefing */}
+        {/* Interactive corner CRT monitors opening shift briefing & settings */}
         {!showSettings && !showBriefing && (
-          <button
-            type="button"
-            onClick={() => {
-              onUiSound?.('click');
-              setShowBriefing(true);
-            }}
-            aria-label="Открыть сводку смены"
-            className="hidden lg:flex flex-col items-center gap-1 fixed bottom-6 right-8 z-10 group cursor-pointer transition-transform duration-150 hover:scale-[1.04]"
-          >
-            <img
-              src={UI_ASSETS.crtRadar}
-              alt="Терминал радара МД-13"
-              referrerPolicy="no-referrer"
-              className="w-32 h-32 object-contain opacity-85 group-hover:opacity-100 drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)]"
-            />
-            <span className="font-mono-num text-[10px] tracking-widest text-[#9fd99c]/80 group-hover:text-[#c7f7c4]">
-              МД-13 · СВОДКА
-            </span>
-          </button>
+          <div className="hidden lg:flex items-end gap-5 fixed bottom-6 right-8 z-10">
+            <button
+              type="button"
+              onClick={() => {
+                onUiSound?.('click');
+                setShowSettings(true);
+              }}
+              aria-label="Открыть настройки"
+              className="flex flex-col items-center gap-1 group cursor-pointer transition-transform duration-150 hover:scale-[1.04]"
+            >
+              <img
+                src={UI_ASSETS.crtAmberDossier}
+                alt="Терминал архива и настроек"
+                referrerPolicy="no-referrer"
+                className="w-24 h-24 object-contain opacity-80 group-hover:opacity-100 drop-shadow-[0_12px_24px_rgba(0,0,0,0.85)]"
+              />
+              <span className="font-mono-num text-[10px] tracking-widest text-[#e6b877]/80 group-hover:text-[#ffd89d]">
+                ПУЛЬТ · НАСТРОЙКИ
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onUiSound?.('click');
+                setShowBriefing(true);
+              }}
+              aria-label="Открыть сводку смены"
+              className="flex flex-col items-center gap-1 group cursor-pointer transition-transform duration-150 hover:scale-[1.04]"
+            >
+              <img
+                src={UI_ASSETS.crtRadar}
+                alt="Терминал радара МД-13"
+                referrerPolicy="no-referrer"
+                className="w-28 h-28 object-contain opacity-85 group-hover:opacity-100 drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)]"
+              />
+              <span className="font-mono-num text-[10px] tracking-widest text-[#9fd99c]/80 group-hover:text-[#c7f7c4]">
+                МД-13 · СВОДКА
+              </span>
+            </button>
+          </div>
         )}
       </div>
     );
@@ -1112,7 +1236,7 @@ export function GameScreens({
               boxShadow: `0 24px 64px rgba(0,0,0,0.88), 0 0 36px ${uiSkin.glow}`,
             }}
           >
-            {/* Textured header */}
+            {/* Textured header with uploaded metallic PSX PAUSE plate */}
             <div
               className="relative px-6 pt-5 pb-4 border-b overflow-hidden"
               style={{ borderColor: uiSkin.border }}
@@ -1122,8 +1246,24 @@ export function GameScreens({
                 className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
                 style={{ backgroundImage: `url("${uiSkin.banner}")` }}
               />
+              <img
+                src={UI_ASSETS.pauseText}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute right-3 top-2 h-8 object-contain opacity-25 mix-blend-screen"
+              />
               <div className="relative z-10">
-                <h2 className="font-display text-3xl text-[#f2eae0] tracking-wide">Пауза</h2>
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src={UI_ASSETS.signVoltage}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 object-contain opacity-90 shrink-0"
+                  />
+                  <h2 className="font-display text-3xl text-[#f2eae0] tracking-wide">Пауза</h2>
+                </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[#c2c8ce] mt-1">
                   <span>{hud.zoneName}</span>
                   <span aria-hidden="true">·</span>
@@ -1141,6 +1281,22 @@ export function GameScreens({
                     {DIFFICULTY_META[settings.difficulty]?.label ?? 'Стандарт'}
                   </span>
                 </div>
+              </div>
+            </div>
+
+            {/* Compact uploaded CRT shift status strip */}
+            <div className="flex items-center gap-3 px-5 py-2.5 border-b border-[#e6ddd0]/10 bg-[#070a0d]/90">
+              <img
+                src={UI_ASSETS.crtAmberDossier}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 object-contain shrink-0 opacity-90"
+              />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#b8c0c7]">
+                <span>Предохранители {hud.fusesCollected}/{hud.fusesTotal}</span>
+                <span>Кассеты {hud.tapesPlayed}/{hud.tapesTotal}</span>
+                <span>Записки {hud.notesRead}/{hud.notesTotal}</span>
               </div>
             </div>
 
@@ -1315,6 +1471,13 @@ export function GameScreens({
         }}
       >
         <div className="pointer-events-none fixed inset-0 industrial-grate-bg opacity-[0.08]" aria-hidden="true" />
+        <img
+          src={UI_ASSETS.crtGridHorizon}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none fixed inset-0 m-auto w-[min(86vw,540px)] opacity-[0.10] object-contain"
+        />
         <div className="relative z-10 flex flex-col items-center max-w-md w-full">
           <img
             src={UI_ASSETS.signSkull}

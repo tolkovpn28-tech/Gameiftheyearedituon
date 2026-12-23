@@ -2,6 +2,7 @@ export type GamePhase =
   | 'menu'
   | 'cutscene'
   | 'transform'
+  | 'chase'
   | 'boss_kill'
   | 'playing'
   | 'paused'

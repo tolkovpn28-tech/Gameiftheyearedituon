@@ -225,7 +225,7 @@ export function buildFactoryScene(
   const root = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const localMaterials: THREE.Material[] = [];
-  const signTextures: THREE.CanvasTexture[] = [];
+  const signTextures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -836,7 +836,7 @@ export function buildFactoryScene(
       const aoInst = new THREE.InstancedMesh(aoGeo, aoMat, pilCount);
       for (let i = 0; i < faces.length; i++) {
         const f = faces[i];
-        dummy.position.set(f.wx + f.nx * 0.02, 0.014, f.wz + f.nz * 0.02);
+        dummy.position.set(f.wx + f.nx * 0.02, 0.022, f.wz + f.nz * 0.02);
         dummy.rotation.set(0, f.rotY, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -2602,7 +2602,7 @@ export function buildFactoryScene(
   roadUv.needsUpdate = true;
   const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
   roadMesh.rotation.x = -Math.PI / 2;
-  roadMesh.position.set(map.gate.x, 0.005, map.gate.z + 25.5);
+  roadMesh.position.set(map.gate.x, 0.022, map.gate.z + 25.5);
   roadMesh.receiveShadow = true;
   root.add(roadMesh);
 
@@ -2614,13 +2614,13 @@ export function buildFactoryScene(
 
     const edgeLine = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.16, 48.0)), roadLineMat);
     edgeLine.rotation.x = -Math.PI / 2;
-    edgeLine.position.set(map.gate.x + s * 6.9, 0.015, map.gate.z + 24.5);
+    edgeLine.position.set(map.gate.x + s * 6.9, 0.036, map.gate.z + 24.5);
     root.add(edgeLine);
   }
   for (let dz = 4; dz < 46; dz += 5.0) {
     const dash = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.18, 2.5)), roadLineMat);
     dash.rotation.x = -Math.PI / 2;
-    dash.position.set(map.gate.x, 0.015, map.gate.z + dz);
+    dash.position.set(map.gate.x, 0.036, map.gate.z + dz);
     root.add(dash);
   }
 
@@ -3897,7 +3897,7 @@ export function buildFactoryScene(
     addGroundShadow(p.x, p.z, 1.65, 1.35);
     const slick = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.95, 18)), mats.puddleDecal);
     slick.rotation.x = -Math.PI / 2;
-    slick.position.set(p.x + Math.sin(ry) * 0.52, 0.015, p.z + Math.cos(ry) * 0.52);
+    slick.position.set(p.x + Math.sin(ry) * 0.52, 0.028, p.z + Math.cos(ry) * 0.52);
     root.add(slick);
     addRotCollider(p.x, p.z, 0.53, 0.40, ry);
   }
@@ -4233,7 +4233,7 @@ export function buildFactoryScene(
     tray.position.set(bp.x, 0, bp.z);
     tray.rotation.y = bp.rotY ?? 0;
     const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.024, 0.34)), boltTrayMat);
-    base.position.y = 0.012;
+    base.position.y = 0.024;
     tray.add(base);
     for (const rz of [-0.16, 0.16]) {
       const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.052, 0.02)), mats.steelDark);
@@ -4255,7 +4255,7 @@ export function buildFactoryScene(
     // Subtle brass rim sheen ring so pickups read cleanly in dark factory lighting
     const sheen = new THREE.Mesh(boltRingGeo, boltGlowRingMat);
     sheen.rotation.x = -Math.PI / 2;
-    sheen.position.y = 0.008;
+    sheen.position.y = 0.024;
     group.add(sheen);
 
     const offsets: Array<[number, number, number, number]> =
@@ -4791,7 +4791,7 @@ export function buildFactoryScene(
     const flange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 0.012, 20)), reelMat);
     rg.add(flange);
     const coil = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.082, 0.082, 0.024, 18)), tapeStripMat);
-    coil.position.y = 0.014;
+    coil.position.y = 0.024;
     rg.add(coil);
     const topFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 0.008, 20)), deckTrimMat);
     topFlange.position.y = 0.028;
@@ -7259,6 +7259,183 @@ export function buildFactoryScene(
         root.add(cab);
         addCollider(fx, fz, 0.42, 0.68);
       }
+    }
+
+    // --- Framed Portrait Photo + Pull-up Bar (турник) + Cast-Iron Dumbbells on South Wall ---
+    {
+      const southWallZ = 30.5 * CELL_SIZE - 0.08;
+      const photoX = diskCenter.x;
+      const photoY = 2.68;
+      const photoW = 1.56;
+      const photoH = 2.08; // exact 3:4 portrait aspect matching 1920x2560
+
+      const photoGroup = new THREE.Group();
+      photoGroup.position.set(photoX, photoY, southWallZ);
+      photoGroup.rotation.y = Math.PI;
+
+      const photoTexLoader = new THREE.TextureLoader();
+      const photoTex = photoTexLoader.load(
+        '/assets/aistudio/uwOzB7nm1brlaBGOJiwJZ8iAb_vAo70plNBk9AMsLJOX6samXzGdzEj2UKm9EhAvfXf4tIFYJiwOhuHtbCdN-92f_88bcd8bd.jpg',
+      );
+      photoTex.colorSpace = THREE.SRGBColorSpace;
+      photoTex.anisotropy = 8;
+      signTextures.push(photoTex);
+
+      // Backing plate & dark walnut/steel beveled frame
+      const backPlate = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(photoW + 0.24, photoH + 0.24, 0.06)),
+        mats.woodDark,
+      );
+      backPlate.position.z = 0.02;
+      const matBoard = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(photoW + 0.09, photoH + 0.09, 0.03)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xcabfaa, roughness: 0.92, metalness: 0.0 })),
+      );
+      matBoard.position.z = 0.045;
+      const photoFace = new THREE.Mesh(
+        trackGeo(new THREE.PlaneGeometry(photoW, photoH)),
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            map: photoTex,
+            roughness: 0.72,
+            metalness: 0.02,
+            envMapIntensity: 0.12,
+          }),
+        ),
+      );
+      photoFace.position.z = 0.064;
+      photoGroup.add(backPlate, matBoard, photoFace);
+
+      // Raised outer frame molding rails + brass corner brackets
+      const fw = 0.075;
+      const fd = 0.085;
+      const topRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(photoW + 0.26, fw, fd)), mats.woodDark);
+      topRail.position.set(0, photoH * 0.5 + 0.095, 0.048);
+      const botRail = topRail.clone();
+      botRail.position.y = -(photoH * 0.5 + 0.095);
+      const leftRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fw, photoH + 0.14, fd)), mats.woodDark);
+      leftRail.position.set(-(photoW * 0.5 + 0.095), 0, 0.048);
+      const rightRail = leftRail.clone();
+      rightRail.position.x = photoW * 0.5 + 0.095;
+      photoGroup.add(topRail, botRail, leftRail, rightRail);
+
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const rivet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.06, 0.02)), brassMat);
+          rivet.position.set(sx * (photoW * 0.5 + 0.095), sy * (photoH * 0.5 + 0.095), 0.094);
+          photoGroup.add(rivet);
+        }
+      }
+
+      // Subtle brass gallery lamp hood above the frame
+      const lampBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.055, 0.12)), brassMat);
+      lampBar.position.set(0, photoH * 0.5 + 0.24, 0.22);
+      const lampArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.08, 0.24)), mats.steelDark);
+      lampArm.position.set(0, photoH * 0.5 + 0.24, 0.1);
+      photoGroup.add(lampBar, lampArm);
+
+      root.add(photoGroup);
+      freezeStaticSubtree(photoGroup);
+
+      // Wall-mounted Soviet steel pull-up bar (турник) right beside the framed photo
+      const barGroup = new THREE.Group();
+      barGroup.position.set(diskCenter.x + 2.85, 0, southWallZ);
+      barGroup.rotation.y = Math.PI;
+      const ironMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x26292d,
+          roughness: 0.72,
+          metalness: 0.65,
+          envMapIntensity: 0.28,
+        }),
+      );
+      const barY = 2.28;
+      const barSpan = 1.44;
+      const barProj = 0.62;
+      for (const sx of [-1, 1]) {
+        const bx = sx * 0.44;
+        const flange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.42, 0.04)), mats.steelDark);
+        flange.position.set(bx, barY - 0.12, 0.02);
+        const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.05, barProj)), ironMat);
+        arm.position.set(bx, barY, barProj * 0.5);
+        const brace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.04, 0.66)), ironMat);
+        brace.position.set(bx, barY - 0.2, 0.28);
+        brace.rotation.x = -0.64;
+        barGroup.add(flange, arm, brace);
+        for (const boltY of [-0.14, 0.14]) {
+          const bolt = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.025, 6)), brassMat);
+          bolt.rotation.x = Math.PI / 2;
+          bolt.position.set(bx, barY - 0.12 + boltY, 0.046);
+          barGroup.add(bolt);
+        }
+      }
+      const pullBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, barSpan, 14)), ironMat);
+      pullBar.rotation.z = Math.PI / 2;
+      pullBar.position.set(0, barY, barProj);
+      barGroup.add(pullBar);
+      for (const gx of [-0.48, 0.48]) {
+        const grip = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.26, 12)), rubberMat);
+        grip.rotation.z = Math.PI / 2;
+        grip.position.set(gx, barY, barProj);
+        barGroup.add(grip);
+      }
+      // Subtle angled bent ends on the pull-up bar
+      for (const sx of [-1, 1]) {
+        const tip = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 12)), ironMat);
+        tip.position.set(sx * (barSpan * 0.5 + 0.06), barY - 0.04, barProj);
+        tip.rotation.z = sx * 1.05;
+        barGroup.add(tip);
+      }
+      root.add(barGroup);
+      freezeStaticSubtree(barGroup);
+
+      // Pair of cast-iron Soviet dumbbells resting flush on the concrete floor under the pull-up bar
+      const buildDumbbell = (wx: number, wz: number, rotY: number, heavy: boolean) => {
+        const dg = new THREE.Group();
+        const rBig = heavy ? 0.135 : 0.112;
+        const rMid = heavy ? 0.105 : 0.088;
+        const handleLen = heavy ? 0.34 : 0.29;
+        const shaft = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.019, 0.019, handleLen + 0.22, 12)),
+          chromeMat,
+        );
+        shaft.rotation.z = Math.PI / 2;
+        const knurl = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.024, 0.024, handleLen * 0.56, 12)),
+          rubberMat,
+        );
+        knurl.rotation.z = Math.PI / 2;
+        dg.add(shaft, knurl);
+        for (const sx of [-1, 1]) {
+          const pInner = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(rBig, rBig, 0.042, 8)),
+            ironMat,
+          );
+          pInner.rotation.z = Math.PI / 2;
+          pInner.position.x = sx * (handleLen * 0.5 - 0.01);
+          const pOuter = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(rMid, rMid, 0.036, 8)),
+            ironMat,
+          );
+          pOuter.rotation.z = Math.PI / 2;
+          pOuter.position.x = sx * (handleLen * 0.5 + 0.035);
+          const collar = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.028, 10)),
+            brassMat,
+          );
+          collar.rotation.z = Math.PI / 2;
+          collar.position.x = sx * (handleLen * 0.5 + 0.07);
+          dg.add(pInner, pOuter, collar);
+        }
+        dg.position.set(wx, rBig * Math.cos(Math.PI / 8), wz);
+        dg.rotation.y = rotY;
+        root.add(dg);
+        groundToY(dg, 0);
+        freezeStaticSubtree(dg);
+        addGroundShadow(wx, wz, 0.68, 0.42);
+      };
+      buildDumbbell(diskCenter.x + 2.45, southWallZ - 0.95, 0.42, true);
+      buildDumbbell(diskCenter.x + 3.22, southWallZ - 1.18, -0.58, false);
     }
 
     animatedLights.push({

@@ -4,7 +4,7 @@ import type { FactoryMaterialLibrary } from './materials';
 export interface MachineAssetContext {
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
-  signTextures: THREE.CanvasTexture[];
+  signTextures: THREE.Texture[];
   mats: FactoryMaterialLibrary;
   machineGreenMat: THREE.Material;
   craneYellowMat: THREE.Material;

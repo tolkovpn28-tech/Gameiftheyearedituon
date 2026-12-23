@@ -128,7 +128,7 @@ function normalizeModelGroup(
   centerZ = true,
   key?: FactoryModelKey,
 ): { group: THREE.Group; size: THREE.Vector3 } {
-  const maxTexDim = isTouchHardware || isSoftwareGl ? 512 : 1024;
+  const maxTexDim = isSoftwareGl ? 512 : 1024;
   // Sketchfab CRT monitor faces +X in source FBX export; rotate so screen faces +Z like all other assets
   if (key === 'crt_monitor') {
     raw.rotation.y = -Math.PI / 2;
@@ -223,19 +223,19 @@ function normalizeModelGroup(
       }
       if (m.normalMap) {
         m.normalMap.anisotropy = anisotropy;
-        capTextureSize(m.normalMap, isTouchHardware ? 256 : 512);
+        capTextureSize(m.normalMap, isSoftwareGl ? 256 : 512);
       }
       if (m.roughnessMap) {
         m.roughnessMap.anisotropy = anisotropy;
-        capTextureSize(m.roughnessMap, isTouchHardware ? 256 : 512);
+        capTextureSize(m.roughnessMap, isSoftwareGl ? 256 : 512);
       }
       if (m.metalnessMap) {
         m.metalnessMap.anisotropy = anisotropy;
-        capTextureSize(m.metalnessMap, isTouchHardware ? 256 : 512);
+        capTextureSize(m.metalnessMap, isSoftwareGl ? 256 : 512);
       }
       if (m.aoMap) {
         m.aoMap.anisotropy = anisotropy;
-        capTextureSize(m.aoMap, isTouchHardware ? 256 : 512);
+        capTextureSize(m.aoMap, isSoftwareGl ? 256 : 512);
       }
       if (key === 'industrial_wall_lamp' && m.emissiveMap) {
         m.emissiveIntensity = 1.65;

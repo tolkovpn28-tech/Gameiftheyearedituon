@@ -1063,8 +1063,8 @@ export class FactoryGameEngine {
     const dpr = window.devicePixelRatio || 1;
     const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25) * this.drsScale;
     if (this.isTouchHardware) {
-      const base = this.settings.quality === 'low' ? 0.65 : this.settings.quality === 'medium' ? 0.80 : 0.95;
-      return Math.min(1.05, Math.max(0.5, Math.min(base, dpr) * scale));
+      const base = this.settings.quality === 'low' ? 0.9 : this.settings.quality === 'medium' ? 1.2 : 1.5;
+      return Math.min(1.6, Math.max(0.75, Math.min(base, dpr) * scale));
     }
     const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.90 : 1.0;
     return Math.min(1.15, Math.max(0.45, Math.min(base, dpr) * scale));
@@ -1080,17 +1080,17 @@ export class FactoryGameEngine {
     this.drsSampleFrames = 0;
 
     let nextDrs = this.drsScale;
-    if (avgFps < 38) {
+    if (avgFps < 32) {
       this.drsGoodWindows = 0;
-      nextDrs = Math.max(0.65, this.drsScale - 0.08);
-    } else if (avgFps < 46) {
+      nextDrs = Math.max(0.82, this.drsScale - 0.06);
+    } else if (avgFps < 40) {
       this.drsGoodWindows = 0;
-      nextDrs = Math.max(0.72, this.drsScale - 0.05);
-    } else if (avgFps > 57) {
+      nextDrs = Math.max(0.88, this.drsScale - 0.04);
+    } else if (avgFps > 54) {
       this.drsGoodWindows += 1;
       if (this.drsGoodWindows >= 2) {
         this.drsGoodWindows = 0;
-        nextDrs = Math.min(1.0, this.drsScale + 0.05);
+        nextDrs = Math.min(1.0, this.drsScale + 0.06);
       }
     } else {
       this.drsGoodWindows = 0;
@@ -5136,14 +5136,27 @@ export class FactoryGameEngine {
 
   private cullFactoryProps(cx: number, cz: number) {
     const isTouch = this.isTouchHardware;
-    const scale2 = this.devMode ? 3.5 : this.phase === 'cutscene' ? 0.72 : 1.0;
+    const scale2 = this.devMode ? 1.35 : this.phase === 'cutscene' ? 0.72 : 1.0;
+    const wallCullEnabled =
+      !(this.devMode && this.devNoclip) && !this.map.isSolidWorld(cx, cz, 0.05);
     const cullList = this.factory.cullables;
     for (let i = 0; i < cullList.length; i++) {
       const c = cullList[i];
       const dx = c.x - cx;
       const dz = c.z - cz;
+      const d2 = dx * dx + dz * dz;
       const limit = (isTouch ? c.touchMaxDist2 : c.maxDist2) * scale2;
-      const vis = dx * dx + dz * dz <= limit;
+      let vis = d2 <= limit;
+      if (vis && wallCullEnabled && d2 > 14 * 14) {
+        // Skip heavy GLTF props completely hidden behind solid concrete walls (check slight lateral offsets so doorway props never pop)
+        const inv = 1 / Math.sqrt(d2);
+        const px = -dz * inv * 1.1;
+        const pz = dx * inv * 1.1;
+        vis =
+          this.map.hasLineOfSight(cx, cz, c.x, c.z) ||
+          this.map.hasLineOfSight(cx, cz, c.x + px, c.z + pz) ||
+          this.map.hasLineOfSight(cx, cz, c.x - px, c.z - pz);
+      }
       if (c.obj.visible !== vis) c.obj.visible = vis;
     }
   }
@@ -5159,7 +5172,7 @@ export class FactoryGameEngine {
     const outdoors = cz > this.map.gate.z + 1.5;
     const desiredFar =
       this.devMode && this.devFullbright
-        ? 160
+        ? isTouch ? 88 : 120
         : this.phase === 'menu'
         ? isTouch ? 62 : 84
         : inCutscene
@@ -5174,7 +5187,7 @@ export class FactoryGameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    // Distance-cull heavy GLTF props beyond fog visibility (stops ~2M tris drawing through walls!)
+    // Distance + wall-occlusion cull heavy GLTF props (stops unseen rooms drawing hundreds of thousands of tris through walls!)
     this.cullAccum += dt;
     const moveCullSq = (cx - this.lastCullX) ** 2 + (cz - this.lastCullZ) ** 2;
     if (this.cullAccum >= 0.14 || moveCullSq > 0.64) {
@@ -5184,6 +5197,8 @@ export class FactoryGameEngine {
       this.cullFactoryProps(cx, cz);
     }
 
+    const wallCullFx =
+      !(this.devMode && this.devNoclip) && !this.map.isSolidWorld(cx, cz, 0.05);
     const lightUpdateDist2 = inCutscene
       ? isTouch ? 30 * 30 : 42 * 42
       : isTouch ? 36 * 36 : 50 * 50;
@@ -5194,16 +5209,17 @@ export class FactoryGameEngine {
       ? isTouch ? 18 * 18 : 26 * 26
       : isTouch ? 22 * 22 : 34 * 34;
     for (const entry of this.factory.animatedLights) {
-      // Truly hide distant volumetric cones, bulb halos & floor pools instead of leaving them visible!
+      // Truly hide distant or wall-occluded volumetric cones, bulb halos & floor pools
       const lx = entry.x - cx;
       const lz = entry.z - cz;
       const d2 = lx * lx + lz * lz;
-      const fxVis = d2 <= fxVisDist2;
-      const coneVis = d2 <= coneVisDist2;
+      const clearWall = !wallCullFx || d2 <= 14 * 14 || this.map.hasLineOfSight(cx, cz, entry.x, entry.z);
+      const fxVis = clearWall && d2 <= fxVisDist2;
+      const coneVis = clearWall && d2 <= coneVisDist2;
       if (entry.haloObj && entry.haloObj.visible !== fxVis) entry.haloObj.visible = fxVis;
       if (entry.coneObj && entry.coneObj.visible !== coneVis) entry.coneObj.visible = coneVis;
       if (entry.poolObj && entry.poolObj.visible !== fxVis) entry.poolObj.visible = fxVis;
-      if (d2 > lightUpdateDist2) continue;
+      if (d2 > lightUpdateDist2 || !clearWall) continue;
       if (entry.kind === 'emergency' || entry.kind === 'gate') {
         const pulse = Math.sin(this.simTime * (this.powerRestored ? 7.2 : entry.flickerSpeed) + entry.flickerSeed) * 0.5 + 0.5;
         const mult = 0.18 + pulse * 0.92;

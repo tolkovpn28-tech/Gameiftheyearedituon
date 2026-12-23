@@ -249,10 +249,9 @@ export function buildFactoryScene(
     desktopDist: number,
     touchDist: number,
   ) => {
-    // Keep medium/large props visible through the entire fog horizon; allow tiny sub-meter tools to cull once deep in fog (65%+)
-    const isSmallProp = desktopDist <= 24;
-    const safeDesktop = Math.max(desktopDist, isSmallProp ? 44 : 62);
-    const safeTouch = Math.max(touchDist, isSmallProp ? 32 : 44);
+    // Respect per-prop cull distances (tight for sub-meter high-poly tools, generous for large landmarks)
+    const safeDesktop = Math.max(18, desktopDist);
+    const safeTouch = Math.max(12, touchDist);
     cullables.push({
       obj,
       x,
@@ -712,9 +711,16 @@ export function buildFactoryScene(
       hexBoltGeo.rotateX(Math.PI / 2);
       const boltInst = new THREE.InstancedMesh(hexBoltGeo, chromeMat, pilCount * 2);
 
+      // Keep the Sector-0 south wall panel directly behind the framed portrait clean (no beam/conduits piercing photo)
+      const isBehindSector0Photo = (f: typeof faces[number]) =>
+        f.nz < -0.5 &&
+        Math.abs(f.wz - 30.5 * CELL_SIZE) < 0.3 &&
+        Math.abs(f.wx - map.secretDisk.x) < 2.6;
+
       // 5. Recessed louvered steel vent grilles on periodic interior faces
       const ventIndices: number[] = [];
       for (let i = 0; i < faces.length; i++) {
+        if (isBehindSector0Photo(faces[i])) continue;
         if ((i * 7 + Math.round(faces[i].wx)) % 3 === 0) {
           ventIndices.push(i);
         }
@@ -739,6 +745,22 @@ export function buildFactoryScene(
         const f = faces[i];
         const sideX = f.nz;
         const sideZ = -f.nx;
+
+        if (isBehindSector0Photo(f)) {
+          dummy.scale.set(0, 0, 0);
+          dummy.position.set(f.wx, -10, f.wz);
+          dummy.updateMatrix();
+          pilInst.setMatrixAt(i, dummy.matrix);
+          conduitInst.setMatrixAt(ci, dummy.matrix);
+          clampInst.setMatrixAt(ci, dummy.matrix);
+          ci++;
+          conduitInst.setMatrixAt(ci, dummy.matrix);
+          clampInst.setMatrixAt(ci, dummy.matrix);
+          ci++;
+          boltInst.setMatrixAt(bi++, dummy.matrix);
+          boltInst.setMatrixAt(bi++, dummy.matrix);
+          continue;
+        }
 
         // Pilaster positioned at corner edge of wall segment so panels look modular & riveted
         dummy.position.set(f.wx + sideX * (CELL_SIZE * 0.48), 0.42, f.wz + sideZ * (CELL_SIZE * 0.48));
@@ -7182,14 +7204,14 @@ export function buildFactoryScene(
     cradle.position.set(0, 1.0, -0.04);
     deskGroup.add(cradle);
 
-    // Collectible rotating Disk #0
-    secretDiskMesh.position.set(0, 1.32, -0.04);
-    const diskPlatter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.045, 24)), chromeMat);
+    // Collectible rotating Disk #0 (seated cleanly above the brass cradle top at y=1.05)
+    secretDiskMesh.position.set(0, 1.39, -0.04);
+    const diskPlatter = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.045, 24)), chromeMat);
     diskPlatter.rotation.x = Math.PI / 2;
-    const diskRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.29, 0.024, 8, 24)), cyanGlowMat);
-    const diskHub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.065, 12)), brassMat);
+    const diskRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.27, 0.022, 8, 24)), cyanGlowMat);
+    const diskHub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.065, 12)), brassMat);
     diskHub.rotation.x = Math.PI / 2;
-    const diskCase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.68, 0.06)), trackMat(
+    const diskCase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.62, 0.05)), trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x0b2228,
         emissive: new THREE.Color(0x2fa8bc),

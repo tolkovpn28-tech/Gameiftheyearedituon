@@ -245,7 +245,7 @@ export function applyImageToPbrSet(
     if (aCtx) {
       aCtx.drawImage(img, 0, 0, targetW, targetH);
       const gain = opts.albedoGain ?? 1.0;
-      const sharpen = targetW <= 512 ? 0 : (opts.sharpenStrength ?? 0.2);
+      const sharpen = opts.sharpenStrength ?? 0.2;
       if (Math.abs(gain - 1.0) > 0.01 || sharpen > 0.01) {
         const imgData = aCtx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;

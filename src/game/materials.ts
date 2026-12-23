@@ -247,7 +247,7 @@ export function createFactoryMaterials(
   isTouchHardware = false,
 ): FactoryMaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
+  const anisotropy = Math.min(8, maxAniso);
 
   const floorTex = createWetConcreteTextures(anisotropy);
   const asphaltTex = createWetAsphaltTextures(anisotropy);
@@ -266,8 +266,9 @@ export function createFactoryMaterials(
   const gateTex = createGateTexture(anisotropy);
   const gatePbr = createCorrugatedGatePbr(anisotropy);
   const enamelSignPbr = createEnamelSignPbr(anisotropy);
-  const pbrSize = isTouchHardware ? 512 : 1024;
-  const detailSize = isTouchHardware ? 256 : 512;
+  const pbrSize = 1024;
+  const detailSize = 512;
+  void isTouchHardware;
   const machineGreenTex = createPaintedMetalTextures(anisotropy, '#325144', 5011, 0.44, detailSize);
   const craneYellowTex = createPaintedMetalTextures(anisotropy, '#b88622', 5077, 0.52, detailSize);
   const valveRedTex = createPaintedMetalTextures(anisotropy, '#9a251c', 5113, 0.42, detailSize);

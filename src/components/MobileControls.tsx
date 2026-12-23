@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flashlight, Hand, PersonStanding, Radar, Target, Volume2, Wind, Zap } from 'lucide-react';
+import { Flashlight, PersonStanding, Radar, Volume2, Zap } from 'lucide-react';
+import { KeyPrompt } from './KeyPrompt';
 import type { GameHudState } from '../game/types';
 
 interface MobileControlsProps {
@@ -322,7 +323,13 @@ export function MobileControls({
             }}
             aria-label="Действие"
           >
-            <Hand className="w-4.5 h-4.5 shrink-0" />
+            <span className="shrink-0 flex items-center justify-center">
+              <KeyPrompt
+                glyph="touch_tap"
+                size={18}
+                color={canInteract ? '#0b0e12' : 'rgba(230, 221, 208, 0.45)'}
+              />
+            </span>
             <span className="truncate">{shortPromptLabel(hud.interactionPrompt)}</span>
           </button>
         )}
@@ -340,7 +347,7 @@ export function MobileControls({
               className="px-5 h-13 rounded-full flex items-center gap-2 border text-xs font-semibold text-[#0b0e12] bg-[#d1a35a] border-[#f2d49a] active:scale-95 shadow-lg touch-none"
               aria-label="Выйти из шкафа"
             >
-              <Hand className="w-4.5 h-4.5" />
+              <KeyPrompt glyph="touch_tap" size={18} color="#0b0e12" />
               <span>Выйти</span>
             </button>
             <button
@@ -364,7 +371,7 @@ export function MobileControls({
               aria-pressed={hud.holdingBreath}
               aria-label="Задержать дыхание"
             >
-              <Wind className="w-4.5 h-4.5" />
+              <KeyPrompt glyph="touch_hold" size={18} color="#ece7dc" />
               <span>Дыхание</span>
             </button>
           </div>
@@ -412,7 +419,7 @@ export function MobileControls({
                 style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
                 aria-label="Бросить болт"
               >
-                <Target className="w-4.5 h-4.5" />
+                <KeyPrompt glyph="target" size={18} color="#e6be72" />
                 <span className="text-[8px] font-mono-num leading-none mt-0.5">Болт</span>
                 <span className="absolute -top-1 -right-0.5 text-[10px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/60 rounded-full w-4.5 h-4.5 flex items-center justify-center">
                   {hud.bolts}

@@ -254,6 +254,18 @@ export class HorrorAudioEngine {
   private buffers = new Map<AudioKey, AudioBuffer>();
   private loading = new Map<AudioKey, Promise<AudioBuffer | null>>();
   private loops = new Map<LoopKey, LoopChannel>();
+  private lastLoopTargets = new Map<string, number>();
+
+  // Dedicated seamless-looping menu music player (prevents 120s seam drop,
+  // 60Hz setTargetAtTime zippering, and fallback synth/piano clash)
+  private menuBusGain: GainNode | null = null;
+  private menuActiveSources: Array<{ src: AudioBufferSourceNode; gain: GainNode }> = [];
+  private menuCrossfadeTimer: number | null = null;
+  private menuDesired = false;
+  private menuPlaying = false;
+  private menuFailed = false;
+  private menuToken = 0;
+
   private activeTapeSource: AudioBufferSourceNode | null = null;
   private activeTapeNoise: AudioBufferSourceNode | null = null;
   private activeTapeGain: GainNode | null = null;
@@ -603,6 +615,10 @@ export class HorrorAudioEngine {
       windSrc.start();
       windLfo.start();
 
+      this.menuBusGain = ctx.createGain();
+      this.menuBusGain.gain.value = 0.0;
+      this.menuBusGain.connect(this.masterGain);
+
       this.initialized = true;
       this.preloadAll();
     } catch {
@@ -613,18 +629,33 @@ export class HorrorAudioEngine {
   private preloadAll() {
     if (this.preloadStarted || !this.ctx) return;
     this.preloadStarted = true;
-    // Load in gentle staggered batches so decoding doesn't spike frame time during startup
-    const batchSize = 6;
-    const loadBatch = (start: number) => {
-      if (this.disposed || !this.ctx || start >= PRELOAD_ORDER.length) return;
-      const slice = PRELOAD_ORDER.slice(start, start + batchSize);
-      Promise.all(slice.map((key) => this.loadBuffer(key))).finally(() => {
-        if (!this.disposed && start + batchSize < PRELOAD_ORDER.length) {
-          window.setTimeout(() => loadBatch(start + batchSize), 60);
-        }
-      });
+    // Decode ambMenu solo first so the heavy 120s stereo track starts crisply without
+    // competing with 5 simultaneous decodeAudioData calls in batch 0.
+    const rest = PRELOAD_ORDER.filter((k) => k !== 'ambMenu');
+    const startRest = () => {
+      if (this.disposed || !this.ctx) return;
+      const batchSize = 5;
+      const loadBatch = (start: number) => {
+        if (this.disposed || !this.ctx || start >= rest.length) return;
+        const slice = rest.slice(start, start + batchSize);
+        Promise.all(slice.map((key) => this.loadBuffer(key))).finally(() => {
+          if (!this.disposed && start + batchSize < rest.length) {
+            window.setTimeout(() => loadBatch(start + batchSize), 80);
+          }
+        });
+      };
+      loadBatch(0);
     };
-    loadBatch(0);
+
+    void this.loadBuffer('ambMenu').then((buf) => {
+      if (this.disposed) return;
+      if (!buf) {
+        this.menuFailed = true;
+      } else if (this.menuDesired) {
+        this.startMenuMusic();
+      }
+      window.setTimeout(startRest, 120);
+    });
   }
 
   private loadBuffer(key: AudioKey): Promise<AudioBuffer | null> {
@@ -645,7 +676,7 @@ export class HorrorAudioEngine {
       .then((decoded) => {
         if (this.disposed) return null;
         this.buffers.set(key, decoded);
-        if (key === 'ambMenu' || key === 'ambDark' || key === 'ambIndustrial' || key === 'siren') {
+        if (key === 'ambDark' || key === 'ambIndustrial' || key === 'siren') {
           this.ensureLoopStarted(key, decoded);
         }
         return decoded;
@@ -660,6 +691,7 @@ export class HorrorAudioEngine {
   }
 
   private ensureLoopStarted(key: LoopKey, buffer: AudioBuffer) {
+    if (key === 'ambMenu') return;
     if (!this.ctx || !this.masterGain || this.loops.has(key) || this.disposed) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
@@ -676,6 +708,133 @@ export class HorrorAudioEngine {
     }
     src.start(0);
     this.loops.set(key, { source: src, gain });
+    this.lastLoopTargets.set(key, 0.0);
+  }
+
+  private setTargetSmooth(
+    key: string,
+    param: AudioParam,
+    target: number,
+    now: number,
+    timeConstant: number,
+  ) {
+    const safeTarget = Number.isFinite(target) ? Math.max(0, target) : 0;
+    const prev = this.lastLoopTargets.get(key);
+    if (prev !== undefined && Math.abs(prev - safeTarget) < 0.002) return;
+    this.lastLoopTargets.set(key, safeTarget);
+    param.setTargetAtTime(safeTarget, now, timeConstant);
+  }
+
+  private clearMenuTimer() {
+    if (this.menuCrossfadeTimer !== null) {
+      window.clearTimeout(this.menuCrossfadeTimer);
+      this.menuCrossfadeTimer = null;
+    }
+  }
+
+  private stopMenuSources(immediate = false) {
+    this.clearMenuTimer();
+    const ctx = this.ctx;
+    const list = this.menuActiveSources;
+    this.menuActiveSources = [];
+    this.menuPlaying = false;
+    if (!list.length) return;
+    const now = ctx ? ctx.currentTime : 0;
+    for (const entry of list) {
+      try {
+        if (!immediate && ctx) {
+          entry.gain.gain.cancelScheduledValues(now);
+          entry.gain.gain.setValueAtTime(entry.gain.gain.value, now);
+          entry.gain.gain.linearRampToValueAtTime(0, now + 0.55);
+          entry.src.stop(now + 0.6);
+        } else {
+          entry.src.stop();
+        }
+      } catch {
+        // already stopped
+      }
+      if (immediate) {
+        try {
+          entry.src.disconnect();
+          entry.gain.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  private startMenuMusic() {
+    if (this.disposed || !this.ctx || !this.menuBusGain || this.menuPlaying) return;
+    if (this.ctx.state !== 'running') return;
+    const buf = this.buffers.get('ambMenu');
+    if (!buf) return;
+    this.menuToken++;
+    const token = this.menuToken;
+    this.menuPlaying = true;
+    this.playMenuSegment(buf, token, 0.05, 1.4);
+  }
+
+  private playMenuSegment(
+    buf: AudioBuffer,
+    token: number,
+    offsetSec: number,
+    fadeInSec: number,
+  ) {
+    const ctx = this.ctx;
+    const bus = this.menuBusGain;
+    if (this.disposed || !ctx || !bus || token !== this.menuToken || !this.menuDesired) return;
+
+    const crossfadeSec = 4.2;
+    const safeOffset = Math.min(Math.max(0, offsetSec), Math.max(0, buf.duration - 1));
+    const usableDuration = Math.max(2, buf.duration - safeOffset);
+    const fadeOutStart = Math.max(1, usableDuration - crossfadeSec);
+    const now = ctx.currentTime;
+
+    // Fade out any currently spinning segment smoothly so overlap never clips
+    for (const prev of this.menuActiveSources) {
+      try {
+        prev.gain.gain.cancelScheduledValues(now);
+        prev.gain.gain.setValueAtTime(prev.gain.gain.value, now);
+        prev.gain.gain.linearRampToValueAtTime(0, now + crossfadeSec);
+        prev.src.stop(now + crossfadeSec + 0.15);
+      } catch {
+        // ignore
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(1.0, now + fadeInSec);
+    src.connect(gain);
+    gain.connect(bus);
+
+    const entry = { src, gain };
+    this.menuActiveSources.push(entry);
+
+    src.onended = () => {
+      const idx = this.menuActiveSources.indexOf(entry);
+      if (idx !== -1) this.menuActiveSources.splice(idx, 1);
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+
+    src.start(now, safeOffset);
+
+    this.clearMenuTimer();
+    this.menuCrossfadeTimer = window.setTimeout(() => {
+      this.menuCrossfadeTimer = null;
+      if (this.disposed || token !== this.menuToken || !this.menuDesired) return;
+      // Re-enter slightly past the quiet MP3 intro fade so the loop flows seamlessly
+      const loopOffset = buf.duration > 20 ? 3.2 : 0.05;
+      this.playMenuSegment(buf, token, loopOffset, crossfadeSec);
+    }, fadeOutStart * 1000);
   }
 
   private route(node: AudioNode, wetAmount = 0.28) {
@@ -1106,7 +1265,7 @@ export class HorrorAudioEngine {
     if (!this.ctx || !this.droneGain || !this.sirenGain || !this.sirenOsc) return;
     const now = this.ctx.currentTime;
 
-    const hasMenuSample = this.loops.has('ambMenu');
+    const hasMenuSample = this.buffers.has('ambMenu');
     const hasDarkSample = this.loops.has('ambDark');
     const hasIndSample = this.loops.has('ambIndustrial');
     const hasSirenSample = this.loops.has('siren');
@@ -1115,9 +1274,22 @@ export class HorrorAudioEngine {
     const speechDuck = this.activeVoiceSource || this.activeTapeSource ? 0.52 : 1.0;
     const ambScale = this.ambienceVolume;
 
-    const menuLoop = this.loops.get('ambMenu');
-    if (menuLoop) {
-      menuLoop.gain.gain.setTargetAtTime((inMenu ? 0.38 : 0.0) * ambScale, now, 0.65);
+    // Dedicated menu music lifecycle: start cleanly when entering menu, crossfade seamlessly,
+    // and fade/stop cleanly on exit so it never drifts or clashes with gameplay ambience.
+    if (inMenu !== this.menuDesired) {
+      this.menuDesired = inMenu;
+      if (inMenu) {
+        if (hasMenuSample) this.startMenuMusic();
+      } else {
+        this.menuToken++;
+        this.stopMenuSources(false);
+      }
+    } else if (inMenu && hasMenuSample && !this.menuPlaying && this.ctx.state === 'running') {
+      this.startMenuMusic();
+    }
+
+    if (this.menuBusGain) {
+      this.setTargetSmooth('menuBus', this.menuBusGain.gain, (inMenu ? 0.36 : 0.0) * ambScale, now, 0.45);
     }
 
     const darkLoop = this.loops.get('ambDark');
@@ -1125,9 +1297,9 @@ export class HorrorAudioEngine {
       const darkTarget = playing
         ? (powerRestored ? 0.18 + danger * 0.15 : 0.34 + danger * 0.18) * speechDuck * ambScale
         : inMenu
-        ? 0.1 * ambScale
+        ? 0.04 * ambScale
         : 0.2 * speechDuck * ambScale;
-      darkLoop.gain.gain.setTargetAtTime(darkTarget, now, 0.35);
+      this.setTargetSmooth('ambDark', darkLoop.gain.gain, darkTarget, now, 0.35);
     }
 
     const indLoop = this.loops.get('ambIndustrial');
@@ -1137,42 +1309,55 @@ export class HorrorAudioEngine {
         : inMenu
         ? 0.0
         : (powerRestored ? 0.14 : 0.05) * speechDuck * ambScale;
-      indLoop.gain.gain.setTargetAtTime(indTarget, now, 0.4);
+      this.setTargetSmooth('ambIndustrial', indLoop.gain.gain, indTarget, now, 0.4);
     }
 
     const sirenLoop = this.loops.get('siren');
     if (sirenLoop) {
       const sirenTarget = (powerRestored && playing ? 0.2 : powerRestored ? 0.08 : 0.0) * speechDuck * ambScale;
-      sirenLoop.gain.gain.setTargetAtTime(sirenTarget, now, 0.3);
+      this.setTargetSmooth('siren', sirenLoop.gain.gain, sirenTarget, now, 0.3);
     }
 
     // Smoothly fade procedural fallbacks down once real samples are streaming
-    const droneTarget = hasDarkSample
+    // (and keep them silent in the menu while ambMenu is loading so keys don't clash)
+    const droneTarget = hasDarkSample || (inMenu && !this.menuFailed)
       ? 0.0
       : (playing
         ? 0.14 + danger * 0.16
         : inMenu
-        ? 0.095
+        ? 0.06
         : 0.07) * ambScale;
-    this.droneGain.gain.setTargetAtTime(droneTarget, now, 0.4);
+    this.setTargetSmooth('drone', this.droneGain.gain, droneTarget, now, 0.4);
 
     if (this.rumbleGain) {
       const rumbleTarget =
-        hasDarkSample || hasIndSample
+        hasDarkSample || hasIndSample || (inMenu && !this.menuFailed)
           ? 0.0
           : (playing
             ? 0.12 + danger * 0.08
             : inMenu
-            ? 0.085
+            ? 0.05
             : 0.06) * ambScale;
-      this.rumbleGain.gain.setTargetAtTime(rumbleTarget, now, 0.4);
+      this.setTargetSmooth('rumble', this.rumbleGain.gain, rumbleTarget, now, 0.4);
     }
 
     if (this.menuPadGain) {
-      this.menuPadGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.22 * ambScale : 0.0, now, 0.65);
+      this.setTargetSmooth(
+        'menuPad',
+        this.menuPadGain.gain,
+        inMenu && this.menuFailed ? 0.18 * ambScale : 0.0,
+        now,
+        0.55,
+      );
     }
     if (this.menuWindGain) {
-      this.menuWindGain.gain.setTargetAtTime(inMenu && !hasMenuSample ? 0.16 * ambScale : 0.0, now, 0.55);
+      this.setTargetSmooth(
+        'menuWind',
+        this.menuWindGain.gain,
+        inMenu && this.menuFailed ? 0.12 * ambScale : 0.0,
+        now,
+        0.55,
+      );
     }
 
     if (powerRestored && playing && !hasSirenSample) {
@@ -2912,6 +3097,9 @@ export class HorrorAudioEngine {
 
   public dispose() {
     this.disposed = true;
+    this.menuDesired = false;
+    this.menuToken++;
+    this.stopMenuSources(true);
     this.stopTapeVoice();
     this.stopCharacterVoice();
     this.stopPlayerFootsteps();
@@ -2943,6 +3131,15 @@ export class HorrorAudioEngine {
       ch.gain.disconnect();
     }
     this.loops.clear();
+    this.lastLoopTargets.clear();
+    if (this.menuBusGain) {
+      try {
+        this.menuBusGain.disconnect();
+      } catch {
+        // ignore
+      }
+      this.menuBusGain = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -2954,5 +3151,6 @@ export class HorrorAudioEngine {
     this.loading.clear();
     this.initialized = false;
     this.preloadStarted = false;
+    this.menuFailed = false;
   }
 }

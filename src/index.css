@@ -33,6 +33,12 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+button:focus-visible,
+input:focus-visible {
+  outline: 1.5px solid #c49650;
+  outline-offset: 2px;
+}
+
 .font-display {
   font-family: "Oswald", sans-serif;
 }

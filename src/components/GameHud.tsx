@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Flashlight, Pause, Volume2 } from 'lucide-react';
+import { Pause, Volume2 } from 'lucide-react';
+import { KeyPrompt, WasdPrompt, parseInteractionPrompt } from './KeyPrompt';
 import type { GameHudState, GameSettings } from '../game/types';
 
 interface GameHudProps {
@@ -91,9 +92,10 @@ export function GameHud({
             <button
               type="button"
               onClick={onSkipCutscene}
-              className="pointer-events-auto text-xs text-[#e6ddd0]/80 hover:text-white border-b border-white/25 hover:border-[#c49650] pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="pointer-events-auto flex items-center gap-1.5 text-xs text-[#e6ddd0]/85 hover:text-white border-b border-white/25 hover:border-[#c49650] pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Пропустить
+              {!isTouch && <KeyPrompt glyph="space" size={16} color="#c49650" />}
+              <span>Пропустить</span>
             </button>
           )}
         </div>
@@ -132,6 +134,10 @@ export function GameHud({
   if (hud.phase !== 'playing') return null;
 
   const shadowText = '0 1px 4px rgba(0,0,0,0.92)';
+  const batteryGlyph =
+    hud.battery < 20 ? 'battery_empty' : hud.battery < 60 ? 'battery_half' : 'battery_full';
+  const batteryColor = hud.battery < 20 ? '#d4493b' : hud.flashlightOn ? '#c49650' : '#737a80';
+  const parsedPrompt = hud.interactionPrompt ? parseInteractionPrompt(hud.interactionPrompt) : null;
 
   return (
     <div
@@ -293,7 +299,7 @@ export function GameHud({
           {isTouch && (
             <div className="flex flex-col gap-1 min-w-[82px]" style={{ textShadow: shadowText }}>
               <div className="flex items-center gap-1.5">
-                <Flashlight className="w-3 h-3 text-[#c49650] shrink-0" />
+                <KeyPrompt glyph={batteryGlyph} size={14} color={batteryColor} />
                 <div className="h-[2px] flex-1 bg-white/18 overflow-hidden">
                   <div
                     className="h-full"
@@ -333,11 +339,12 @@ export function GameHud({
               type="button"
               onClick={onShout}
               disabled={hud.hiding || hud.shoutCooldown > 0}
-              className="pointer-events-auto flex items-center gap-1.5 py-1 text-xs text-[#e6ddd0]/80 hover:text-white border-b border-transparent hover:border-[#c49650] disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="pointer-events-auto flex items-center gap-1.5 py-1 text-xs text-[#e6ddd0]/85 hover:text-white border-b border-transparent hover:border-[#c49650] disabled:opacity-35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               style={{ textShadow: shadowText }}
             >
               <Volume2 className="w-3.5 h-3.5 text-[#c49650]" />
-              <span>Крик (G)</span>
+              <span>Крик</span>
+              <KeyPrompt glyph="g" size={16} color="#c49650" />
             </button>
           )}
 
@@ -350,6 +357,7 @@ export function GameHud({
           >
             <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#c49650]" />
             {!isTouch && <span className="hidden sm:inline">Пауза</span>}
+            {!isTouch && <KeyPrompt glyph="esc" size={15} color="#8f969c" className="hidden sm:inline-block" />}
           </button>
         </div>
       </div>
@@ -369,17 +377,20 @@ export function GameHud({
           </div>
         )}
 
-        {hud.interactionPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && !isTouch && (
+        {parsedPrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && !isTouch && (
           <button
             type="button"
             onClick={onInteract}
-            className="pointer-events-auto mt-12 px-5 py-1.5 text-xs sm:text-sm font-medium text-[#e6ddd0] border-b border-[#c49650]/75 cursor-pointer"
+            className="pointer-events-auto mt-12 inline-flex items-center gap-2 px-5 py-1.5 text-xs sm:text-sm font-medium text-[#e6ddd0] border-b border-[#c49650]/75 hover:border-[#e6c484] transition-colors cursor-pointer"
             style={{
-              background: 'linear-gradient(to right, transparent, rgba(7,9,11,0.78) 22%, rgba(7,9,11,0.78) 78%, transparent)',
+              background: 'linear-gradient(to right, transparent, rgba(7,9,11,0.82) 18%, rgba(7,9,11,0.82) 82%, transparent)',
               textShadow: shadowText,
             }}
           >
-            {hud.interactionPrompt}
+            {parsedPrompt.glyph && (
+              <KeyPrompt glyph={parsedPrompt.glyph} size={22} color="#e6c484" />
+            )}
+            <span>{parsedPrompt.text}</span>
           </button>
         )}
 
@@ -391,21 +402,38 @@ export function GameHud({
               textShadow: shadowText,
             }}
           >
-            <span className="text-xs text-[#e6ddd0] text-center">
-              {hud.breathExhausted
-                ? 'Сорвал дыхание! Задыхается — он услышал'
-                : hud.breathRequired
-                ? hud.holdingBreath
-                  ? 'Дыхание задержано'
-                  : isTouch
-                  ? 'Он рядом — удерживайте «Дыхание»'
-                  : 'Он рядом — удерживайте Пробел'
-                : isTouch
-                ? 'В укрытии · удерживайте «Дыхание»'
-                : 'В укрытии · Пробел — затаить дыхание'}
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#e6ddd0] text-center">
+              {hud.breathExhausted ? (
+                'Сорвал дыхание! Задыхается — он услышал'
+              ) : hud.breathRequired ? (
+                hud.holdingBreath ? (
+                  'Дыхание задержано'
+                ) : isTouch ? (
+                  <>
+                    <KeyPrompt glyph="touch_hold" size={16} color="#d4493b" />
+                    <span>Он рядом — удерживайте «Дыхание»</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Он рядом — удерживайте</span>
+                    <KeyPrompt glyph="space" size={20} color="#e6c484" />
+                  </>
+                )
+              ) : isTouch ? (
+                <>
+                  <KeyPrompt glyph="touch_hold" size={15} color="#c49650" />
+                  <span>В укрытии · удерживайте «Дыхание»</span>
+                </>
+              ) : (
+                <>
+                  <span>В укрытии ·</span>
+                  <KeyPrompt glyph="space" size={18} color="#e6ddd0" />
+                  <span>затаить дыхание</span>
+                </>
+              )}
             </span>
             {typeof hud.lockerSuspicion === 'number' && hud.lockerSuspicion > 0 && (
-              <span className="text-[11px] font-mono-num uppercase tracking-wider text-[#d48b3b]">
+              <span className="text-[11px] font-mono-num tracking-wide text-[#d48b3b]">
                 {hud.lockerSuspicion >= 2
                   ? 'Он запомнил этот шкафчик'
                   : 'Он проверял здесь раньше'}
@@ -427,9 +455,10 @@ export function GameHud({
               <button
                 type="button"
                 onClick={onInteract}
-                className="mt-1 px-4 py-1.5 text-xs font-medium text-[#07090b] bg-[#e6ddd0] hover:bg-white transition-colors cursor-pointer"
+                className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-[#07090b] bg-[#e6ddd0] hover:bg-white transition-colors cursor-pointer"
               >
-                Выйти (E)
+                <KeyPrompt glyph="e_solid" size={16} color="#07090b" />
+                <span>Выйти</span>
               </button>
             )}
           </div>
@@ -437,10 +466,23 @@ export function GameHud({
 
         {!isTouch && !hud.pointerLocked && !hud.activeNote && !hud.mapExpanded && (
           <div
-            className="mt-6 text-xs text-[#e6ddd0]/70"
+            className="mt-6 inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-[#e6ddd0]/78"
             style={{ textShadow: shadowText }}
           >
-            Нажмите для обзора мышью · R — радар · T — Денис
+            <span className="inline-flex items-center gap-1">
+              <KeyPrompt glyph="mouse_move" size={17} color="#c49650" />
+              <span>Нажмите для обзора</span>
+            </span>
+            <span aria-hidden="true" className="text-[#8f969c]">·</span>
+            <span className="inline-flex items-center gap-1">
+              <KeyPrompt glyph="r" size={15} color="#e6ddd0" />
+              <span>радар</span>
+            </span>
+            <span aria-hidden="true" className="text-[#8f969c]">·</span>
+            <span className="inline-flex items-center gap-1">
+              <KeyPrompt glyph="t" size={15} color="#e6ddd0" />
+              <span>Денис</span>
+            </span>
           </div>
         )}
       </div>
@@ -465,20 +507,38 @@ export function GameHud({
 
           {!isTouch && settings.showKeyHints && (
             <div
-              className={`hidden lg:flex items-center gap-2.5 text-[11px] text-[#8f969c]/80 transition-opacity duration-150 ${hud.subtitle ? 'opacity-0' : 'opacity-100'}`}
+              className={`hidden lg:flex items-center gap-3 text-[11px] text-[#a3aaaf]/90 transition-opacity duration-150 ${hud.subtitle ? 'opacity-0' : 'opacity-100'}`}
               style={{ textShadow: shadowText }}
             >
-              <span>WASD</span>
-              <span aria-hidden="true">·</span>
-              <span>E действие</span>
-              <span aria-hidden="true">·</span>
-              <span>F фонарь</span>
-              <span aria-hidden="true">·</span>
-              <span>Q болт</span>
-              <span aria-hidden="true">·</span>
-              <span>R радар</span>
-              <span aria-hidden="true">·</span>
-              <span>T Денис</span>
+              <WasdPrompt size={15} color="#cfc7ba" />
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="e" size={16} color="#e6c484" />
+                <span>действие</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="f" size={16} color="#cfc7ba" />
+                <span>фонарь</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="q" size={16} color="#cfc7ba" />
+                <span>болт</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="c" size={16} color="#cfc7ba" />
+                <span>тихо</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="shift" size={16} color="#cfc7ba" />
+                <span>бег</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="r" size={16} color="#cfc7ba" />
+                <span>радар</span>
+              </span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                <KeyPrompt glyph="t" size={16} color="#cfc7ba" />
+                <span>Денис</span>
+              </span>
             </div>
           )}
         </div>
@@ -486,13 +546,13 @@ export function GameHud({
         {/* Minimal corner meters */}
         {!isTouch && (
           <div
-            className="flex flex-col gap-2.5 min-w-[144px] pb-1 shrink-0"
+            className="flex flex-col gap-2.5 min-w-[148px] pb-1 shrink-0"
             style={{ textShadow: shadowText }}
           >
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1.5 text-[#e6ddd0]/85">
-                  <Flashlight className="w-3 h-3 text-[#c49650]" />
+                  <KeyPrompt glyph={batteryGlyph} size={15} color={batteryColor} />
                   Фонарь
                 </span>
                 <span className={`font-mono-num ${hud.battery < 20 ? 'text-[#d4493b]' : 'text-[#8f969c]'}`}>
@@ -562,7 +622,14 @@ export function GameHud({
               <p className="text-sm leading-relaxed whitespace-pre-line text-[#2a241d]">
                 {hud.activeNote.body}
               </p>
-              <div className="mt-6 flex justify-end">
+              <div className="mt-6 flex items-center justify-end gap-3">
+                {!isTouch && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#5b503e]">
+                    <KeyPrompt glyph="esc" size={16} color="#5b503e" />
+                    <span>/</span>
+                    <KeyPrompt glyph="e" size={15} color="#5b503e" />
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={onCloseNote}

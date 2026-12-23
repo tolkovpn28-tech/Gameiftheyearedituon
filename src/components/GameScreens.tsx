@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, ENDING_META } from '../game/constants';
+import { KeyPrompt, WasdPrompt } from './KeyPrompt';
 import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality } from '../game/types';
 
 type SettingsTab = 'game' | 'controls' | 'graphics' | 'audio';
@@ -72,6 +73,20 @@ export function GameScreens({
       setShowSettings(false);
     }
   }, [hud.phase]);
+
+  // Allow Escape to close Settings modal instead of leaving it stuck open
+  useEffect(() => {
+    if (!showSettings) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.stopPropagation();
+        onUiSound?.('click');
+        setShowSettings(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [showSettings, onUiSound]);
 
   const handleSaveClick = () => {
     if (onSaveGame()) {
@@ -284,7 +299,10 @@ export function GameScreens({
               )}
 
               <div className="flex flex-col gap-2 pt-2 border-t border-[#e6ddd0]/10">
-                <span className="text-xs text-[#8f969c]">Режим приседания (C)</span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#8f969c]">
+                  <span>Режим приседания</span>
+                  <KeyPrompt glyph="c" size={16} color="#c49650" />
+                </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
                     { id: 'toggle', label: 'Переключение' },
@@ -311,7 +329,10 @@ export function GameScreens({
               </div>
 
               <div className="flex flex-col gap-2">
-                <span className="text-xs text-[#8f969c]">Режим бега (Shift)</span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#8f969c]">
+                  <span>Режим бега</span>
+                  <KeyPrompt glyph="shift" size={16} color="#c49650" />
+                </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
                     { id: 'hold', label: 'Удержание' },
@@ -365,6 +386,55 @@ export function GameScreens({
                   settings.dynamicFov,
                   () => onUpdateSettings({ ...settings, dynamicFov: !settings.dynamicFov }),
                 )}
+              </div>
+
+              <div className="flex flex-col gap-2.5 pt-3 border-t border-[#e6ddd0]/10">
+                <span className="text-xs text-[#8f969c]">Раскладка клавиш (ПК)</span>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-[#c7cbcf]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Движение</span>
+                    <WasdPrompt size={15} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Обзор</span>
+                    <KeyPrompt glyph="mouse_move" size={17} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Действие / шкаф</span>
+                    <KeyPrompt glyph="e" size={16} color="#c49650" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Фонарь</span>
+                    <KeyPrompt glyph="f" size={16} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Бросить болт</span>
+                    <KeyPrompt glyph="q" size={16} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Крик (приманка)</span>
+                    <KeyPrompt glyph="g" size={16} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Радар МД-13</span>
+                    <KeyPrompt glyph="r" size={16} color="#69b88a" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Цель: Денис</span>
+                    <KeyPrompt glyph="t" size={16} color="#d4493b" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Затаить дыхание</span>
+                    <KeyPrompt glyph="space" size={16} color="#e6ddd0" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Пауза / назад</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <KeyPrompt glyph="esc" size={16} color="#e6ddd0" />
+                      <KeyPrompt glyph="p" size={15} color="#8f969c" />
+                    </span>
+                  </div>
+                </div>
               </div>
             </>
           )}

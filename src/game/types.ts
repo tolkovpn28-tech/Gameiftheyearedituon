@@ -12,7 +12,7 @@ export type GamePhase =
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type DenisState = 'patrol' | 'investigate' | 'hunt' | 'search' | 'caught';
+export type DenisState = 'patrol' | 'investigate' | 'stalk' | 'vent' | 'hunt' | 'search' | 'caught';
 
 export type DenisForm = 'human' | 'monster';
 
@@ -254,6 +254,7 @@ export interface MapSnapshot {
   denisForm: DenisForm;
   denisState: DenisState;
   denisVisible: boolean;
+  denisInVent?: boolean;
   denisKilled: boolean;
   denisTrail: Array<{ x: number; z: number }>;
   powerRestored: boolean;
@@ -354,6 +355,9 @@ export interface GameHudState {
   gateOpen: boolean;
   denisForm: DenisForm;
   denisState: DenisState;
+  denisInVent?: boolean;
+  denisSuspicion?: number;
+  denisAdaptationTier?: 0 | 1 | 2 | 3;
   denisDistance: number;
   dangerLevel: number;
   noiseLevel: number;

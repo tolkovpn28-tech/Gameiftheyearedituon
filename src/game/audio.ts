@@ -2542,6 +2542,139 @@ export class HorrorAudioEngine {
     }
   }
 
+  /** Metallic overhead scrape + hollow duct thump when Denis crawls through ceiling vents. */
+  public playVentCrawl(prox = 0.7) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const level = Math.max(0.18, Math.min(0.9, prox));
+    const rev: AudioNode = this.reverbNode || master;
+    // Two staggered hollow sheet-metal duct bumps
+    for (const [delay, freq] of [[0, 92], [0.29, 76]] as const) {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.48, t + 0.22);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 210;
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(0.28 * level, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    }
+    if (this.noiseBuffer) {
+      const scrape = ctx.createBufferSource();
+      scrape.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(980, now + 0.06);
+      bp.frequency.linearRampToValueAtTime(420, now + 0.62);
+      bp.Q.value = 5.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + 0.06);
+      g.gain.linearRampToValueAtTime(0.14 * level, now + 0.24);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+      scrape.connect(bp);
+      bp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      scrape.start(now + 0.06);
+      scrape.stop(now + 0.72);
+    }
+  }
+
+  /** Heavy steel grate crash + booming floor landing when Denis drops out of a vent. */
+  public playVentDrop(prox = 0.8) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const level = Math.max(0.25, Math.min(1.0, prox));
+    const rev: AudioNode = this.reverbNode || master;
+    // Grate clang
+    for (const [freq, gain] of [[310, 0.22], [587, 0.14], [114, 0.36]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = freq < 150 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.42, now + 0.45);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = freq < 150 ? 280 : 1400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(gain * level, now + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      osc.start(now);
+      osc.stop(now + 0.6);
+    }
+    if (this.noiseBuffer) {
+      const crash = ctx.createBufferSource();
+      crash.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1850, now);
+      lp.frequency.exponentialRampToValueAtTime(220, now + 0.5);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(0.32 * level, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      crash.connect(lp);
+      lp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      crash.start(now);
+      crash.stop(now + 0.6);
+    }
+  }
+
+  /** Subtle rising Alien: Isolation tension bow/shriek when Denis pauses and spots a glimpse. */
+  public playSuspicionSting(strength = 0.7) {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    const level = Math.max(0.18, Math.min(0.85, strength));
+    const rev: AudioNode = this.reverbNode || master;
+    for (const [f0, f1, type] of [
+      [184, 212, 'sawtooth'],
+      [276, 304, 'triangle'],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.linearRampToValueAtTime(f1, now + 0.65);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(620, now);
+      bp.frequency.linearRampToValueAtTime(1180, now + 0.55);
+      bp.Q.value = 3.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11 * level, now + 0.22);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(master);
+      g.connect(rev);
+      osc.start(now);
+      osc.stop(now + 0.96);
+    }
+  }
+
   public playBulbPop() {
     const ctx = this.ctx;
     const master = this.masterGain;

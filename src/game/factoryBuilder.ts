@@ -342,6 +342,22 @@ export function buildFactoryScene(
     root.add(flange);
   };
 
+  // Load-time exact grounding helper (zero floating or sunk props after arbitrary rotation/scale!)
+  const _groundBox = new THREE.Box3();
+  const groundToY = (obj: THREE.Object3D, targetY: number) => {
+    obj.updateMatrixWorld(true);
+    _groundBox.setFromObject(obj);
+    if (!_groundBox.isEmpty()) {
+      obj.position.y += targetY - _groundBox.min.y;
+      obj.updateMatrixWorld(true);
+    }
+  };
+  const hasSolidWallBehind = (x: number, z: number, rotY: number, probe = 0.45) => {
+    const bx = x - Math.sin(rotY) * probe;
+    const bz = z - Math.cos(rotY) * probe;
+    return map.isSolidWorld(bx, bz, 0.06);
+  };
+
   // Helper: whisper-soft volumetric air haze ShaderMaterial (zero rigid paper-cone edges!)
   const makeVolumetricConeMat = (colorHex: number, peakOpacity: number): THREE.ShaderMaterial =>
     trackMat(
@@ -2240,22 +2256,25 @@ export function buildFactoryScene(
         tbClone.position.set(-0.58, 0.97, -0.1);
         tbClone.rotation.y = 0.14;
         wg.add(tbClone);
+        groundToY(tbClone, 0.97);
         registerCullable(tbClone, wx, wz, 28, 19);
       }
       const pwAsset = pack.models.pipe_wrench;
       if (pwAsset) {
         const pwClone = cloneNormalizedModel(pwAsset, 1.15);
-        pwClone.position.set(0.18, 0.995, 0.12);
+        pwClone.position.set(0.18, 0.97, 0.12);
         pwClone.rotation.set(Math.PI / 2, 0, 0.85);
         wg.add(pwClone);
+        groundToY(pwClone, 0.97);
         registerCullable(pwClone, wx, wz, 20, 13);
       }
       const hmAsset = pack.models.cross_pein_hammer;
       if (hmAsset) {
         const hmClone = cloneNormalizedModel(hmAsset, 1.25);
-        hmClone.position.set(0.45, 0.99, -0.18);
+        hmClone.position.set(0.45, 0.97, -0.18);
         hmClone.rotation.set(Math.PI / 2, 0, -0.45);
         wg.add(hmClone);
+        groundToY(hmClone, 0.97);
         registerCullable(hmClone, wx, wz, 20, 13);
       }
     });
@@ -3312,13 +3331,16 @@ export function buildFactoryScene(
       bot.position.set(p.x, 0, p.z);
       bot.rotation.y = ry;
       root.add(bot);
+      groundToY(bot, 0);
       registerCullable(bot, p.x, p.z, 38, 25);
-      // Stack a second slightly offset crate for authentic warehouse silhouette
+      // Stack a second slightly offset crate flush on top of bottom crate's exact max.y
       if (i % 2 === 0) {
+        _groundBox.setFromObject(bot);
         const top = cloneNormalizedModel(crateAsset, s * 0.92);
-        top.position.set(p.x + 0.04, h * s, p.z - 0.03);
+        top.position.set(p.x + 0.04, _groundBox.isEmpty() ? h * s : _groundBox.max.y, p.z - 0.03);
         top.rotation.y = ry + 0.22;
         root.add(top);
+        groundToY(top, _groundBox.isEmpty() ? h * s : _groundBox.max.y);
         registerCullable(top, p.x, p.z, 38, 25);
       }
     });
@@ -3526,30 +3548,34 @@ export function buildFactoryScene(
         tbClone.position.set(0.52, 0.955, -0.14);
         tbClone.rotation.y = -0.18;
         wg.add(tbClone);
+        groundToY(tbClone, 0.955);
         registerCullable(tbClone, p.x, p.z, 28, 19);
       }
       const pwAsset = pack.models.pipe_wrench;
       if (pwAsset) {
         const pwClone = cloneNormalizedModel(pwAsset, 1.2);
-        pwClone.position.set(-0.22, 0.985, 0.22);
+        pwClone.position.set(-0.22, 0.955, 0.22);
         pwClone.rotation.set(Math.PI / 2, 0, -0.62);
         wg.add(pwClone);
+        groundToY(pwClone, 0.955);
         registerCullable(pwClone, p.x, p.z, 20, 13);
       }
       const hmAsset = pack.models.cross_pein_hammer;
       if (hmAsset) {
         const hmClone = cloneNormalizedModel(hmAsset, 1.25);
-        hmClone.position.set(0.08, 0.98, -0.22);
+        hmClone.position.set(0.08, 0.955, -0.22);
         hmClone.rotation.set(Math.PI / 2, 0, 0.58);
         wg.add(hmClone);
+        groundToY(hmClone, 0.955);
         registerCullable(hmClone, p.x, p.z, 20, 13);
       }
       const cbAsset = pack.models.crowbar;
       if (cbAsset) {
         const cbClone = cloneNormalizedModel(cbAsset, 1.15);
-        cbClone.position.set(-0.55, 0.0, 0.54);
-        cbClone.rotation.set(-0.22, 0.28, 0.18);
+        cbClone.position.set(-0.55, 0.0, 0.52);
+        cbClone.rotation.set(-0.18, 0.28, 0.14);
         wg.add(cbClone);
+        groundToY(cbClone, 0);
         registerCullable(cbClone, p.x, p.z, 20, 13);
       }
     });
@@ -3596,13 +3622,14 @@ export function buildFactoryScene(
       tipped.position.set(p.x, 0, p.z);
       tipped.rotation.y = ry;
       const inner = cloneNormalizedModel(barrelAsset, s);
-      // Barrel height is ~0.93m, radius ~0.317m — lay flush on y=0
+      // Barrel height is ~0.93m, radius ~0.317m — lay strictly flush on y=0 via Box3 grounding
       const halfLen = (barrelAsset.size.y * s) * 0.5;
       const rad = (barrelAsset.size.x * s) * 0.5;
       inner.rotation.z = Math.PI / 2;
       inner.position.set(halfLen, rad, 0);
       tipped.add(inner);
       root.add(tipped);
+      groundToY(inner, 0);
       registerCullable(tipped, p.x, p.z, 34, 22);
     });
     addGroundShadow(p.x, p.z, 1.65, 1.35);
@@ -4052,8 +4079,8 @@ export function buildFactoryScene(
       tube.position.set(lf.x, lf.y + 0.22, lf.z);
       root.add(housing, reflector, tube);
 
-      // Clear glowing bulb halo synced to fixture state
-      baseHaloOpacity = 0.22;
+      // Clear glowing incandescent halo synced to fixture state (From The Darkness warm bloom feel)
+      baseHaloOpacity = 0.42;
       const haloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
@@ -4066,8 +4093,8 @@ export function buildFactoryScene(
       );
       haloMatRef = haloMat;
       const halo = new THREE.Sprite(haloMat);
-      halo.position.set(lf.x, lf.y + 0.18, lf.z);
-      halo.scale.set(3.4, 1.35, 1);
+      halo.position.set(lf.x, lf.y + 0.16, lf.z);
+      halo.scale.set(4.4, 1.95, 1);
       haloObjRef = halo;
       root.add(halo);
 
@@ -4076,17 +4103,17 @@ export function buildFactoryScene(
       addSuspensionRod(lf.x + 0.85, lf.z, lf.y + 0.42, ceilY, 0.025);
 
       // Visible soft light shaft under fixture synced to fixture state
-      baseConeOpacity = 0.062;
-      const coneH = Math.max(4.0, lf.y - 0.45);
+      baseConeOpacity = 0.105;
+      const coneH = Math.max(4.4, lf.y - 0.25);
       const coneMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = coneMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.85, coneH, 12, 1, true)), coneMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.35, coneH, 12, 1, true)), coneMat);
       cone.position.set(lf.x, lf.y + 0.2 - coneH * 0.5, lf.z);
       coneObjRef = cone;
       root.add(cone);
 
-      // Rich warm light pool resting flush on wet concrete floor below fixture
-      basePoolOpacity = 0.115;
+      // Rich warm incandescent light pool resting flush on wet concrete floor below fixture
+      basePoolOpacity = 0.24;
       const poolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
@@ -4101,7 +4128,7 @@ export function buildFactoryScene(
         }),
       );
       poolMatRef = poolMat;
-      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.8, 6.8)), poolMat);
+      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.6, 8.6)), poolMat);
       pool.rotation.x = -Math.PI / 2;
       pool.position.set(lf.x, 0.022, lf.z);
       poolObjRef = pool;
@@ -4115,7 +4142,7 @@ export function buildFactoryScene(
       // Rigid steel drop-pipe anchored directly to ceiling!
       addSuspensionRod(lf.x, lf.z, lf.y + 0.44, ceilY, 0.032);
 
-      baseHaloOpacity = 0.3;
+      baseHaloOpacity = 0.46;
       const eHaloMat = trackMat(
         new THREE.SpriteMaterial({
           map: mats.softParticleTex,
@@ -4129,20 +4156,20 @@ export function buildFactoryScene(
       haloMatRef = eHaloMat;
       const eHalo = new THREE.Sprite(eHaloMat);
       eHalo.position.set(lf.x, lf.y + 0.2, lf.z);
-      eHalo.scale.set(2.8, 2.8, 1);
+      eHalo.scale.set(3.5, 3.5, 1);
       haloObjRef = eHalo;
       root.add(eHalo);
 
-      baseConeOpacity = 0.072;
-      const coneH = 4.2;
+      baseConeOpacity = 0.115;
+      const coneH = 4.6;
       const eConeMat = makeVolumetricConeMat(lf.color, baseConeOpacity);
       coneMatRef = eConeMat;
-      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.75, coneH, 12, 1, true)), eConeMat);
+      const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.2, coneH, 12, 1, true)), eConeMat);
       cone.position.set(lf.x, lf.y + 0.18 - coneH * 0.5, lf.z);
       coneObjRef = cone;
       root.add(cone);
 
-      basePoolOpacity = 0.135;
+      basePoolOpacity = 0.24;
       const ePoolMat = trackMat(
         new THREE.MeshBasicMaterial({
           map: mats.softParticleTex,
@@ -4157,7 +4184,7 @@ export function buildFactoryScene(
         }),
       );
       poolMatRef = ePoolMat;
-      const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(6.8, 6.8)), ePoolMat);
+      const ePool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(8.2, 8.2)), ePoolMat);
       ePool.rotation.x = -Math.PI / 2;
       ePool.position.set(lf.x, 0.022, lf.z);
       poolObjRef = ePool;
@@ -8389,9 +8416,10 @@ export function buildFactoryScene(
           const pwAsset = pack.models.pipe_wrench;
           if (pwAsset) {
             const pw = cloneNormalizedModel(pwAsset, 1.2);
-            pw.position.set(wx + Math.cos(ry) * 0.38, 0.025, wz - Math.sin(ry) * 0.38);
+            pw.position.set(wx + Math.cos(ry) * 0.38, 0, wz - Math.sin(ry) * 0.38);
             pw.rotation.set(Math.PI / 2, 0, ry + 0.95);
             root.add(pw);
+            groundToY(pw, 0);
             registerCullable(pw, wx, wz, 19, 13);
           }
         }
@@ -8483,32 +8511,34 @@ export function buildFactoryScene(
         });
       }
 
-      // Heavy sledgehammer leaning right against the side of the utility cabinet
+      // Heavy sledgehammer grounded cleanly flat beside the utility cabinet (never hovering diagonally!)
       const shPos = localToWorld(p.x, p.z, rotY, (hx + 0.14) * cartOffsetSign, 0.22);
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.sledgehammer;
         if (!asset) return;
         const sh = cloneNormalizedModel(asset, 1.12);
         sh.position.set(shPos.x, 0, shPos.z);
-        sh.rotation.set(0.22, rotY + 0.2 * cartOffsetSign, -0.14 * cartOffsetSign);
+        sh.rotation.set(Math.PI / 2, 0, rotY + 0.28 * cartOffsetSign);
         root.add(sh);
+        groundToY(sh, 0);
         registerCullable(sh, shPos.x, shPos.z, 22, 14);
       });
 
-      // Small cross-pein hammer resting beside the cabinet edge
+      // Small cross-pein hammer resting strictly flush on the concrete floor beside the cabinet
       const hmPos = localToWorld(p.x, p.z, rotY, 0.15 * cartOffsetSign, 0.52);
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.cross_pein_hammer;
         if (!asset) return;
         const hm = cloneNormalizedModel(asset, 1.25);
-        hm.position.set(hmPos.x, 0.02, hmPos.z);
+        hm.position.set(hmPos.x, 0, hmPos.z);
         hm.rotation.set(Math.PI / 2, 0, rotY + 0.65);
         root.add(hm);
+        groundToY(hm, 0);
         registerCullable(hm, hmPos.x, hmPos.z, 19, 13);
       });
     };
 
-    // Vignette 3: Warehouse Pallet Bay (paired/stacked wooden crates + flanking oil drum + leaning crowbar)
+    // Vignette 3: Warehouse Pallet Bay (paired/stacked wooden crates + flanking oil drum + grounded crowbar)
     const addCrateStorageBay = (
       cx: number,
       cz: number,
@@ -8530,12 +8560,16 @@ export function buildFactoryScene(
         bot.position.set(p.x, 0, p.z);
         bot.rotation.y = rotY;
         root.add(bot);
+        groundToY(bot, 0);
         registerCullable(bot, p.x, p.z, 36, 24);
         if (stacked) {
+          _groundBox.setFromObject(bot);
+          const topY = _groundBox.isEmpty() ? asset.size.y * scale : _groundBox.max.y;
           const top = cloneNormalizedModel(asset, scale * 0.92);
-          top.position.set(p.x + 0.04, asset.size.y * scale, p.z - 0.02);
+          top.position.set(p.x + 0.04, topY, p.z - 0.02);
           top.rotation.y = rotY + 0.16;
           root.add(top);
+          groundToY(top, topY);
           registerCullable(top, p.x, p.z, 36, 24);
         }
       });
@@ -8543,14 +8577,15 @@ export function buildFactoryScene(
         const dPos = localToWorld(p.x, p.z, rotY, hx + 0.48, 0.05);
         placeBarrel(dPos.x, dPos.z, rotY + 0.5, 1.06);
       }
-      const cbPos = localToWorld(p.x, p.z, rotY, -(hx + 0.18), 0.18);
+      const cbPos = localToWorld(p.x, p.z, rotY, -(hx + 0.22), 0.18);
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.crowbar;
         if (!asset) return;
         const cb = cloneNormalizedModel(asset, 1.18);
         cb.position.set(cbPos.x, 0, cbPos.z);
-        cb.rotation.set(-0.24, rotY + 0.35, 0.12);
+        cb.rotation.set(Math.PI / 2, 0, rotY + 0.35);
         root.add(cb);
+        groundToY(cb, 0);
         registerCullable(cb, cbPos.x, cbPos.z, 20, 13);
       });
     };
@@ -8740,6 +8775,7 @@ export function buildFactoryScene(
       { x: 42.5 * CELL_SIZE + 0.04, z: 26.2 * CELL_SIZE, y: 1.58, rotY: Math.PI / 2 },
     ];
     for (const pbDef of extraPowerBoxes) {
+      if (!hasSolidWallBehind(pbDef.x, pbDef.z, pbDef.rotY, 0.45)) continue;
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.power_box;
         if (!asset) return;
@@ -8757,7 +8793,7 @@ export function buildFactoryScene(
       });
     }
 
-    // Industrial Caged Bulkhead Wall Lamps mounted intentionally above bays, doors & corridors
+    // Industrial Caged Bulkhead Wall Lamps mounted ONLY on verified solid walls — emitting real warm tungsten light!
     const wallLampSpots: Array<{ x: number; z: number; y: number; rotY: number }> = [
       { x: 10.5 * CELL_SIZE + 0.02, z: 28.8 * CELL_SIZE, y: 3.15, rotY: Math.PI / 2 },
       { x: 18.5 * CELL_SIZE - 0.02, z: 28.8 * CELL_SIZE, y: 3.15, rotY: -Math.PI / 2 },
@@ -8779,6 +8815,61 @@ export function buildFactoryScene(
       { x: 59.5 * CELL_SIZE, z: 27.5 * CELL_SIZE - 0.02, y: 2.95, rotY: Math.PI },
     ];
     for (const wl of wallLampSpots) {
+      if (!hasSolidWallBehind(wl.x, wl.z, wl.rotY, 0.45)) continue;
+      // Add subtle warm incandescent sconce halo + floor bounce pool + live PointLight entry!
+      const lx = wl.x + Math.sin(wl.rotY) * 0.52;
+      const lz = wl.z + Math.cos(wl.rotY) * 0.52;
+      const sconceColor = 0xffd28c;
+      const haloMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: mats.softParticleTex,
+          color: 0xffdfab,
+          transparent: true,
+          opacity: 0.46,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.set(lx, wl.y - 0.04, lz);
+      halo.scale.set(3.2, 3.2, 1);
+      root.add(halo);
+      const poolMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: mats.softParticleTex,
+          color: sconceColor,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+      );
+      const pool = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.6, 5.6)), poolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(lx + Math.sin(wl.rotY) * 1.15, 0.024, lz + Math.cos(wl.rotY) * 1.15);
+      root.add(pool);
+      animatedLights.push({
+        x: lx,
+        y: wl.y - 0.08,
+        z: lz,
+        color: sconceColor,
+        distance: 15.5,
+        currentIntensity: 14.5,
+        currentColor: sconceColor,
+        haloMat,
+        poolMat,
+        haloObj: halo,
+        poolObj: pool,
+        baseHaloOpacity: 0.46,
+        basePoolOpacity: 0.22,
+        kind: 'fluorescent',
+        baseIntensity: 14.5,
+        flickerSpeed: 0,
+        flickerSeed: wl.x * 0.17 + wl.z * 0.13,
+      });
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.industrial_wall_lamp;
         if (!asset) return;
@@ -8790,7 +8881,7 @@ export function buildFactoryScene(
       });
     }
 
-    // Gooseneck Industrial Street Lamps flanking the Exterior Gate Portal & Main Hall
+    // Gooseneck Industrial Street Lamps flanking the Exterior Gate Portal ONLY (skip floating open-hall spots!)
     const streetLampSpots: Array<{ x: number; z: number; y: number; rotY: number }> = [
       { x: map.gate.x - 7.62, z: map.gate.z + 15.8, y: 4.35, rotY: Math.PI / 2 },
       { x: map.gate.x + 7.62, z: map.gate.z + 15.8, y: 4.35, rotY: -Math.PI / 2 },
@@ -8800,6 +8891,7 @@ export function buildFactoryScene(
       { x: 18.5 * CELL_SIZE - 0.04, z: 16.5 * CELL_SIZE, y: 5.85, rotY: -Math.PI / 2 },
     ];
     for (const sl of streetLampSpots) {
+      if (!hasSolidWallBehind(sl.x, sl.z, sl.rotY, 0.45)) continue;
       modelUpgradeHooks.push((pack) => {
         const asset = pack.models.street_lamp;
         if (!asset) return;

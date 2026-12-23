@@ -756,11 +756,25 @@ export function GameScreens({
             className="absolute inset-0 h-full w-full"
             style={{
               opacity: Math.min(0.92, 0.32 + slap * 0.62) * (1 - blackout * 0.65),
-              filter: 'drop-shadow(0 0 4px rgba(255,140,120,0.55))',
             }}
           >
             <g
-              stroke="rgba(255,244,236,0.88)"
+              stroke="rgba(255,112,92,0.42)"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M365 256 L220 120 L110 72 L18 14" strokeWidth="6.2" />
+              <path d="M365 256 L176 232 L68 248 L-10 282" strokeWidth="5.8" />
+              <path d="M365 256 L248 378 L164 470 L108 564" strokeWidth="5.6" />
+              <path d="M365 256 L496 318 L636 422 L788 566" strokeWidth="6.4" />
+              <path d="M365 256 L544 196 L728 112 L942 -8" strokeWidth="6.0" />
+              <path d="M365 256 L418 124 L436 0" strokeWidth="5.4" />
+              <path d="M365 256 L618 272 L812 246 L1008 268" strokeWidth="5.8" />
+              <path d="M365 256 L312 426 L296 568" strokeWidth="5.2" />
+            </g>
+            <g
+              stroke="rgba(255,244,236,0.9)"
               fill="none"
               strokeLinecap="round"
               strokeLinejoin="round"

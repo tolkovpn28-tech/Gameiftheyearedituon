@@ -23,6 +23,7 @@ export interface DenisRig {
     enraged: boolean,
     lunge: number,
     scareTime?: number,
+    stalking?: boolean,
   ) => void;
   dispose: () => void;
 }
@@ -1505,6 +1506,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     enraged: boolean,
     lunge: number,
     scareTime?: number,
+    stalking = false,
   ) => {
     if (isDefeated) {
       return;
@@ -1656,21 +1658,29 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       const bob =
         Math.abs(Math.cos(phase)) * (0.085 + transformAmt * 0.05) * moveFactor + breathe;
       body.position.y = bob + (isScare ? Math.sin(time * 44) * 0.045 : 0);
-      body.rotation.x = (chasing ? 0.24 : 0.08) + transformAmt * 0.16 + lunge * (isScare ? 0.3 : 0.22);
+      body.rotation.x = (chasing ? 0.24 : stalking ? 0.21 : 0.08) + transformAmt * 0.16 + lunge * (isScare ? 0.3 : 0.22);
       body.rotation.y = 0;
       body.rotation.z = isScare
         ? Math.sin(time * 39) * 0.09
         : Math.sin(phase) * (0.045 + transformAmt * 0.04) * moveFactor;
 
-      // Keep Denis's face locked tightly toward camera during jumpscare with tense predatory micro-tremor
-      head.rotation.x = isScare ? Math.sin(time * 42) * 0.055 - 0.02 : 0;
+      // Keep Denis's face locked tightly toward camera during jumpscare or stalk stare with predatory tilt
+      head.rotation.x = isScare
+        ? Math.sin(time * 42) * 0.055 - 0.02
+        : stalking
+        ? -0.09 + Math.sin(time * 4.5) * 0.02
+        : 0;
       head.rotation.z = isScare
         ? Math.sin(time * 36) * 0.1 + Math.cos(time * 21) * 0.045
+        : stalking
+        ? 0.24 + Math.sin(time * 2.4) * 0.04
         : transformAmt < 0.5
         ? Math.sin(time * 2.8) * 0.22
         : Math.sin(time * 9.5) * 0.14;
       head.rotation.y = isScare
         ? Math.sin(time * 33) * 0.08 + Math.cos(time * 19) * 0.035
+        : stalking
+        ? Math.sin(time * 5.2) * 0.03
         : chasing
         ? Math.sin(time * 14) * 0.06
         : Math.sin(time * 1.8) * 0.4;
@@ -1680,10 +1690,12 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
         ? 0.78 + Math.sin(time * 42) * 0.1
         : chasing
         ? 0.32 + Math.sin(time * 10) * 0.06
+        : stalking
+        ? 0.2 + Math.sin(time * 6) * 0.03
         : 0.08 + Math.sin(time * 2.5) * 0.03;
       jawGroup.rotation.x = isScare
         ? 0.94 + Math.sin(time * 38) * 0.12
-        : 0.48 + (chasing ? 0.42 : 0.12) + Math.sin(time * 12) * 0.08;
+        : 0.48 + (chasing ? 0.42 : stalking ? 0.28 : 0.12) + Math.sin(time * 12) * 0.08;
     }
 
     // Controlled menacing ember glint (never blasts whitebloom over eyes & sculpted cheeks!)

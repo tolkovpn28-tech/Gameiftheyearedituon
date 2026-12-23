@@ -336,6 +336,9 @@ export function createPlayerBody(): PlayerBodyRig {
   const _rightPalmNormal = new THREE.Vector3();
   const _leftFingersDir = new THREE.Vector3();
   const _leftPalmNormal = new THREE.Vector3();
+  const _flRight = new THREE.Vector3();
+  const _flUp = new THREE.Vector3();
+  const _flLocalQ = new THREE.Quaternion();
   const _armIK: SanyaArmIKTargets = {};
 
   // --- TORSO (starts below collarbone so nothing clips the camera when looking forward) ---
@@ -1261,8 +1264,8 @@ export function createPlayerBody(): PlayerBodyRig {
         _armIK.rightWristRoot = _rightWristTarget;
       } else if (flashlightDeploy > 0.03) {
         _rightWristTarget.set(
-          0.23 + bobX + flHideEase * 0.06,
-          1.495 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
+          0.265 + bobX + flHideEase * 0.06,
+          1.435 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
           -0.315 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.rightWristRoot = _rightWristTarget;
@@ -1272,37 +1275,58 @@ export function createPlayerBody(): PlayerBodyRig {
         heldBolt.visible = false;
       }
 
-      // Right hand orientation: overhand/patrol fist wrapping naturally OVER the flashlight barrel
-      // (+Y fingers curl around +X directly into +Z palm!)
-      _rightFingersDir.set(-0.22, 0.86 + pitchFollow * 0.18, -0.46).normalize();
-      _rightPalmNormal.set(-0.90, 0.34, 0.26).normalize();
+      // Compute flashlight orientation first so Billy's right hand locks mathematically onto the barrel axis!
+      const flPitch =
+        0.05 +
+        THREE.MathUtils.clamp(pitch * 0.42, -0.32, 0.36) +
+        (sprinting ? -0.14 : 0) +
+        Math.sin(bobPhase) * 0.025 * moveFactor;
+      const flYaw = 0.16 + bobX * 0.9;
+      const flRoll = 0.02;
+      flGroup.rotation.set(flPitch, flYaw, flRoll);
+      _flLocalQ.setFromEuler(flGroup.rotation);
+      _flRight.set(1, 0, 0).applyQuaternion(_flLocalQ);
+      _flUp.set(0, 1, 0).applyQuaternion(_flLocalQ);
+
+      // Right-hand patrol grip: +Y (fingers) wraps UP-LEFT over the barrel, +Z (palm) presses LEFT-DOWN into the grip,
+      // and +X (= Y × Z) aligns straight along the flashlight barrel axis so the fist never detaches!
+      _rightFingersDir
+        .set(0, 0, 0)
+        .addScaledVector(_flUp, 0.88)
+        .addScaledVector(_flRight, -0.47)
+        .normalize();
+      _rightPalmNormal
+        .set(0, 0, 0)
+        .addScaledVector(_flRight, -0.88)
+        .addScaledVector(_flUp, -0.47)
+        .normalize();
       _armIK.rightFingersDirRoot = _rightFingersDir;
       _armIK.rightPalmNormalRoot = _rightPalmNormal;
 
-      // Left wrist IK target: raised cleanly higher so the entire CRT «МД-13» screen is easy to read on phones
+      // Left wrist IK target: comfortably lower-left to frame the enlarged CRT «МД-13» screen cleanly
       if (radarDeploy > 0.03) {
         _leftWristTarget.set(
-          -0.215 + bobX * 0.7 - radHideEase * 0.06,
-          1.535 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
-          -0.335 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          -0.21 + bobX * 0.7 - radHideEase * 0.06,
+          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
+          -0.33 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
         _armIK.leftWristRoot = null;
       }
 
-      // Left hand orientation: flat palm bracing the BACK casing of «МД-13», fingers angled cleanly behind (zero top clipping!)
-      _leftFingersDir.set(0.26, 0.88, -0.38 - pitchFollow * 0.18).normalize();
-      _leftPalmNormal.set(0.28, 0.24, 0.93).normalize();
+      // Left hand orientation: palm angled forward/up cradling the rear housing from underneath/side so zero fingers poke past the top bezel!
+      _leftFingersDir.set(0.32, 0.72, -0.61 - pitchFollow * 0.12).normalize();
+      _leftPalmNormal.set(0.24, 0.34, 0.91).normalize();
       _armIK.leftFingersDirRoot = _leftFingersDir;
       _armIK.leftPalmNormalRoot = _leftPalmNormal;
 
-      _rightPole.set(0.42, Math.max(0.42, 1.14 - crouchDrop * 0.78), 0.08);
-      _leftPole.set(-0.42, Math.max(0.42, 1.16 - crouchDrop * 0.78), 0.08);
+      _rightPole.set(0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
+      _leftPole.set(-0.42, Math.max(0.42, 1.14 - crouchDrop * 0.78), 0.08);
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
-      _armIK.rightGripCurl = throwing ? 1.08 : 0.92;
-      _armIK.leftGripCurl = 0.06;
+      _armIK.rightGripCurl = throwing ? 1.08 : 0.96;
+      _armIK.leftGripCurl = 0.24;
 
       // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
       sanyaRigCtrl.applyPose(
@@ -1322,7 +1346,7 @@ export function createPlayerBody(): PlayerBodyRig {
       root.updateMatrixWorld(true);
       root.getWorldQuaternion(_rootWorldQInv).invert();
 
-      // Seat heavy Soviet flashlight barrel snugly inside Billy's curled right palm cavity
+      // Seat heavy Soviet flashlight barrel dead-center inside Billy's curled right palm cavity
       flGroup.visible = !throwing && flashlightDeploy > 0.03;
       if (
         flGroup.visible &&
@@ -1335,20 +1359,15 @@ export function createPlayerBody(): PlayerBodyRig {
         _handAxisX.set(1, 0, 0).applyQuaternion(_handLocalQ);
         _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
         _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
-        flGroup.scale.setScalar(0.94);
+        flGroup.scale.setScalar(1.0);
         flGroup.position
           .copy(_propLocal)
-          .addScaledVector(_handAxisY, 0.068)
-          .addScaledVector(_handAxisZ, 0.030)
-          .addScaledVector(_handAxisX, -0.008);
-        flGroup.rotation.set(
-          0.04 + THREE.MathUtils.clamp(pitch * 0.42, -0.32, 0.36) + (sprinting ? -0.14 : 0) + Math.sin(bobPhase) * 0.025 * moveFactor,
-          0.20 + bobX * 0.9,
-          0.02,
-        );
+          .addScaledVector(_handAxisY, 0.096)
+          .addScaledVector(_handAxisZ, 0.022)
+          .addScaledVector(_handAxisX, 0.014);
       }
 
-      // Rest live Soviet CRT radar «МД-13» cleanly against Billy's flat left palm center (zero clipping through top!)
+      // Seat enlarged Soviet CRT radar «МД-13» flush against Billy's cupped left palm (zero top/screen clipping!)
       radarPropGroup.visible = radarDeploy > 0.03;
       if (
         radarPropGroup.visible &&
@@ -1358,21 +1377,23 @@ export function createPlayerBody(): PlayerBodyRig {
         _propLocal.copy(_handWorld);
         root.worldToLocal(_propLocal);
         _handLocalQ.copy(_rootWorldQInv).multiply(_handWorldQ);
+        _handAxisX.set(1, 0, 0).applyQuaternion(_handLocalQ);
         _handAxisY.set(0, 1, 0).applyQuaternion(_handLocalQ);
         _handAxisZ.set(0, 0, 1).applyQuaternion(_handLocalQ);
-        const rScale = 0.80;
+        const rScale = 0.90;
         radarPropGroup.scale.setScalar(rScale);
         radarPropGroup.rotation.set(
           -0.14 + THREE.MathUtils.clamp(pitch * 0.3, -0.2, 0.2) - (sprinting ? 0.1 : 0) + Math.sin(bobPhase) * 0.018 * moveFactor,
           0.28 - bobX * 0.7,
           -0.02,
         );
-        // Offset by radarBody's local center (0.015, 0.015, -0.015) so the casing backplate sits flush in front of the palm!
+        // Offset by radarBody's local center (0.015, 0.015, -0.015) so the casing backplate rests flush on the palm!
         _propOffset.set(0.015 * rScale, 0.015 * rScale, -0.015 * rScale).applyEuler(radarPropGroup.rotation);
         radarPropGroup.position
           .copy(_propLocal)
-          .addScaledVector(_handAxisY, 0.082)
-          .addScaledVector(_handAxisZ, 0.038)
+          .addScaledVector(_handAxisY, 0.102)
+          .addScaledVector(_handAxisZ, 0.046)
+          .addScaledVector(_handAxisX, 0.014)
           .sub(_propOffset);
       }
 

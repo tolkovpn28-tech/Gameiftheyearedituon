@@ -2097,7 +2097,11 @@ export function RadarAndMap({
                     <span className={mapData.denisState === 'hunt' ? 'text-[#ff786e]' : 'text-[#e29f96]'}>
                       {mapData.denisForm === 'monster' ? 'МОНСТР' : 'ДЕНИС'}: {denisDistM} м (
                       {mapData.denisState === 'hunt'
-                        ? 'ПОГОНЯ'
+                        ? 'ОХОТА'
+                        : mapData.denisState === 'stalk'
+                        ? 'ВЫСЛЕЖИВАЕТ'
+                        : mapData.denisState === 'vent'
+                        ? 'ВЕНТИЛЯЦИЯ'
                         : mapData.denisState === 'search' || mapData.denisState === 'investigate'
                         ? 'ПОИСК'
                         : 'ПАТРУЛЬ'}

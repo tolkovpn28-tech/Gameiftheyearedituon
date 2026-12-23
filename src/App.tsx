@@ -290,6 +290,26 @@ export default function App() {
       {/* Subtle screen vignette */}
       <div className="horror-vignette pointer-events-none fixed inset-0 z-10" />
 
+      {/* Mobile-compatible visual style filter overlay (desktop uses WebGL HorrorPostShader directly) */}
+      {settings.visualStyle !== 'clean' && typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0) && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 z-[11] overflow-hidden ${
+            settings.visualStyle === 'retro_ps1'
+              ? 'cam-filter-retro-grade'
+              : 'cam-filter-bodycam-grade'
+          }`}
+        >
+          <div
+            className="cam-filter-grain pointer-events-none fixed"
+            style={{ opacity: settings.visualStyle === 'retro_ps1' ? 0.34 : 0.22 }}
+          />
+          {settings.visualStyle === 'retro_ps1' && (
+            <div className="cam-filter-trackbar pointer-events-none fixed inset-x-0 top-0" />
+          )}
+        </div>
+      )}
+
       {/* Gameplay HUD & Cutscene overlay */}
       <GameHud
         hud={hud}

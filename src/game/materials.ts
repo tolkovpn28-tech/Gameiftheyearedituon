@@ -247,7 +247,7 @@ export function createFactoryMaterials(
   isTouchHardware = false,
 ): FactoryMaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(16, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(8, maxAniso) : Math.min(16, maxAniso);
 
   const floorTex = createWetConcreteTextures(anisotropy);
   const asphaltTex = createWetAsphaltTextures(anisotropy);
@@ -347,11 +347,11 @@ export function createFactoryMaterials(
   const floor = new THREE.MeshStandardMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(0.36, 0.36),
+    normalScale: new THREE.Vector2(0.78, 0.78),
     roughnessMap: floorTex.roughnessMap,
     roughness: 1.0,
     metalness: 0.04,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.58,
   });
   applyWetFloorShader(floor, 'ind_wet_floor_v8', 0.54);
 

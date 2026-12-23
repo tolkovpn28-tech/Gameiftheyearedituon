@@ -957,8 +957,8 @@ export class FactoryGameEngine {
     const dpr = window.devicePixelRatio || 1;
     const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25);
     if (this.isTouchHardware) {
-      const base = this.settings.quality === 'low' ? 0.62 : this.settings.quality === 'medium' ? 0.72 : 0.85;
-      return Math.min(1.1, Math.max(0.45, Math.min(base, dpr) * scale));
+      const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.94 : 1.12;
+      return Math.min(1.35, Math.max(0.55, Math.min(base, dpr) * scale));
     }
     const base = this.settings.quality === 'low' ? 0.85 : this.settings.quality === 'medium' ? 1.0 : 1.18;
     return Math.min(1.5, Math.max(0.45, Math.min(base, dpr) * scale));

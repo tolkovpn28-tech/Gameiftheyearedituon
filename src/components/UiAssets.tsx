@@ -319,6 +319,7 @@ export function PsxConfirmDialog({
 
 interface CrtLoadingMonitorProps {
   ready: boolean;
+  progress: number;
   phaseText: string;
 }
 
@@ -326,22 +327,29 @@ interface CrtLoadingMonitorProps {
  * Real uploaded CRT monitor bezel (`screen__4`) hosting a live segmented
  * Russian loading progress display aligned strictly inside the glass aperture.
  */
-export function CrtLoadingMonitor({ ready, phaseText }: CrtLoadingMonitorProps) {
-  const [step, setStep] = useState(2);
+export function CrtLoadingMonitor({ ready, progress, phaseText }: CrtLoadingMonitorProps) {
+  const [displayPct, setDisplayPct] = useState(() => Math.max(4, Math.min(100, Math.round(progress))));
 
   useEffect(() => {
     if (ready) {
-      setStep(14);
+      setDisplayPct(100);
       return;
     }
+    const target = Math.max(4, Math.min(99, Math.round(progress)));
+    setDisplayPct((prev) => (target > prev ? target : prev));
+    // Gentle micro-advance while an async stage runs so the bar always feels alive
     const id = window.setInterval(() => {
-      setStep((prev) => (prev < 11 ? prev + 1 : 11));
-    }, 260);
+      setDisplayPct((prev) => {
+        const cap = Math.min(96, target + 10);
+        return prev < cap ? prev + 1 : prev;
+      });
+    }, 180);
     return () => window.clearInterval(id);
-  }, [ready]);
+  }, [ready, progress]);
 
   const totalSegments = 14;
-  const pct = ready ? 100 : Math.min(92, Math.round((step / totalSegments) * 100));
+  const pct = ready ? 100 : displayPct;
+  const filledCount = ready ? totalSegments : Math.max(1, Math.round((pct / 100) * totalSegments));
 
   return (
     <div className="relative w-[min(92vw,520px)] aspect-square select-none">
@@ -367,14 +375,26 @@ export function CrtLoadingMonitor({ ready, phaseText }: CrtLoadingMonitorProps) 
           boxShadow: 'inset 0 0 36px rgba(0, 0, 0, 0.86), inset 0 0 10px rgba(98, 224, 98, 0.16)',
         }}
       >
+        {/* GPU-composited phosphor scan sweep (stays smooth even during WebGL shader compile) */}
+        {!ready && (
+          <div
+            aria-hidden="true"
+            className="crt-scan-sweep pointer-events-none absolute inset-x-0 top-0 h-[28%]"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(126,240,112,0) 0%, rgba(126,240,112,0.12) 50%, rgba(126,240,112,0) 100%)',
+            }}
+          />
+        )}
+
         {/* Top CRT line */}
-        <div className="w-full flex items-center justify-between text-[10px] sm:text-[11px] font-mono-num text-[#7fd97a]/80 tracking-wider">
+        <div className="relative z-10 w-full flex items-center justify-between text-[10px] sm:text-[11px] font-mono-num text-[#7fd97a]/80 tracking-wider">
           <span>ТЕРМИНАЛ КИПиА-04</span>
           <span>24.10.2007 · 03:17</span>
         </div>
 
         {/* Center title + segmented phosphor progress bar */}
-        <div className="w-full flex flex-col items-center gap-3 sm:gap-4 my-auto">
+        <div className="relative z-10 w-full flex flex-col items-center gap-3 sm:gap-4 my-auto">
           <div className="text-center">
             <h1
               className="font-display text-3xl sm:text-4xl tracking-tight text-[#d8f6d2] leading-none"
@@ -388,19 +408,22 @@ export function CrtLoadingMonitor({ ready, phaseText }: CrtLoadingMonitorProps) 
           </div>
 
           <div
-            className="w-full max-w-[310px] p-1.5 border border-[#74df6c]/75"
+            className="relative w-full max-w-[310px] p-1.5 border border-[#74df6c]/75 overflow-hidden"
             style={{
               backgroundColor: 'rgba(4, 16, 6, 0.88)',
               boxShadow: '0 0 14px rgba(102, 232, 92, 0.25), inset 0 0 10px rgba(102, 232, 92, 0.12)',
             }}
           >
-            <div className="grid grid-cols-14 gap-1 h-4 sm:h-5">
+            <div
+              className="grid gap-1 h-4 sm:h-5"
+              style={{ gridTemplateColumns: `repeat(${totalSegments}, minmax(0, 1fr))` }}
+            >
               {Array.from({ length: totalSegments }).map((_, idx) => {
-                const filled = ready || idx < step;
+                const filled = idx < filledCount;
                 return (
                   <div
                     key={idx}
-                    className="h-full transition-opacity duration-150"
+                    className="h-full transition-colors duration-200"
                     style={{
                       backgroundColor: filled ? '#7ef070' : 'rgba(116, 223, 108, 0.12)',
                       boxShadow: filled ? '0 0 8px rgba(126, 240, 112, 0.65)' : 'none',
@@ -409,6 +432,16 @@ export function CrtLoadingMonitor({ ready, phaseText }: CrtLoadingMonitorProps) 
                 );
               })}
             </div>
+            {!ready && (
+              <div
+                aria-hidden="true"
+                className="crt-bar-shimmer pointer-events-none absolute inset-y-0 left-0 w-[36%]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(210,255,205,0.28) 50%, rgba(255,255,255,0) 100%)',
+                }}
+              />
+            )}
           </div>
 
           <div className="w-full max-w-[310px] flex items-center justify-between gap-2 text-[11px] font-mono-num text-[#98ee8f]/90">
@@ -418,7 +451,7 @@ export function CrtLoadingMonitor({ ready, phaseText }: CrtLoadingMonitorProps) 
         </div>
 
         {/* Bottom CRT line */}
-        <div className="w-full flex items-center justify-between text-[10px] font-mono-num text-[#7fd97a]/55">
+        <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-mono-num text-[#7fd97a]/55">
           <span>НОЧНАЯ СМЕНА</span>
           <span>КОРПУС 1–3</span>
         </div>

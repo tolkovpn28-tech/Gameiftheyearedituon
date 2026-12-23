@@ -393,4 +393,9 @@ export interface GameHudState {
   fps: number;
   lensFog: number;
   isSoftwareGl: boolean;
+  devMode?: boolean;
+  devNoclip?: boolean;
+  devFullbright?: boolean;
+  devCoords?: { x: number; y: number; z: number };
+  devZones?: Array<{ id: ZoneId; label: string; x: number; z: number }>;
 }

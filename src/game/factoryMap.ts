@@ -1022,7 +1022,7 @@ export function createFactoryMap(): FactoryMapData {
   // Spark boxes mounted FLUSH against verified solid wall faces (never floating in mid-air!)
   const sparkBoxes: SparkBoxDef[] = [
     { x: 12.0 * CELL_SIZE, z: 23.5 * CELL_SIZE + 0.14, y: 2.25, rotY: 0 },          // South face of wall (12,23)
-    { x: 28.5 * CELL_SIZE - 0.14, z: 15.0 * CELL_SIZE, y: 2.25, rotY: -Math.PI / 2 }, // West face of wall (29,15)
+    { x: 28.5 * CELL_SIZE - 0.14, z: 14.0 * CELL_SIZE, y: 2.25, rotY: -Math.PI / 2 }, // West face of solid wall (29,14), clear of doorway (29,15)
     { x: 16.5 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.14, y: 2.25, rotY: 0 },           // South face of North wall (16,0)
     { x: 0.5 * CELL_SIZE + 0.14, z: 15.0 * CELL_SIZE, y: 2.25, rotY: Math.PI / 2 }, // East face of West wall (0,15)
     { x: 18.5 * CELL_SIZE - 0.14, z: 29.0 * CELL_SIZE, y: 2.25, rotY: -Math.PI / 2 }, // West face of wall (19,29)
@@ -1067,116 +1067,116 @@ export function createFactoryMap(): FactoryMapData {
     { cx: 65, cz: 17 },
   ];
 
-  // Add hiding lockers inside puzzle sanctuary and East-Wing workshops
+  // Add hiding lockers flush against verified solid walls inside puzzle sanctuary and East/West-Wing workshops
   lockers.push(
     {
       id: 'locker_puzzle_1',
-      ...cellToWorld(31.5, 20.2),
+      ...cellToWorld(30.63, 20.2),
       rotY: Math.PI / 2,
       zone: 'puzzle_wing',
       normalX: 1,
       normalZ: 0,
-      exitX: 31.5 * CELL_SIZE + 1.5,
+      exitX: 30.63 * CELL_SIZE + 1.5,
       exitZ: 20.2 * CELL_SIZE,
     },
     {
       id: 'locker_fitters_1',
-      ...cellToWorld(43.5, 3.0),
+      ...cellToWorld(42.63, 3.0),
       rotY: Math.PI / 2,
       zone: 'fitters',
       normalX: 1,
       normalZ: 0,
-      exitX: 43.5 * CELL_SIZE + 1.5,
+      exitX: 42.63 * CELL_SIZE + 1.5,
       exitZ: 3.0 * CELL_SIZE,
     },
     {
       id: 'locker_lathe_1',
-      ...cellToWorld(55.5, 13.0),
+      ...cellToWorld(56.37, 13.0),
       rotY: -Math.PI / 2,
       zone: 'lathe',
       normalX: -1,
       normalZ: 0,
-      exitX: 55.5 * CELL_SIZE - 1.5,
+      exitX: 56.37 * CELL_SIZE - 1.5,
       exitZ: 13.0 * CELL_SIZE,
     },
     {
       id: 'locker_press_1',
-      ...cellToWorld(43.5, 30.2),
+      ...cellToWorld(42.63, 30.2),
       rotY: Math.PI / 2,
       zone: 'press_hall',
       normalX: 1,
       normalZ: 0,
-      exitX: 43.5 * CELL_SIZE + 1.5,
+      exitX: 42.63 * CELL_SIZE + 1.5,
       exitZ: 30.2 * CELL_SIZE,
     },
     {
       id: 'locker_comp_1',
-      ...cellToWorld(-11.5, 16.0),
+      ...cellToWorld(-12.37, 16.0),
       rotY: Math.PI / 2,
       zone: 'compressor',
       normalX: 1,
       normalZ: 0,
-      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitX: -12.37 * CELL_SIZE + 1.5,
       exitZ: 16.0 * CELL_SIZE,
     },
     {
       id: 'locker_garage_1',
-      ...cellToWorld(-11.5, 5.2),
+      ...cellToWorld(-12.37, 5.2),
       rotY: Math.PI / 2,
       zone: 'garage',
       normalX: 1,
       normalZ: 0,
-      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitX: -12.37 * CELL_SIZE + 1.5,
       exitZ: 5.2 * CELL_SIZE,
     },
     {
       id: 'locker_otk_1',
-      ...cellToWorld(-7.5, -5.0),
+      ...cellToWorld(-8.37, -5.0),
       rotY: Math.PI / 2,
       zone: 'otk_lab',
       normalX: 1,
       normalZ: 0,
-      exitX: -7.5 * CELL_SIZE + 1.5,
+      exitX: -8.37 * CELL_SIZE + 1.5,
       exitZ: -5.0 * CELL_SIZE,
     },
     {
       id: 'locker_canteen_1',
-      ...cellToWorld(33.5, -5.2),
+      ...cellToWorld(34.37, -5.2),
       rotY: -Math.PI / 2,
       zone: 'canteen',
       normalX: -1,
       normalZ: 0,
-      exitX: 33.5 * CELL_SIZE - 1.5,
+      exitX: 34.37 * CELL_SIZE - 1.5,
       exitZ: -5.2 * CELL_SIZE,
     },
     {
       id: 'locker_dispatch_1',
-      ...cellToWorld(-11.5, 28.0),
+      ...cellToWorld(-12.37, 28.0),
       rotY: Math.PI / 2,
       zone: 'dispatch',
       normalX: 1,
       normalZ: 0,
-      exitX: -11.5 * CELL_SIZE + 1.5,
+      exitX: -12.37 * CELL_SIZE + 1.5,
       exitZ: 28.0 * CELL_SIZE,
     },
     {
       id: 'locker_foundry_1',
-      ...cellToWorld(71.5, 7.0),
+      ...cellToWorld(72.37, 8.6),
       rotY: -Math.PI / 2,
       zone: 'foundry',
       normalX: -1,
       normalZ: 0,
-      exitX: 71.5 * CELL_SIZE - 1.5,
-      exitZ: 7.0 * CELL_SIZE,
+      exitX: 72.37 * CELL_SIZE - 1.5,
+      exitZ: 8.6 * CELL_SIZE,
     },
     {
       id: 'locker_tool_1',
-      ...cellToWorld(70.5, 18.0),
+      ...cellToWorld(71.37, 18.0),
       rotY: -Math.PI / 2,
       zone: 'tool_crib',
       normalX: -1,
       normalZ: 0,
-      exitX: 70.5 * CELL_SIZE - 1.5,
+      exitX: 71.37 * CELL_SIZE - 1.5,
       exitZ: 18.0 * CELL_SIZE,
     },
   );
@@ -1271,9 +1271,9 @@ export function createFactoryMap(): FactoryMapData {
   );
 
   sparkBoxes.push(
-    { ...cellToWorld(50.5, 2.2), y: 2.2, rotY: 0 },
-    { ...cellToWorld(55.8, 19.5), y: 2.1, rotY: -Math.PI / 2 },
-    { ...cellToWorld(45.0, 30.8), y: 2.1, rotY: Math.PI },
+    { x: 50.5 * CELL_SIZE, z: 1.5 * CELL_SIZE + 0.14, y: 2.2, rotY: 0 },
+    { x: 56.5 * CELL_SIZE - 0.14, z: 19.5 * CELL_SIZE, y: 2.1, rotY: -Math.PI / 2 },
+    { x: 45.0 * CELL_SIZE, z: 31.5 * CELL_SIZE - 0.14, y: 2.1, rotY: Math.PI },
   );
 
   // Puzzle Wing interactive 4-valve COUPLED hydraulic manifold (scale 1..5 АТМ, target [4, 5, 2, 3]).

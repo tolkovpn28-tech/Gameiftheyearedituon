@@ -143,6 +143,7 @@ export default function App() {
   const [initError, setInitError] = useState<string | null>(null);
   const [engineReady, setEngineReady] = useState(false);
   const [hideLoader, setHideLoader] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(4);
   const [loadPhase, setLoadPhase] = useState('Подготовка цехов и освещения...');
   const [transitionActive, setTransitionActive] = useState(false);
   const [transitionOpaque, setTransitionOpaque] = useState(false);
@@ -157,40 +158,53 @@ export default function App() {
     let hideTimer: number | null = null;
     let startTimer: number | null = null;
 
-    // Yield one paint frame so the dark loading curtain renders crisply BEFORE heavy WebGL build starts!
+    // Yield one paint frame so the CRT loading screen renders smoothly before async engine stages start
     const raf = requestAnimationFrame(() => {
       startTimer = window.setTimeout(() => {
         if (cancelled) return;
-        setLoadPhase('Сборка Завода №13 и загрузка шейдеров...');
-        try {
-          engine = new FactoryGameEngine(
-            el,
-            settings,
-            (nextHud) => {
-              setHud(nextHud);
-            },
-            () => {
-              if (cancelled) return;
-              setEngineReady(true);
-              const params = new URLSearchParams(window.location.search);
-              if (params.get('autostart') === '1') {
-                setHideLoader(true);
-                hideTimer = window.setTimeout(() => {
-                  if (!cancelled) engineRef.current?.startNewGame(false);
-                }, 40);
-                return;
-              }
+        void FactoryGameEngine.createAsync(
+          el,
+          settings,
+          (nextHud) => {
+            if (!cancelled) setHud(nextHud);
+          },
+          (pct, phaseText) => {
+            if (cancelled) return;
+            setLoadProgress(pct);
+            setLoadPhase(phaseText);
+          },
+          () => {
+            if (cancelled) return;
+            setLoadProgress(100);
+            setLoadPhase('Готово к смене');
+            setEngineReady(true);
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('autostart') === '1') {
+              setHideLoader(true);
               hideTimer = window.setTimeout(() => {
-                if (!cancelled) setHideLoader(true);
-              }, 720);
-            },
-          );
-          engineRef.current = engine;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          setInitError(msg);
-          console.error('FactoryGameEngine init error:', err);
-        }
+                if (!cancelled) engineRef.current?.startNewGame(false);
+              }, 40);
+              return;
+            }
+            hideTimer = window.setTimeout(() => {
+              if (!cancelled) setHideLoader(true);
+            }, 680);
+          },
+        )
+          .then((created) => {
+            if (cancelled) {
+              created.dispose();
+              return;
+            }
+            engine = created;
+            engineRef.current = created;
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            const msg = err instanceof Error ? err.message : String(err);
+            setInitError(msg);
+            console.error('FactoryGameEngine init error:', err);
+          });
       }, 32);
     });
 
@@ -346,6 +360,10 @@ export default function App() {
         onSkipCutscene={() => engineRef.current?.skipCutscene()}
         onInteract={() => engineRef.current?.triggerInteract()}
         onShout={() => engineRef.current?.triggerShout()}
+        onToggleDevFullbright={() => engineRef.current?.toggleDevFullbright()}
+        onToggleDevNoclip={() => engineRef.current?.toggleDevNoclip()}
+        onTeleportZone={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
+        onExitDevMode={() => engineRef.current?.returnToMenu()}
       />
 
       {/* Touch joystick and action buttons (mobile / tablet devices) */}
@@ -374,6 +392,7 @@ export default function App() {
         onSaveGame={() => engineRef.current?.saveGame() ?? false}
         onResume={() => engineRef.current?.resumeGame()}
         onReturnToMenu={() => engineRef.current?.returnToMenu()}
+        onStartDevMode={() => engineRef.current?.startDevMode()}
         onUpdateSettings={handleUpdateSettings}
         onUiSound={(kind) => engineRef.current?.playUiSound(kind)}
       />
@@ -422,7 +441,7 @@ export default function App() {
           />
 
           <div className="relative z-10 flex flex-col items-center justify-center crt-flicker">
-            <CrtLoadingMonitor ready={engineReady} phaseText={loadPhase} />
+            <CrtLoadingMonitor ready={engineReady} progress={loadProgress} phaseText={loadPhase} />
           </div>
 
           {/* Quiet industrial plates in bottom corners */}

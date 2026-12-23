@@ -193,6 +193,33 @@ export interface ImagePbrBakeOptions {
  * directly onto the existing THREE.CanvasTexture instances so repeat/wrap/anisotropy
  * and shader bindings stay 100% intact with zero flicker or 404s.
  */
+const pbrBakeQueue: Array<() => void> = [];
+let pbrBakeScheduled = false;
+
+function schedulePbrBake(job: () => void): void {
+  pbrBakeQueue.push(job);
+  if (pbrBakeScheduled) return;
+  pbrBakeScheduled = true;
+  const pump = () => {
+    const next = pbrBakeQueue.shift();
+    if (next) next();
+    if (pbrBakeQueue.length > 0) {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => window.setTimeout(pump, 0));
+      } else {
+        window.setTimeout(pump, 16);
+      }
+    } else {
+      pbrBakeScheduled = false;
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => window.setTimeout(pump, 0));
+  } else {
+    window.setTimeout(pump, 16);
+  }
+}
+
 export function applyImageToPbrSet(
   set: PBRTextureSet,
   url: string,
@@ -201,10 +228,11 @@ export function applyImageToPbrSet(
   const img = new Image();
   img.decoding = 'async';
   img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    // 1. Preserve full native resolution (up to 1024px) instead of downsampling 1024px JPEGs onto a 512px fallback canvas!
-    const targetW = Math.min(1024, Math.max(512, img.naturalWidth || 1024));
-    const targetH = Math.min(1024, Math.max(512, img.naturalHeight || 1024));
+  img.onload = () => schedulePbrBake(() => {
+    // Cap albedo to requested mapSize (512 mobile / 1024 desktop) for fast upload & low VRAM
+    const maxAlbedo = opts.mapSize ? Math.max(256, Math.min(1024, opts.mapSize)) : 512;
+    const targetW = Math.min(maxAlbedo, Math.max(256, img.naturalWidth || maxAlbedo));
+    const targetH = Math.min(maxAlbedo, Math.max(256, img.naturalHeight || maxAlbedo));
     let albedoCanvas = set.map.image as HTMLCanvasElement;
     if (albedoCanvas.width !== targetW || albedoCanvas.height !== targetH) {
       const hi = document.createElement('canvas');
@@ -217,7 +245,7 @@ export function applyImageToPbrSet(
     if (aCtx) {
       aCtx.drawImage(img, 0, 0, targetW, targetH);
       const gain = opts.albedoGain ?? 1.0;
-      const sharpen = opts.sharpenStrength ?? 0.2;
+      const sharpen = targetW <= 512 ? 0 : (opts.sharpenStrength ?? 0.2);
       if (Math.abs(gain - 1.0) > 0.01 || sharpen > 0.01) {
         const imgData = aCtx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;
@@ -252,12 +280,8 @@ export function applyImageToPbrSet(
       set.map.needsUpdate = true;
     }
 
-    // 2. Preserve crisp native PBR detail (up to 1024px) for Sobel normal, roughness & metalness maps
-    const dataSize = opts.mapSize
-      ? Math.max(256, Math.min(1024, opts.mapSize))
-      : targetW >= 1024
-        ? 1024
-        : 512;
+    // 2. Cap Sobel normal/roughness/metalness bake at 512px (4x faster CPU bake & 4x less VRAM, visually identical in horror lighting)
+    const dataSize = Math.min(512, opts.mapSize ? Math.max(256, opts.mapSize) : 512);
     const [workC, workCtx] = makeCanvas(dataSize);
     workCtx.drawImage(img, 0, 0, dataSize, dataSize);
     const src = workCtx.getImageData(0, 0, dataSize, dataSize).data;
@@ -362,7 +386,7 @@ export function applyImageToPbrSet(
     // Release transient scratch canvas backing store immediately after baking
     workC.width = 0;
     workC.height = 0;
-  };
+  });
   img.src = url;
 }
 

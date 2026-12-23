@@ -185,6 +185,8 @@ export interface BuiltFactory {
   pressBloodBurstVel: Float32Array;
   pressLight: THREE.PointLight;
   pressWorkLight: THREE.PointLight;
+  pressLightEntry: AnimatedLightEntry;
+  pressWorkLightEntry: AnimatedLightEntry;
   emberParticles: THREE.Points;
   emberData: Array<{ ox: number; oy: number; oz: number; life: number; maxLife: number; speed: number; drift: number }>;
   rotatingBeacons: Array<{ spinner: THREE.Group; speed: number; phase: number }>;
@@ -2375,25 +2377,25 @@ export function buildFactoryScene(
         tbClone.position.set(-0.58, 0.97, -0.1);
         tbClone.rotation.y = 0.14;
         wg.add(tbClone);
-        groundToY(tbClone, 0.97);
+        groundToY(tbClone, 0.963);
         registerCullable(tbClone, wx, wz, 28, 19);
       }
       const pwAsset = pack.models.pipe_wrench;
       if (pwAsset) {
         const pwClone = cloneNormalizedModel(pwAsset, 1.15);
-        pwClone.position.set(0.18, 0.97, 0.12);
+        pwClone.position.set(0.18, 0.963, 0.12);
         pwClone.rotation.set(Math.PI / 2, 0, 0.85);
         wg.add(pwClone);
-        groundToY(pwClone, 0.97);
+        groundToY(pwClone, 0.963);
         registerCullable(pwClone, wx, wz, 20, 13);
       }
       const hmAsset = pack.models.cross_pein_hammer;
       if (hmAsset) {
         const hmClone = cloneNormalizedModel(hmAsset, 1.25);
-        hmClone.position.set(0.45, 0.97, -0.18);
+        hmClone.position.set(0.45, 0.963, -0.18);
         hmClone.rotation.set(Math.PI / 2, 0, -0.45);
         wg.add(hmClone);
-        groundToY(hmClone, 0.97);
+        groundToY(hmClone, 0.963);
         registerCullable(hmClone, wx, wz, 20, 13);
       }
     });
@@ -3493,12 +3495,14 @@ export function buildFactoryScene(
       registerCullable(bot, p.x, p.z, 38, 25);
       // Stack a second slightly offset crate flush on top of bottom crate's exact max.y
       if (i % 2 === 0) {
+        bot.updateMatrixWorld(true);
         _groundBox.setFromObject(bot);
+        const topY = _groundBox.isEmpty() ? h * s : _groundBox.max.y;
         const top = cloneNormalizedModel(crateAsset, s * 0.92);
-        top.position.set(p.x + 0.04, _groundBox.isEmpty() ? h * s : _groundBox.max.y, p.z - 0.03);
+        top.position.set(p.x + 0.04, topY, p.z - 0.03);
         top.rotation.y = ry + 0.22;
         root.add(top);
-        groundToY(top, _groundBox.isEmpty() ? h * s : _groundBox.max.y);
+        groundToY(top, topY);
         registerCullable(top, p.x, p.z, 38, 25);
       }
     });
@@ -3833,8 +3837,8 @@ export function buildFactoryScene(
       const cbAsset = pack.models.crowbar;
       if (cbAsset) {
         const cbClone = cloneNormalizedModel(cbAsset, 1.15);
-        cbClone.position.set(-0.55, 0.0, 0.52);
-        cbClone.rotation.set(-0.18, 0.28, 0.14);
+        cbClone.position.set(-0.55, 0.0, 0.56);
+        cbClone.rotation.set(Math.PI / 2, 0, 0.34);
         wg.add(cbClone);
         groundToY(cbClone, 0);
         registerCullable(cbClone, p.x, p.z, 20, 13);
@@ -5974,15 +5978,38 @@ export function buildFactoryScene(
   pressArcGroup.add(plasmaCore);
   pressGroup.add(pressArcGroup);
 
-  // Permanent moody industrial overhead bay work light (makes ÉП-13 clearly readable across the hall!)
+  // Detached light state refs folded into animatedLights pool (eliminates 2 permanent PointLights from every PBR shader!)
   const pressWorkLight = new THREE.PointLight(0xffb466, 6.5, 19, 1.65);
-  pressWorkLight.position.set(0, 4.9, 1.4);
-  pressGroup.add(pressWorkLight);
+  const pressWorkLightEntry: AnimatedLightEntry = {
+    x: map.press.x,
+    y: 4.9,
+    z: map.press.z + 1.4,
+    color: 0xffb466,
+    distance: 19,
+    currentIntensity: 6.5,
+    currentColor: 0xffb466,
+    kind: 'substation',
+    baseIntensity: 6.5,
+    flickerSpeed: 0,
+    flickerSeed: 0,
+  };
+  animatedLights.push(pressWorkLightEntry);
 
-  // Dynamic discharge & impact blast light
   const pressLight = new THREE.PointLight(0x5edfff, 0, 26, 1.6);
-  pressLight.position.set(0, 3.0, 0);
-  pressGroup.add(pressLight);
+  const pressLightEntry: AnimatedLightEntry = {
+    x: map.press.x,
+    y: 3.0,
+    z: map.press.z,
+    color: 0x5edfff,
+    distance: 26,
+    currentIntensity: 0,
+    currentColor: 0x5edfff,
+    kind: 'substation',
+    baseIntensity: 0,
+    flickerSpeed: 0,
+    flickerSeed: 0,
+  };
+  animatedLights.push(pressLightEntry);
 
   // Rotating warning strobe beacon cage perched atop crown
   const pressBeaconMat = trackMat(
@@ -8338,9 +8365,20 @@ export function buildFactoryScene(
   shaftSign.position.set(-5.8, 5.2, 0);
   shaftSign.rotation.y = -Math.PI / 2;
   shaftGroup.add(shaftSign);
-  const deepLight = new THREE.PointLight(0xd9281e, 14, 18, 1.6);
-  deepLight.position.set(3.0, 2.2, 0);
-  shaftGroup.add(deepLight);
+  // Fold descent shaft beacon light into animatedLights pool instead of keeping a permanent PointLight in scene
+  animatedLights.push({
+    x: 58.5 * CELL_SIZE + 3.0,
+    y: 2.2,
+    z: 26.5 * CELL_SIZE,
+    color: 0xd9281e,
+    distance: 18,
+    currentIntensity: 14,
+    currentColor: 0xd9281e,
+    kind: 'gate',
+    baseIntensity: 14,
+    flickerSpeed: 2.4,
+    flickerSeed: 1.7,
+  });
   root.add(shaftGroup);
 
   // =========================================================================
@@ -8815,7 +8853,7 @@ export function buildFactoryScene(
     addPartsRack(45.2, 1.61, 0);
     addPartsRack(48.8, 1.61, 0);
     addPartsRack(52.2, 1.61, 0);
-    addControlCabinet(56.40, 5.8, -Math.PI / 2);
+    addControlCabinet(56.40, 7.4, -Math.PI / 2);
     addControlCabinet(42.60, 6.4, Math.PI / 2);
     addCargoCart(49.6, 6.3, 0.08);
     addIBeamStack(54.4, 9.85, 0);
@@ -8823,8 +8861,8 @@ export function buildFactoryScene(
 
     // Токарный цех (walls W=42.5, E=56.5, N=11.5, S=21.5)
     addPartsRack(44.8, 11.61, 0);
-    addPartsRack(49.4, 11.61, 0);
-    addControlCabinet(56.40, 16.4, -Math.PI / 2);
+    addPartsRack(52.0, 11.61, 0);
+    addControlCabinet(56.40, 14.8, -Math.PI / 2);
     addIBeamStack(53.4, 21.1, 0);
     addCargoCart(43.9, 16.5, 0.0);
     addPressureTank(55.95, 20.95, oxygenBlueMat);
@@ -9549,6 +9587,7 @@ export function buildFactoryScene(
         freezeStaticSubtree(box);
         registerCullable(box, p.x, p.z, 34, 22);
         if (withCrt && wideBox && pack.models.crt_monitor) {
+          box.updateMatrixWorld(true);
           _groundBox.setFromObject(box);
           const topY = _groundBox.isEmpty() ? asset.size.y * 1.56 : _groundBox.max.y;
           const crtAsset = pack.models.crt_monitor;
@@ -9653,6 +9692,7 @@ export function buildFactoryScene(
         groundToY(bot, 0);
         freezeStaticSubtree(bot);
         registerCullable(bot, p.x, p.z, 36, 24);
+        bot.updateMatrixWorld(true);
         _groundBox.setFromObject(bot);
         let topY = _groundBox.isEmpty() ? asset.size.y * scale : _groundBox.max.y;
         if (stacked) {
@@ -9663,6 +9703,7 @@ export function buildFactoryScene(
           groundToY(top, topY);
           freezeStaticSubtree(top);
           registerCullable(top, p.x, p.z, 36, 24);
+          top.updateMatrixWorld(true);
           _groundBox.setFromObject(top);
           topY = _groundBox.isEmpty() ? topY + asset.size.y * scale * 0.92 : _groundBox.max.y;
         }
@@ -10146,16 +10187,29 @@ export function buildFactoryScene(
   const applyLoadedModels = (pack: ModelAssetPack) => {
     if (modelsApplied) return;
     modelsApplied = true;
-    for (const hook of modelUpgradeHooks) {
-      hook(pack);
-    }
-    if (pack.utilityBoxDiffTex) {
-      for (const fm of cabinetFaceMats) {
-        fm.map = pack.utilityBoxDiffTex;
-        fm.color.setHex(0xffffff);
-        fm.needsUpdate = true;
+    // Apply loaded GLTF clones in small per-frame batches to eliminate mid-cutscene/mid-game hitches!
+    let idx = 0;
+    const batchSize = 8;
+    const step = () => {
+      const end = Math.min(idx + batchSize, modelUpgradeHooks.length);
+      for (; idx < end; idx++) {
+        modelUpgradeHooks[idx](pack);
       }
-    }
+      if (idx < modelUpgradeHooks.length) {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(step);
+        } else {
+          setTimeout(step, 16);
+        }
+      } else if (pack.utilityBoxDiffTex) {
+        for (const fm of cabinetFaceMats) {
+          fm.map = pack.utilityBoxDiffTex;
+          fm.color.setHex(0xffffff);
+          fm.needsUpdate = true;
+        }
+      }
+    };
+    step();
   };
 
   return {
@@ -10218,6 +10272,8 @@ export function buildFactoryScene(
     pressBloodBurstVel,
     pressLight,
     pressWorkLight,
+    pressLightEntry,
+    pressWorkLightEntry,
     emberParticles,
     emberData,
     rotatingBeacons,

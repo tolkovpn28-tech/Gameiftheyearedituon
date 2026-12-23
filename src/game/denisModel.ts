@@ -1215,15 +1215,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   boltNut.position.set(-0.195, 0.17, 0.02);
   mutantHead.add(boltNut);
 
-  // Restrained eerie close-range ember eye glow (catches cheekbones, brow & grin — NO blinding pink laser!)
-  const visorLight = new THREE.SpotLight(0xff4c1a, 1.6, 7.2, Math.PI / 6.5, 0.85, 2.0);
-  visorLight.position.set(0, 0.168, 0.2);
-  visorLight.target.position.set(0, -0.05, 4.5);
-  head.add(visorLight, visorLight.target);
-
-  const visorGlow = new THREE.PointLight(0xff481c, 1.1, 3.4, 2.0);
-  visorGlow.position.set(0, 0.15, 0.28);
-  head.add(visorGlow);
+  // Keep detached light refs for interface compatibility without adding 2 extra lights to every PBR shader!
+  const visorLight = new THREE.SpotLight(0xff4c1a, 0, 7.2, Math.PI / 6.5, 0.85, 2.0);
+  const visorGlow = new THREE.PointLight(0xff481c, 0, 3.4, 2.0);
 
   // Keep cone object on rig for interface compatibility, hidden to remove goofy neon beam glare
   const coneGeo = tGeo(new THREE.ConeGeometry(0.9, 3.2, 16, 1, true));

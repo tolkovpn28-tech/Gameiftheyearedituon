@@ -93,6 +93,32 @@ const SMALL_NO_SHADOW_KEYS = new Set<FactoryModelKey>([
   'security_camera',
 ]);
 
+function capTextureSize(tex: THREE.Texture | null | undefined, maxDim: number): void {
+  if (!tex || !tex.image) return;
+  const img = tex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap;
+  const w = (img as HTMLImageElement).naturalWidth || img.width || 0;
+  const h = (img as HTMLImageElement).naturalHeight || img.height || 0;
+  if (w <= maxDim && h <= maxDim) return;
+  if (w <= 0 || h <= 0) return;
+  const scale = maxDim / Math.max(w, h);
+  const nw = Math.max(1, Math.round(w * scale));
+  const nh = Math.max(1, Math.round(h * scale));
+  try {
+    const c = document.createElement('canvas');
+    c.width = nw;
+    c.height = nh;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+    tex.image = c;
+    tex.needsUpdate = true;
+  } catch {
+    // Keep original image if canvas draw fails
+  }
+}
+
 function normalizeModelGroup(
   raw: THREE.Object3D,
   anisotropy: number,
@@ -102,6 +128,7 @@ function normalizeModelGroup(
   centerZ = true,
   key?: FactoryModelKey,
 ): { group: THREE.Group; size: THREE.Vector3 } {
+  const maxTexDim = isTouchHardware || isSoftwareGl ? 512 : 1024;
   // Sketchfab CRT monitor faces +X in source FBX export; rotate so screen faces +Z like all other assets
   if (key === 'crt_monitor') {
     raw.rotation.y = -Math.PI / 2;
@@ -192,23 +219,27 @@ function normalizeModelGroup(
       if (m.map) {
         m.map.colorSpace = THREE.SRGBColorSpace;
         m.map.anisotropy = anisotropy;
-        m.map.needsUpdate = true;
+        capTextureSize(m.map, maxTexDim);
       }
       if (m.normalMap) {
         m.normalMap.anisotropy = anisotropy;
-        m.normalMap.needsUpdate = true;
+        capTextureSize(m.normalMap, isTouchHardware ? 256 : 512);
       }
       if (m.roughnessMap) {
         m.roughnessMap.anisotropy = anisotropy;
+        capTextureSize(m.roughnessMap, isTouchHardware ? 256 : 512);
       }
       if (m.metalnessMap) {
         m.metalnessMap.anisotropy = anisotropy;
+        capTextureSize(m.metalnessMap, isTouchHardware ? 256 : 512);
       }
       if (m.aoMap) {
         m.aoMap.anisotropy = anisotropy;
+        capTextureSize(m.aoMap, isTouchHardware ? 256 : 512);
       }
       if (key === 'industrial_wall_lamp' && m.emissiveMap) {
         m.emissiveIntensity = 1.65;
+        capTextureSize(m.emissiveMap, 256);
       }
       if (key === 'crt_monitor' && !m.roughnessMap) {
         m.roughness = 0.62;
@@ -220,7 +251,6 @@ function normalizeModelGroup(
         m.normalScale.multiplyScalar(0.8);
       }
       m.envMapIntensity = envIntensity;
-      m.needsUpdate = true;
       for (const value of Object.values(m)) {
         if (value instanceof THREE.Texture) keptTexs.add(value);
       }

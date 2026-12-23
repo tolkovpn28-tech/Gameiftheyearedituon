@@ -56,6 +56,7 @@ interface GameScreensProps {
   onSaveGame: () => boolean;
   onResume: () => void;
   onReturnToMenu: () => void;
+  onStartDevMode?: () => void;
   onUpdateSettings: (next: GameSettings) => void;
   onUiSound?: (kind: 'click' | 'toggle_on' | 'toggle_off' | 'tab' | 'tick') => void;
 }
@@ -75,6 +76,7 @@ export function GameScreens({
   onSaveGame,
   onResume,
   onReturnToMenu,
+  onStartDevMode,
   onUpdateSettings,
   onUiSound,
 }: GameScreensProps) {
@@ -1096,6 +1098,17 @@ export function GameScreens({
                 >
                   Настройки
                 </PsxMenuButton>
+                {onStartDevMode && (
+                  <PsxMenuButton
+                    skin={uiSkin}
+                    onClick={() => {
+                      onUiSound?.('click');
+                      onStartDevMode();
+                    }}
+                  >
+                    Режим осмотра (Dev)
+                  </PsxMenuButton>
+                )}
               </nav>
             </div>
 

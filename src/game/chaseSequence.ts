@@ -19,6 +19,7 @@ export interface ChaseTunnelRig {
   strobeMats: THREE.MeshStandardMaterial[];
   strobeLights: THREE.PointLight[];
   steamPlumes: Array<{ mesh: THREE.Mesh; baseZ: number; side: number; phase: number }>;
+  hangingCables: Array<{ mesh: THREE.Mesh; phase: number }>;
   sparkParticles: THREE.Points;
   sparkPos: Float32Array;
   sparkVel: Float32Array;
@@ -47,15 +48,19 @@ export interface ChaseEvalState {
   exitBeaconRed: boolean;
   strobePulse: number;
   shake: number;
+  heartInterval: number;
   cues: {
+    ventRattle?: boolean;
     drop?: boolean;
     roar?: boolean;
     shutterStart?: boolean;
+    shutterScrape?: boolean;
     swipe?: boolean;
     alarm?: boolean;
     doorSlam?: boolean;
     denisImpact?: boolean;
     clawScrape?: boolean;
+    secondSlam?: boolean;
     stepInterval: number;
     playerRunning: boolean;
   };
@@ -223,6 +228,86 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     strobeLights.push(pl);
   }
 
+  // Floor puddle strips reflecting emergency strobe light
+  const puddleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0e10,
+      roughness: 0.14,
+      metalness: 0.65,
+      transparent: true,
+      opacity: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  for (const [px, pz, sx, sz] of [
+    [-1.4, 24, 1.3, 4.2],
+    [1.3, 44, 1.4, 5.1],
+    [-0.9, 69, 1.7, 5.6],
+    [1.2, 92, 1.5, 4.8],
+    [-1.1, 112, 1.6, 4.4],
+  ] as const) {
+    const pd = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(sx, sz)), puddleMat);
+    pd.rotation.x = -Math.PI / 2;
+    pd.position.set(px, 0.045, pz);
+    root.add(pd);
+  }
+
+  // Hanging swaying cables & side grounded warning barricades / junction boxes (central lane 100% clear)
+  const hangingCables: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  const cableGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.018, 1.55, 6));
+  for (const [cz, side, phase] of [
+    [20, -1, 0.2], [33, 1, 1.1], [47, -1, 2.3], [65, 1, 0.8],
+    [82, -1, 1.9], [99, 1, 2.7], [114, -1, 0.5],
+  ] as const) {
+    const cb = new THREE.Mesh(cableGeo, mats.steelDark);
+    cb.position.set(side * 1.48, TUNNEL_H - 0.88, cz);
+    root.add(cb);
+    hangingCables.push({ mesh: cb, phase });
+  }
+
+  const sideBoxGeo = trackGeo(new THREE.BoxGeometry(0.44, 0.92, 0.72));
+  const coneBaseGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.06, 0.36));
+  const coneBodyGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.48, 8));
+  for (let z = 18; z < EXIT_DOOR_Z - 6; z += 18) {
+    const side = (z / 18) % 2 === 0 ? 1 : -1;
+    const jbox = new THREE.Mesh(sideBoxGeo, mats.steelRusted);
+    jbox.position.set(side * (TUNNEL_W * 0.5 - 0.22), 1.42, z);
+    root.add(jbox);
+
+    // Grounded safety cone tucked beside the hazard curb
+    const cx = -side * (TUNNEL_W * 0.5 - 0.56);
+    const cb = new THREE.Mesh(coneBaseGeo, mats.steelDark);
+    cb.position.set(cx, 0.03, z + 4.5);
+    const cc = new THREE.Mesh(coneBodyGeo, mats.hazard);
+    cc.position.set(cx, 0.30, z + 4.5);
+    root.add(cb, cc);
+  }
+
+  // Distance countdown signs to the blast door so the sprint feels urgent and readable
+  const distSigns: Array<[number, string, string, string]> = [
+    [32, '← ШЛЮЗ 90 м', '#ff9d3b', 'БЕГИ'],
+    [68, 'ШЛЮЗ 54 м →', '#ff6430', 'АВАРИЙНЫЙ ВЫХОД'],
+    [96, '← ШЛЮЗ 26 м', '#ff3b28', 'УСКОРЬСЯ'],
+  ];
+  for (const [sz, title, color, sub] of distSigns) {
+    const tex = createWallSignTexture(title, color, sub, 'none');
+    signTextures.push(tex);
+    const sMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: new THREE.Color(color),
+        emissiveMap: tex,
+        emissiveIntensity: 0.45,
+        roughness: 0.5,
+      }),
+    );
+    const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.1, 0.54)), sMat);
+    sign.position.set(0, TUNNEL_H - 0.56, sz);
+    sign.rotation.y = Math.PI;
+    root.add(sign);
+  }
+
   // Maintenance shutter #1 at z=56 (Sanya slides underneath!)
   const shutterPanel = new THREE.Group();
   shutterPanel.position.set(0, 3.6, SHUTTER_Z);
@@ -237,6 +322,12 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   );
   shStripe.position.set(0, -1.2, 0);
   shutterPanel.add(shStripe);
+  const shGuideGeo = trackGeo(new THREE.BoxGeometry(0.18, TUNNEL_H, 0.42));
+  for (const sx of [-1, 1]) {
+    const guide = new THREE.Mesh(shGuideGeo, mats.steelDark);
+    guide.position.set(sx * (TUNNEL_W * 0.5 - 0.08), TUNNEL_H * 0.5, SHUTTER_Z);
+    root.add(guide);
+  }
   root.add(shutterPanel);
 
   // Final Massive Blast Door («УЗЕЛ КИПиА») at z=122 with barred slit so you see Denis slam behind it!
@@ -335,9 +426,11 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   );
   const steamGeo = trackGeo(new THREE.PlaneGeometry(3.4, 2.8));
   [
-    { z: 48, side: -1 },
+    { z: 42, side: -1 },
+    { z: 54, side: 1 },
     { z: 78, side: 1 },
-    { z: 104, side: -1 },
+    { z: 102, side: -1 },
+    { z: 118, side: 1 },
   ].forEach((sp, idx) => {
     for (let k = 0; k < 3; k++) {
       const m = new THREE.Mesh(steamGeo, steamMat);
@@ -348,7 +441,7 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   });
 
   // Flying sparks burst pool (triggered on ceiling drop, shutter scrape & door slam!)
-  const sparkCount = 90;
+  const sparkCount = 120;
   const sparkPos = new Float32Array(sparkCount * 3);
   const sparkVel = new Float32Array(sparkCount * 3);
   const sparkLife = new Float32Array(sparkCount);
@@ -357,9 +450,9 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   const sparkMat = trackMat(
     new THREE.PointsMaterial({
       color: 0xffb347,
-      size: 0.22,
+      size: 0.24,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
@@ -376,6 +469,7 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     strobeMats,
     strobeLights,
     steamPlumes,
+    hangingCables,
     sparkParticles,
     sparkPos,
     sparkVel,
@@ -458,9 +552,10 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
   const startWait = t < 3.6 ? 1 : t < 4.35 ? 1 - smoothstep(3.6, 4.35, t) : 0;
   const totalLookBack = Math.max(lookBack, startWait);
 
-  // Denis position & animation state machine
+  // Denis position, erratic lateral weave & animation state machine
   let dz = 11.0;
   let dy = 0;
+  let dx = 0;
   let denisMode: 'drop' | 'crawl_run' | 'swipe' | 'door_slam' = 'crawl_run';
   let denisLunge = 0;
   let denisSpeed = 5.8;
@@ -484,33 +579,39 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
     denisLunge = smoothstep(1.35, 2.35, t);
     denisSpeed = 0;
   } else if (t < 16.9) {
-    // Feral sprint chasing behind Sanya (closing in smoothly for terrifying shoulder checks!)
-    const targetDz = t < 5.2 ? lerp(12.0, 5.2, smoothstep(3.65, 5.2, t)) : pz - lerp(6.8, 4.1, smoothstep(5.2, 16.9, t));
+    // Feral sprint chasing behind Sanya with menacing lateral weaving
+    const targetDz = t < 5.2 ? lerp(12.0, 5.2, smoothstep(3.65, 5.2, t)) : pz - lerp(6.6, 3.85, smoothstep(5.2, 16.9, t));
     dz = Math.max(4.5, targetDz);
+    dx = Math.sin(t * 2.9) * 0.55;
     denisMode = 'crawl_run';
-    denisSpeed = 6.2;
+    denisSpeed = 6.35;
   } else if (t < 18.25) {
     // Terrifying leaping claw swipe barely missing the lens!
-    dz = pz - lerp(4.1, 2.45, Math.sin(((t - 16.9) / 1.35) * Math.PI));
+    const arc = Math.sin(((t - 16.9) / 1.35) * Math.PI);
+    dz = pz - lerp(3.85, 2.15, arc);
+    dx = lerp(0.35, -0.25, (t - 16.9) / 1.35);
+    dy = arc * 0.28;
     denisMode = 'swipe';
-    denisLunge = Math.sin(((t - 16.9) / 1.35) * Math.PI);
-    denisSpeed = 6.6;
+    denisLunge = arc;
+    denisSpeed = 6.8;
   } else if (t < 26.85) {
     // All-out final sprint right on Sanya's heels!
-    dz = Math.min(EXIT_DOOR_Z - 1.35, pz - lerp(3.9, 2.25, smoothstep(18.25, 26.4, t)));
+    dz = Math.min(EXIT_DOOR_Z - 1.35, pz - lerp(3.75, 2.05, smoothstep(18.25, 26.4, t)));
+    dx = Math.sin(t * 3.8) * 0.42;
     denisMode = 'crawl_run';
-    denisSpeed = 6.9;
+    denisSpeed = 7.15;
   } else {
     // Slammed right against the sealed blast door observation bars!
-    dz = EXIT_DOOR_Z - 1.25;
+    dz = EXIT_DOOR_Z - 1.22;
+    dx = Math.sin(t * 14.0) * 0.08 * (t < 28.9 ? 1 : 0);
     denisMode = 'door_slam';
     denisSpeed = 0;
-    denisLunge = 0.85;
+    denisLunge = 0.92;
   }
 
   // Shutter #1 (z=56) drops halfway down so Sanya slides underneath
   const shutterDrop = smoothstep(10.6, 13.3, t);
-  const shutterY = lerp(4.5, 2.62, shutterDrop);
+  const shutterY = lerp(4.5, 2.58, shutterDrop);
 
   // Final massive blast door (z=122) slams down just as Sanya dives underneath!
   let exitDoorY = 4.55;
@@ -525,50 +626,82 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
 
   const exitBeaconRed = t >= 26.85;
 
-  // Camera placement (at t < 3.6 Sanya starts around z=18.2 looking back at Denis at z=12)
+  // Camera placement (at t < 3.6 Sanya starts at z=18.0 watching Denis drop from the vent at z=12)
   const camZ = t < 3.6 ? 18.0 : t < 4.4 ? lerp(18.0, pz, smoothstep(3.6, 4.4, t)) : pz;
   const camX = ox + bobX * 0.65;
   const camY = py + bobY;
 
-  const lookDist = 11.0;
-  const lookAngle = totalLookBack * Math.PI; // 0 -> +Z forward, PI -> -Z backward at Denis!
-  const lookDirX = Math.sin(lookAngle) * 0.25 + lookOffsetX * 0.55;
-  const lookDirZ = Math.cos(lookAngle);
-  const lookYOffset = totalLookBack > 0.5 ? (t >= 26.8 ? 0.12 : 0.28) : isSliding ? -0.18 : 0.04;
-
-  const camPos = new THREE.Vector3(camX, camY, camZ);
-  const camTarget = new THREE.Vector3(
-    camX + lookDirX * lookDist,
-    camY + lookYOffset * lookDist * 0.35 + lookOffsetY * 2.1,
-    camZ + lookDirZ * lookDist,
+  // Forward corridor target (+Z) blended seamlessly into true Denis eye-level tracking during drop, whip-pans & finale!
+  const fwdTarget = new THREE.Vector3(
+    camX + lookOffsetX * 6.0,
+    camY + (isSliding ? -1.1 : 0.18) + lookOffsetY * 2.1,
+    camZ + 12.0,
+  );
+  const denisAimY =
+    t < 1.35
+      ? Math.max(1.5, dy + 1.15)
+      : t >= 26.8
+      ? 2.02
+      : dy + (denisMode === 'swipe' ? 1.72 : 1.56);
+  const denisTarget = new THREE.Vector3(
+    ox + dx * 0.8 + lookOffsetX * 2.0,
+    denisAimY + lookOffsetY * 1.4,
+    dz,
   );
 
-  // Subtle camera roll (sway + slide tilt + impact jolt)
-  const camRoll = slideRoll + Math.sin(t * 5.3) * 0.022 * runAmp + (t >= 17.3 && t <= 17.85 ? -0.14 : 0);
+  // Compute natural over-the-shoulder whip-pan arc when snapping between forward and backward
+  const camPos = new THREE.Vector3(camX, camY, camZ);
+  const fwdDir = fwdTarget.clone().sub(camPos).normalize();
+  const backDir = denisTarget.clone().sub(camPos).normalize();
+  const turnBlend = totalLookBack;
+  let aimDir: THREE.Vector3;
+  if (turnBlend <= 0.001) {
+    aimDir = fwdDir;
+  } else if (turnBlend >= 0.999) {
+    aimDir = backDir;
+  } else {
+    // Rotate horizontally around right shoulder (+X) so whip-pan feels physical instead of passing straight down the nose
+    const angFwd = Math.atan2(fwdDir.x, fwdDir.z);
+    const angBack = Math.atan2(backDir.x, backDir.z);
+    let delta = angBack - angFwd;
+    if (delta < 0) delta += Math.PI * 2;
+    const yaw = angFwd + delta * turnBlend;
+    const pitchY = lerp(fwdDir.y, backDir.y, turnBlend);
+    aimDir = new THREE.Vector3(Math.sin(yaw), pitchY, Math.cos(yaw)).normalize();
+  }
+  const camTarget = camPos.clone().addScaledVector(aimDir, 10.0);
 
-  // Dynamic adrenaline FOV widening!
+  // Subtle camera roll (sway + slide tilt + whip-pan lean + claw swipe jolt)
+  const whipLean = Math.sin(turnBlend * Math.PI) * 0.11;
+  const swipeJolt = t >= 17.3 && t <= 17.85 ? -0.17 * Math.sin(((t - 17.3) / 0.55) * Math.PI) : 0;
+  const camRoll = slideRoll + Math.sin(t * 5.3) * 0.025 * runAmp + whipLean + swipeJolt;
+
+  // Dynamic adrenaline FOV widening + horror zoom punch when looking back at Denis!
+  const lookZoom = totalLookBack * (t < 3.6 ? -6 : t >= 26.8 ? -8 : -5);
   const camFov =
     t < 3.6
-      ? lerp(72, 66, smoothstep(1.2, 2.8, t))
+      ? lerp(74, 64, smoothstep(1.1, 2.8, t))
       : t < 26.85
-      ? lerp(76, 86, smoothstep(4.2, 24.5, t)) + (isSliding ? 4 : 0)
-      : lerp(84, 72, smoothstep(26.85, 29.0, t));
+      ? lerp(76, 89, smoothstep(4.2, 24.5, t)) + (isSliding ? 5.5 : 0) + lookZoom * 0.45
+      : lerp(85, 68, smoothstep(26.85, 28.8, t));
 
-  // Hand & flashlight frantically pumping during sprint (dims briefly when Denis swipes!)
-  const swipeFlicker = t >= 17.3 && t <= 17.9 ? (Math.sin(t * 55) > 0 ? 0.15 : 1.0) : 1.0;
+  // Hand & flashlight frantically pumping during sprint (cuts out wildly during claw swipe!)
+  const swipeFlicker = t >= 17.28 && t <= 17.92 ? (Math.sin(t * 62) > 0 ? 0.1 : 1.15) : 1.0;
   const strobeFlicker = Math.sin(t * 14.5) > 0.65 ? 0.72 : 1.0;
-  const flashlightIntensity = 175 * swipeFlicker * strobeFlicker * (t > 29.2 ? 1 - smoothstep(29.2, 30.0, t) : 1);
+  const flashlightIntensity = 185 * swipeFlicker * strobeFlicker * (t > 29.2 ? 1 - smoothstep(29.2, 30.0, t) : 1);
 
   // Red emergency strobe pulse
-  const strobePulse = 0.55 + 0.45 * Math.sin(t * 9.8);
+  const strobePulse = 0.5 + 0.5 * Math.sin(t * 10.6);
 
   // Camera shake spikes on key beats
-  let shake = isRunning ? 0.032 : 0.008;
-  if (t >= 1.32 && t <= 1.75) shake = 0.36;
-  if (t >= 2.0 && t <= 2.9) shake = 0.14;
-  if (t >= 17.35 && t <= 17.85) shake = 0.28;
-  if (t >= 26.82 && t <= 27.25) shake = 0.42;
-  if (t >= 27.38 && t <= 28.65) shake = 0.22 * (0.6 + 0.4 * Math.abs(Math.sin(t * 13.5)));
+  let shake = isRunning ? 0.036 : 0.01;
+  if (t >= 0.15 && t <= 0.65) shake = 0.06;
+  if (t >= 1.32 && t <= 1.8) shake = 0.40;
+  if (t >= 2.0 && t <= 2.95) shake = 0.16;
+  if (t >= 13.0 && t <= 13.7) shake = 0.12;
+  if (t >= 17.32 && t <= 17.88) shake = 0.34;
+  if (t >= 26.82 && t <= 27.28) shake = 0.46;
+  if (t >= 27.38 && t <= 29.0) shake = 0.24 * (0.55 + 0.45 * Math.abs(Math.sin(t * 14.5)));
 
   // Caption & progress beats (Poppy Playtime Russian horror tension!)
   let caption = '';
@@ -589,7 +722,7 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
     caption = 'ЗАСЛОНКА ЗАКРЫВАЕТСЯ — ПРОСКАЛЬЗЫВАЙ ПОД НЕЙ!';
     shotIndex = 4;
   } else if (t < 19.2) {
-    caption = 'ПРОМАЗАЛ! ЖМИ НА ПОЛНУЮ, ДВЕРЬ ВПЕРЕДИ!';
+    caption = 'ПРОМАЗАЛ! ЖМИ НА ПОЛНУЮ, ШЛЮЗ ВПЕРЕДИ!';
     shotIndex = 5;
   } else if (t < 24.4) {
     caption = 'АВАРИЙНОЕ ЗАКРЫТИЕ ШЛЮЗА — УСПЕЙ ДО УДАРА!';
@@ -598,7 +731,7 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
     caption = 'НЫРЯЙ ПОД ГЕРМОДВЕРЬ!';
     shotIndex = 7;
   } else if (t < 29.3) {
-    caption = 'ГЕРМОДВЕРЬ ВЫДЕРЖАЛА... Он скребёт когтями по стали.';
+    caption = 'ГЕРМОДВЕРЬ ВЫДЕРЖАЛА... Он рвёт когтями сталь.';
     shotIndex = 8;
   } else {
     caption = 'Вход в «Узел КИПиА»...';
@@ -607,6 +740,9 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
 
   // Soft fade-out at the very end to blend seamlessly into Узел КИПиА!
   const fade = t < 0.3 ? 1 - t / 0.3 : t > 29.25 ? smoothstep(29.25, 30.0, t) : 0;
+
+  // Heartbeat accelerates as Denis closes the gap
+  const heartInterval = t < 3.8 ? 0.56 : lerp(0.58, 0.37, smoothstep(4.0, 26.5, t));
 
   return {
     frame: {
@@ -621,11 +757,11 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
     camRoll,
     camFov,
     flashlightIntensity,
-    handBobX: Math.sin(t * 5.8) * 0.045 * runAmp,
-    handBobY: Math.abs(Math.cos(t * 10.6)) * 0.04 * runAmp,
-    handTiltZ: slideRoll * 0.8 + Math.sin(t * 5.8) * 0.06 * runAmp,
-    denisPos: new THREE.Vector3(ox, dy, dz),
-    denisYaw: t < 3.6 ? 0 : 0, // Denis always faces +Z toward Sanya (except at start, still +Z!)
+    handBobX: Math.sin(t * 5.8) * 0.05 * runAmp,
+    handBobY: Math.abs(Math.cos(t * 10.6)) * 0.045 * runAmp,
+    handTiltZ: slideRoll * 0.85 + Math.sin(t * 5.8) * 0.07 * runAmp,
+    denisPos: new THREE.Vector3(ox + dx, dy, dz),
+    denisYaw: Math.atan2((camX - (ox + dx)) * 0.25, 1),
     denisSpeed,
     denisLunge,
     denisVisible,
@@ -635,16 +771,20 @@ export function evaluateChaseSequence(tRaw: number, lookOffsetX = 0, lookOffsetY
     exitBeaconRed,
     strobePulse,
     shake,
+    heartInterval,
     cues: {
+      ventRattle: t >= 0.15 && t < 0.35,
       drop: t >= 1.32 && t < 1.5,
       roar: t >= 1.9 && t < 2.1,
       shutterStart: t >= 10.6 && t < 10.8,
+      shutterScrape: t >= 13.0 && t < 13.2,
       swipe: t >= 17.32 && t < 17.5,
       alarm: t >= 20.0 && t < 20.2,
       doorSlam: t >= 26.85 && t < 27.05,
       denisImpact: t >= 27.32 && t < 27.52,
       clawScrape: t >= 27.85 && t < 28.05,
-      stepInterval: isSliding ? 99 : 0.31,
+      secondSlam: t >= 28.48 && t < 28.68,
+      stepInterval: isSliding ? 99 : 0.295,
       playerRunning: isRunning && !isSliding,
     },
   };

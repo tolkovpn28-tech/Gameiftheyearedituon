@@ -57,6 +57,7 @@ import {
   STAMINA_DRAIN_PER_SEC,
   STAMINA_RECOVER_PER_SEC,
   WALK_SPEED,
+  ZONE_LABELS,
 } from './constants';
 import {
   BOSS_KILL_DURATION,
@@ -136,6 +137,7 @@ import type {
   NoteDef,
   RadarBlip,
   WaypointMarker,
+  ZoneId,
 } from './types';
 
 // Reusable scratch math objects (zero GC in render loop!)
@@ -347,18 +349,18 @@ export class FactoryGameEngine {
   private bloomPass: UnrealBloomPass | null = null;
   private postPass: ShaderPass | null = null;
 
-  private map: FactoryMapData;
-  private mats: FactoryMaterialLibrary;
-  private factory: BuiltFactory;
+  private map!: FactoryMapData;
+  private mats!: FactoryMaterialLibrary;
+  private factory!: BuiltFactory;
   private loadedModels: ModelAssetPack | null = null;
-  private denis: DenisRig;
-  private playerBody: PlayerBodyRig;
+  private denis!: DenisRig;
+  private playerBody!: PlayerBodyRig;
   private audio = new HorrorAudioEngine();
 
-  private flashlight: THREE.SpotLight;
-  private flashlightBounce: THREE.PointLight;
-  private flashlightBeamCone: THREE.Mesh;
-  private flashlightBeamMat: THREE.ShaderMaterial;
+  private flashlight!: THREE.SpotLight;
+  private flashlightBounce!: THREE.PointLight;
+  private flashlightBeamCone!: THREE.Mesh;
+  private flashlightBeamMat!: THREE.ShaderMaterial;
   private hemiLight: THREE.HemisphereLight;
   private dynamicLights: THREE.PointLight[] = [];
   private sparkPoolLight: THREE.PointLight;
@@ -382,6 +384,12 @@ export class FactoryGameEngine {
   private warmupFrames = 0;
   private readyCalled = false;
   private onReadyCb?: () => void;
+  private drsScale = 1.0;
+  private drsSampleAccum = 0;
+  private drsSampleFrames = 0;
+  private drsGoodWindows = 0;
+  private shadowRedrawAccum = 0;
+  private onProgressCb?: (pct: number, text: string) => void;
 
   // Game State
   private phase: GamePhase = 'menu';
@@ -495,6 +503,11 @@ export class FactoryGameEngine {
   private eastUnlocked = false;
   private secretDoorOpen = false;
   private secretDiskCollected = false;
+  private devMode = false;
+  private devNoclip = false;
+  private devFullbright = false;
+  private devSavedEnvIntensity: number | null = null;
+  private devZonesCache: Array<{ id: ZoneId; label: string; x: number; z: number }> | null = null;
   private relaysActive = 0;
   private cluesFound = 0;
   private bossPhase: 0 | 1 | 2 = 0;
@@ -542,14 +555,14 @@ export class FactoryGameEngine {
     age: number;
     maxAge: number;
   }> = [];
-  private boltAssets: BoltGeometrySet;
-  private boltSparkTex: THREE.CanvasTexture;
-  private boltSparkPts: THREE.Points;
-  private boltSparkMat: THREE.PointsMaterial;
-  private boltSparkPos: Float32Array;
-  private boltSparkVel: Float32Array;
-  private boltSparkLife: Float32Array;
-  private ringGeo: THREE.RingGeometry;
+  private boltAssets!: BoltGeometrySet;
+  private boltSparkTex!: THREE.CanvasTexture;
+  private boltSparkPts!: THREE.Points;
+  private boltSparkMat!: THREE.PointsMaterial;
+  private boltSparkPos!: Float32Array;
+  private boltSparkVel!: Float32Array;
+  private boltSparkLife!: Float32Array;
+  private ringGeo!: THREE.RingGeometry;
 
   // Denis AI state
   private denisX = 0;
@@ -597,8 +610,8 @@ export class FactoryGameEngine {
   private jumpscareThudPlayed = false;
   private jumpscareCamDirX = 0;
   private jumpscareCamDirZ = 1;
-  private jumpscareLight: THREE.PointLight;
-  private jumpscareRimLight: THREE.PointLight;
+  private jumpscareLight!: THREE.PointLight;
+  private jumpscareRimLight!: THREE.PointLight;
 
   // Subtitle
   private subtitle: ActiveSubtitle | null = null;
@@ -629,11 +642,36 @@ export class FactoryGameEngine {
   private lastRadarBlipsTime = -1;
   private readonly emptyBlips: RadarBlip[] = [];
 
+  static async createAsync(
+    container: HTMLElement,
+    initialSettings: GameSettings,
+    onHudUpdate: (state: GameHudState) => void,
+    onProgress: (pct: number, text: string) => void,
+    onReady?: () => void,
+  ): Promise<FactoryGameEngine> {
+    const yieldPaint = () =>
+      new Promise<void>((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => window.setTimeout(resolve, 0));
+        } else {
+          window.setTimeout(resolve, 0);
+        }
+      });
+
+    onProgress(8, 'Инициализация WebGL...');
+    await yieldPaint();
+    const engine = new FactoryGameEngine(container, initialSettings, onHudUpdate, onReady, true);
+    engine.onProgressCb = onProgress;
+    await engine.initializeAsync(yieldPaint);
+    return engine;
+  }
+
   constructor(
     container: HTMLElement,
     initialSettings: GameSettings,
     onHudUpdate: (state: GameHudState) => void,
     onReady?: () => void,
+    deferInit = false,
   ) {
     this.container = container;
     this.settings = { ...initialSettings };
@@ -705,8 +743,8 @@ export class FactoryGameEngine {
     moonKey.position.set(45, 80, 35);
     this.scene.add(moonKey);
 
-    // Balanced real dynamic light pool (5 simultaneous lights on mobile, 8 on desktop!) for rich warm pools without choking wide shots
-    const lightPoolCount = this.isTouchHardware ? 5 : 8;
+    // Balanced real dynamic light pool (4 simultaneous lights on mobile, 6 on desktop!) for rich warm pools & fast PBR shaders
+    const lightPoolCount = this.isTouchHardware ? 4 : 6;
     for (let i = 0; i < lightPoolCount; i++) {
       const pl = new THREE.PointLight(0xffffff, 0, 24, 1.92);
       this.scene.add(pl);
@@ -715,6 +753,51 @@ export class FactoryGameEngine {
     this.sparkPoolLight = new THREE.PointLight(0xffb552, 0, 12, 2);
     this.scene.add(this.sparkPoolLight);
 
+    if (!deferInit) {
+      this.buildWorldSync();
+      this.finishInitSync();
+    }
+  }
+
+  private async initializeAsync(yieldPaint: () => Promise<void>) {
+    if (this.disposed) return;
+    this.onProgressCb?.(22, 'Генерация материалов и текстур...');
+    await yieldPaint();
+    if (this.disposed) return;
+
+    this.map = createFactoryMap();
+    this.mats = createFactoryMaterials(this.renderer, this.isTouchHardware);
+
+    this.onProgressCb?.(44, 'Сборка цехов Завода №13...');
+    await yieldPaint();
+    if (this.disposed) return;
+
+    this.factory = buildFactoryScene(this.map, this.mats, this.isSoftwareGl);
+    if (this.isTouchHardware) {
+      this.factory.dustParticles.geometry.setDrawRange(0, 220);
+      const steamMat = this.factory.steamParticles.material as THREE.PointsMaterial;
+      if (steamMat && 'size' in steamMat) steamMat.size = 2.15;
+    }
+    this.map.rebuildNavGrid();
+    this.scene.add(this.factory.root);
+    this.chaseRig = buildChaseTunnel(this.mats);
+    this.scene.add(this.chaseRig.root);
+
+    this.onProgressCb?.(66, 'Подготовка персонажей и освещения...');
+    await yieldPaint();
+    if (this.disposed) return;
+
+    this.initActorsAndRig();
+
+    this.onProgressCb?.(84, 'Компиляция шейдеров...');
+    await yieldPaint();
+    if (this.disposed) return;
+
+    this.finishInitSync();
+    this.onProgressCb?.(94, 'Прогрев сцены...');
+  }
+
+  private buildWorldSync() {
     // Build factory map, PBR materials, 3D scene & Denis model
     this.map = createFactoryMap();
     this.mats = createFactoryMaterials(this.renderer, this.isTouchHardware);
@@ -729,7 +812,10 @@ export class FactoryGameEngine {
     this.scene.add(this.factory.root);
     this.chaseRig = buildChaseTunnel(this.mats);
     this.scene.add(this.chaseRig.root);
+    this.initActorsAndRig();
+  }
 
+  private initActorsAndRig() {
     // Stream real GLTF hero models & PBR utility box textures asynchronously (zero boot stall!)
     void loadFactoryModels(this.renderer, this.isSoftwareGl, this.isTouchHardware).then((pack) => {
       if (this.disposed) {
@@ -890,20 +976,18 @@ export class FactoryGameEngine {
     this.flashlightBounce.position.set(0, 0, -0.3);
     this.camera.add(this.flashlightBounce);
 
-    // Dual-light crisp horror close-up framing (key + crimson rim fill) activated ONLY during jumpscare!
+    // Detached jumpscare light refs (we reuse flashlightBounce + sparkPoolLight during jumpscare/caught
+    // to eliminate 2 permanent PointLights from every PBR shader across the entire game!)
     this.jumpscareLight = new THREE.PointLight(0xfff0dc, 0, 5.8, 1.6);
-    this.jumpscareLight.position.set(0.38, 0.28, 0.16);
-    this.camera.add(this.jumpscareLight);
-
     this.jumpscareRimLight = new THREE.PointLight(0xff4c24, 0, 5.0, 1.7);
-    this.jumpscareRimLight.position.set(-0.46, -0.08, -0.18);
-    this.camera.add(this.jumpscareRimLight);
 
     // Post-processing pipeline (skipped on software WebGL for smooth responsiveness)
     if (!this.isSoftwareGl) {
       this.setupPostProcessing();
     }
+  }
 
+  private finishInitSync() {
     // Apply initial audio volume/voice/ambience/radar/heartbeat
     this.audio.setVolume(this.settings.volume);
     this.audio.setAmbienceVolume(this.settings.ambienceVolume);
@@ -940,12 +1024,18 @@ export class FactoryGameEngine {
   }
 
   private applyStageHemiIntensity() {
+    if (this.devMode && this.devFullbright) {
+      this.applyDevLighting(true);
+      return;
+    }
     const styleMult =
       this.settings.visualStyle === 'retro_ps1'
         ? 0.58
         : this.settings.visualStyle === 'bodycam'
         ? 0.70
         : 1.0;
+    this.hemiLight.color.setHex(this.puzzleEntered && !this.eastUnlocked ? 0x463626 : 0x3f3020);
+    this.hemiLight.groundColor.setHex(0x120d09);
     if (this.puzzleEntered && !this.eastUnlocked) {
       this.hemiLight.intensity = (0.18 + this.getEasyAmbientBoost() * 0.6) * styleMult;
     } else if (this.eastUnlocked || this.powerRestored || this.denisKilled) {
@@ -971,13 +1061,58 @@ export class FactoryGameEngine {
 
   private getTargetPixelRatio(): number {
     const dpr = window.devicePixelRatio || 1;
-    const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25);
+    const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25) * this.drsScale;
     if (this.isTouchHardware) {
-      const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.94 : 1.12;
-      return Math.min(1.35, Math.max(0.55, Math.min(base, dpr) * scale));
+      const base = this.settings.quality === 'low' ? 0.65 : this.settings.quality === 'medium' ? 0.80 : 0.95;
+      return Math.min(1.05, Math.max(0.5, Math.min(base, dpr) * scale));
     }
-    const base = this.settings.quality === 'low' ? 0.85 : this.settings.quality === 'medium' ? 1.0 : 1.18;
-    return Math.min(1.5, Math.max(0.45, Math.min(base, dpr) * scale));
+    const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.90 : 1.0;
+    return Math.min(1.15, Math.max(0.45, Math.min(base, dpr) * scale));
+  }
+
+  private applyDynamicResolution(rawDt: number) {
+    if (this.isSoftwareGl || (this.phase !== 'playing' && this.phase !== 'cutscene')) return;
+    this.drsSampleAccum += rawDt;
+    this.drsSampleFrames += 1;
+    if (this.drsSampleAccum < 1.8) return;
+    const avgFps = this.drsSampleFrames / this.drsSampleAccum;
+    this.drsSampleAccum = 0;
+    this.drsSampleFrames = 0;
+
+    let nextDrs = this.drsScale;
+    if (avgFps < 38) {
+      this.drsGoodWindows = 0;
+      nextDrs = Math.max(0.65, this.drsScale - 0.08);
+    } else if (avgFps < 46) {
+      this.drsGoodWindows = 0;
+      nextDrs = Math.max(0.72, this.drsScale - 0.05);
+    } else if (avgFps > 57) {
+      this.drsGoodWindows += 1;
+      if (this.drsGoodWindows >= 2) {
+        this.drsGoodWindows = 0;
+        nextDrs = Math.min(1.0, this.drsScale + 0.05);
+      }
+    } else {
+      this.drsGoodWindows = 0;
+    }
+
+    if (Math.abs(nextDrs - this.drsScale) >= 0.04) {
+      this.drsScale = nextDrs;
+      const pr = this.getTargetPixelRatio();
+      if (Math.abs(pr - this.renderer.getPixelRatio()) >= 0.04) {
+        const w = this.container.clientWidth || window.innerWidth;
+        const h = this.container.clientHeight || window.innerHeight;
+        this.renderer.setPixelRatio(pr);
+        this.renderer.setSize(w, h);
+        if (this.composer) {
+          this.composer.setPixelRatio(pr);
+          this.composer.setSize(w, h);
+        }
+        if (this.postPass) {
+          this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
+        }
+      }
+    }
   }
 
   private shouldEnableBloom(): boolean {
@@ -1066,6 +1201,23 @@ export class FactoryGameEngine {
     this.eastUnlocked = false;
     this.secretDoorOpen = false;
     this.secretDiskCollected = false;
+    this.devMode = false;
+    this.devNoclip = false;
+    this.devFullbright = false;
+    if (this.devSavedEnvIntensity !== null) {
+      this.scene.environmentIntensity = this.devSavedEnvIntensity;
+      this.devSavedEnvIntensity = null;
+    }
+    this.renderer.toneMappingExposure = THREE.MathUtils.clamp(this.settings.brightness ?? 1.0, 0.7, 1.6) * 0.88;
+    this.hemiLight.color.setHex(0x3f3020);
+    this.hemiLight.groundColor.setHex(0x120d09);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = 0.023;
+    }
+    if (this.camera.far !== 130) {
+      this.camera.far = 130;
+      this.camera.updateProjectionMatrix();
+    }
     this.relaysActive = 0;
     this.cluesFound = 0;
     this.bossPhase = 0;
@@ -1242,7 +1394,7 @@ export class FactoryGameEngine {
     this.jumpscareThudPlayed = false;
     this.jumpscareLight.intensity = 0;
     this.jumpscareRimLight.intensity = 0;
-    this.camera.near = 0.12;
+    this.camera.near = 0.15;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.monsterGrowlCooldown = 6.0;
@@ -1373,6 +1525,7 @@ export class FactoryGameEngine {
   }
 
   private saveProgress(force = false): boolean {
+    if (this.devMode) return false;
     if (this.denisKilled && this.phase === 'escaped') return false;
     // Single-try finale: keep checkpoint strictly locked at the entrance of Location 3 (East Wing)
     if (!force && this.eastUnlocked && !this.denisKilled) return false;
@@ -1830,6 +1983,157 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
+  private getDevZones(): Array<{ id: ZoneId; label: string; x: number; z: number }> {
+    if (this.devZonesCache) return this.devZonesCache;
+    const sums = new Map<ZoneId, { sx: number; sz: number; count: number }>();
+    const w = this.map.width;
+    const h = this.map.height;
+    const minCx = this.map.minCx;
+    const minCz = this.map.minCz;
+    for (let iz = 0; iz < h; iz++) {
+      for (let ix = 0; ix < w; ix++) {
+        const idx = iz * w + ix;
+        if (this.map.walls[idx]) continue;
+        const zone = this.map.zones[idx];
+        const wx = (minCx + ix) * this.map.cellSize;
+        const wz = (minCz + iz) * this.map.cellSize;
+        if (this.map.isSolidWorld(wx, wz, 0.35)) continue;
+        const cur = sums.get(zone) ?? { sx: 0, sz: 0, count: 0 };
+        cur.sx += wx;
+        cur.sz += wz;
+        cur.count++;
+        sums.set(zone, cur);
+      }
+    }
+    const list: Array<{ id: ZoneId; label: string; x: number; z: number }> = [];
+    sums.forEach((v, id) => {
+      if (v.count === 0) return;
+      const cx = v.sx / v.count;
+      const cz = v.sz / v.count;
+      const safe = this.map.isSolidWorld(cx, cz, 0.35)
+        ? this.map.resolveSolidOverlap(cx, cz, 0.5)
+        : { x: cx, z: cz };
+      list.push({ id, label: ZONE_LABELS[id] ?? id, x: safe.x, z: safe.z });
+    });
+    list.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    this.devZonesCache = list;
+    return list;
+  }
+
+  private applyDevLighting(enabled: boolean) {
+    if (enabled) {
+      if (this.devSavedEnvIntensity === null) {
+        this.devSavedEnvIntensity = this.scene.environmentIntensity;
+      }
+      this.hemiLight.color.setHex(0xfff6e8);
+      this.hemiLight.groundColor.setHex(0xb8afa0);
+      this.hemiLight.intensity = 2.65;
+      this.scene.environmentIntensity = 1.65;
+      this.renderer.toneMappingExposure = 1.38;
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.density = 0.0022;
+      }
+      this.camera.far = 160;
+      this.camera.updateProjectionMatrix();
+    } else {
+      if (this.devSavedEnvIntensity !== null) {
+        this.scene.environmentIntensity = this.devSavedEnvIntensity;
+        this.devSavedEnvIntensity = null;
+      }
+      this.renderer.toneMappingExposure = THREE.MathUtils.clamp(this.settings.brightness ?? 1.0, 0.7, 1.6) * 0.88;
+      this.hemiLight.color.setHex(0x3f3020);
+      this.hemiLight.groundColor.setHex(0x120d09);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.density = 0.023;
+      }
+      if (this.camera.far !== 130) {
+        this.camera.far = 130;
+        this.camera.updateProjectionMatrix();
+      }
+      this.applyStageHemiIntensity();
+    }
+  }
+
+  public startDevMode() {
+    this.audio.unlock();
+    this.resetWorldState();
+    this.keys.clear();
+    this.devMode = true;
+    this.devNoclip = false;
+    this.devFullbright = true;
+    this.powerRestored = true;
+    this.blastDoorsOpen = true;
+    this.secretDoorOpen = true;
+    this.eastUnlocked = true;
+    this.puzzleEntered = true;
+    this.puzzleSolved = true;
+    this.gateOpen = true;
+    this.chaseDone = true;
+    this.denisKilled = true;
+    this.denis.root.visible = false;
+    this.stamina = 100;
+    this.battery = 100;
+    this.flashlightOn = true;
+    this.factory.setTrenchBreak(1);
+    for (const bd of this.map.blastDoors) {
+      this.map.setBlastDoorOpen(bd.id, true);
+    }
+    for (const cd of this.map.compartmentDoors) {
+      this.map.setCompartmentDoorOpen(cd.id, true, false);
+    }
+    this.map.setExitGateOpen(true);
+    this.map.rebuildNavGrid();
+    this.factory.blastDoorRigs.forEach((d) => {
+      d.beaconMat.emissive.setHex(0x52eb94);
+    });
+    this.deadBulbs.clear();
+    this.blackoutTimer = 0;
+    this.playerX = 14.5 * this.map.cellSize;
+    this.playerZ = 18.0 * this.map.cellSize;
+    this.playerEyeY = PLAYER_EYE_STAND;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.applyDevLighting(true);
+    this.phase = 'playing';
+    this.showSubtitle('Завод', 'Режим осмотра (Dev): L — свет, V — сквозь стены/полёт (Space/C — высота).');
+    this.requestPointerLockSafe();
+    this.emitHud();
+  }
+
+  public toggleDevFullbright() {
+    if (!this.devMode) return;
+    this.devFullbright = !this.devFullbright;
+    this.applyDevLighting(this.devFullbright);
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
+  public toggleDevNoclip() {
+    if (!this.devMode) return;
+    this.devNoclip = !this.devNoclip;
+    if (!this.devNoclip) {
+      this.playerEyeY = PLAYER_EYE_STAND;
+      if (this.map.isSolidWorld(this.playerX, this.playerZ, PLAYER_RADIUS)) {
+        const safe = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+        this.playerX = safe.x;
+        this.playerZ = safe.z;
+      }
+    }
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
+  public teleportToZone(zoneId: ZoneId) {
+    if (!this.devMode) return;
+    const target = this.getDevZones().find((z) => z.id === zoneId);
+    if (!target) return;
+    this.playerX = target.x;
+    this.playerZ = target.z;
+    if (!this.devNoclip) this.playerEyeY = PLAYER_EYE_STAND;
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
   public restartFromCheckpoint() {
     this.audio.unlock();
     this.clearPowerOnTimer();
@@ -2210,9 +2514,13 @@ export class FactoryGameEngine {
     this.audio.setRadarPingEnabled(next.radarPingEnabled);
     this.audio.setHeartbeatEnabled(next.heartbeatEnabled);
 
-    this.renderer.toneMappingExposure = safeBrightness * 0.88;
-    if (this.phase !== 'transform' && this.phase !== 'chase') {
-      this.applyStageHemiIntensity();
+    if (this.devMode && this.devFullbright) {
+      this.applyDevLighting(true);
+    } else {
+      this.renderer.toneMappingExposure = safeBrightness * 0.88;
+      if (this.phase !== 'transform' && this.phase !== 'chase') {
+        this.applyStageHemiIntensity();
+      }
     }
 
     if (this.phase === 'menu' || this.phase === 'playing' || this.phase === 'paused') {
@@ -2415,6 +2723,10 @@ export class FactoryGameEngine {
       this.throwBolt();
     } else if (e.code === 'KeyG') {
       this.triggerShout();
+    } else if (e.code === 'KeyV' && this.devMode && !e.repeat) {
+      this.toggleDevNoclip();
+    } else if (e.code === 'KeyL' && this.devMode && !e.repeat) {
+      this.toggleDevFullbright();
     }
   };
 
@@ -4390,6 +4702,7 @@ export class FactoryGameEngine {
   }
 
   private triggerEscaped(endingId?: EndingId) {
+    if (this.devMode) return;
     this.activeEndingId = endingId ?? resolveEndingId('shaft', this.secretDiskCollected);
     this.unlockedEndings = mergeUnlockedEndings(this.unlockedEndings, this.activeEndingId);
     try {
@@ -4490,14 +4803,32 @@ export class FactoryGameEngine {
         this.stamina = Math.min(100, this.stamina + STAMINA_RECOVER_PER_SEC * staminaRecoverScale * dt);
       }
 
-      const speed = this.sprinting ? SPRINT_SPEED : isCrouch ? CROUCH_SPEED : WALK_SPEED;
+      if (this.devMode) {
+        this.stamina = 100;
+        this.battery = 100;
+      }
+      const speed = this.devMode && this.devNoclip
+        ? (this.sprinting ? 14.0 : 7.5)
+        : (this.sprinting ? SPRINT_SPEED : isCrouch ? CROUCH_SPEED : WALK_SPEED);
       _vecForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       _vecRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       _vecMove.set(0, 0, 0);
       _vecMove.addScaledVector(_vecForward, fwd);
       _vecMove.addScaledVector(_vecRight, strafe);
       let actualMovedDist = 0;
-      if (_vecMove.lengthSq() > 0.001) {
+      if (this.devMode && this.devNoclip) {
+        if (_vecMove.lengthSq() > 0.001) {
+          _vecMove.normalize();
+          this.playerX += _vecMove.x * speed * dt;
+          this.playerZ += _vecMove.z * speed * dt;
+          actualMovedDist = speed * dt;
+        }
+        const vert = (this.keys.has('Space') ? 1 : 0) - (this.keys.has('KeyC') || this.keys.has('ControlLeft') ? 1 : 0);
+        if (vert !== 0) {
+          this.playerEyeY = THREE.MathUtils.clamp(this.playerEyeY + vert * (this.sprinting ? 7.0 : 4.2) * dt, 0.5, 18.0);
+        }
+        this.audio.stopPlayerFootsteps();
+      } else if (_vecMove.lengthSq() > 0.001) {
         const startX = this.playerX;
         const startZ = this.playerZ;
         _vecMove.normalize();
@@ -4567,14 +4898,17 @@ export class FactoryGameEngine {
       }
       this.playerMoveSpeed = dt > 1e-4 ? Math.min(SPRINT_SPEED, actualMovedDist / dt) : 0;
 
-      const targetNoise = this.sprinting ? 0.92 : moving ? (isCrouch ? 0.08 : 0.34) : 0.02;
+      const targetNoise = this.devMode ? 0 : this.sprinting ? 0.92 : moving ? (isCrouch ? 0.08 : 0.34) : 0.02;
       this.noiseLevel = THREE.MathUtils.damp(this.noiseLevel, targetNoise, 6, dt);
 
-      const targetEye = isCrouch ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
-      this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
+      if (!(this.devMode && this.devNoclip)) {
+        const targetEye = isCrouch ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
+        this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
+      }
 
       // Trigger 30s Poppy-Playtime-style scripted chase between Location 1 (РМЦ) and Location 2 (Узел КИПиА)!
       if (
+        !this.devMode &&
         this.powerRestored &&
         !this.puzzleEntered &&
         !this.chaseDone &&
@@ -4802,7 +5136,7 @@ export class FactoryGameEngine {
 
   private cullFactoryProps(cx: number, cz: number) {
     const isTouch = this.isTouchHardware;
-    const scale2 = this.phase === 'cutscene' ? 0.72 : 1.0;
+    const scale2 = this.devMode ? 3.5 : this.phase === 'cutscene' ? 0.72 : 1.0;
     const cullList = this.factory.cullables;
     for (let i = 0; i < cullList.length; i++) {
       const c = cullList[i];
@@ -4824,7 +5158,9 @@ export class FactoryGameEngine {
     // Fog-matched camera.far (prevents wide-angle street->hall shots from rendering the entire factory behind opaque gloom!)
     const outdoors = cz > this.map.gate.z + 1.5;
     const desiredFar =
-      this.phase === 'menu'
+      this.devMode && this.devFullbright
+        ? 160
+        : this.phase === 'menu'
         ? isTouch ? 62 : 84
         : inCutscene
         ? outdoors
@@ -4962,6 +5298,17 @@ export class FactoryGameEngine {
         }
       }
     }
+
+    // Sync detached HV press light state refs into their pooled animatedLights entries
+    this.factory.pressWorkLightEntry.baseIntensity = this.factory.pressWorkLight.intensity;
+    this.factory.pressWorkLightEntry.currentIntensity = this.factory.pressWorkLight.intensity;
+    this.factory.pressWorkLightEntry.color = this.factory.pressWorkLight.color.getHex();
+    this.factory.pressWorkLightEntry.currentColor = this.factory.pressWorkLightEntry.color;
+
+    this.factory.pressLightEntry.baseIntensity = this.factory.pressLight.intensity;
+    this.factory.pressLightEntry.currentIntensity = this.factory.pressLight.intensity;
+    this.factory.pressLightEntry.color = this.factory.pressLight.color.getHex();
+    this.factory.pressLightEntry.currentColor = this.factory.pressLightEntry.color;
 
     // Re-sort nearest active light fixtures ~4.5x/sec in-place (zero GC array spread allocation!)
     this.lightSortAccum += dt;
@@ -6050,6 +6397,17 @@ export class FactoryGameEngine {
       fps: this.currentFps,
       lensFog: this.lensFog,
       isSoftwareGl: this.isSoftwareGl,
+      devMode: this.devMode,
+      devNoclip: this.devNoclip,
+      devFullbright: this.devFullbright,
+      devCoords: this.devMode
+        ? {
+            x: Math.round(this.playerX * 10) / 10,
+            y: Math.round(this.playerEyeY * 10) / 10,
+            z: Math.round(this.playerZ * 10) / 10,
+          }
+        : undefined,
+      devZones: this.devMode ? this.getDevZones() : undefined,
     });
   }
 
@@ -6279,13 +6637,18 @@ export class FactoryGameEngine {
       for (let i = 0; i < this.chaseRig.strobeMats.length; i++) {
         const isLast = i === this.chaseRig.strobeMats.length - 1;
         if (!isLast) {
-          this.chaseRig.strobeMats[i].emissiveIntensity = 1.0 + ev.strobePulse * 1.9;
-          this.chaseRig.strobeLights[i].intensity = 8 + ev.strobePulse * 16;
+          const wave = 0.5 + 0.5 * Math.sin(this.chaseTime * 10.6 - i * 0.95);
+          this.chaseRig.strobeMats[i].emissiveIntensity = 0.85 + wave * 2.2;
+          this.chaseRig.strobeLights[i].intensity = 6 + wave * 18;
         }
       }
       for (const sp of this.chaseRig.steamPlumes) {
         sp.mesh.position.x = sp.side * (0.4 + Math.sin(this.simTime * 2.2 + sp.phase) * 0.55);
         sp.mesh.rotation.z = Math.sin(this.simTime * 0.9 + sp.phase) * 0.12;
+      }
+      for (const cb of this.chaseRig.hangingCables) {
+        cb.mesh.rotation.z = Math.sin(this.simTime * 3.1 + cb.phase) * 0.14;
+        cb.mesh.rotation.x = Math.cos(this.simTime * 2.4 + cb.phase) * 0.08;
       }
       const spPos = this.chaseRig.sparkPos;
       const spVel = this.chaseRig.sparkVel;
@@ -6315,10 +6678,14 @@ export class FactoryGameEngine {
           fn();
         }
       };
+      fire('ventRattle', ev.cues.ventRattle, () => {
+        this.audio.playGrateClank(true);
+        this.audio.playDistantBang(0.75);
+      });
       fire('drop', ev.cues.drop, () => {
         this.audio.playVentDrop(1.0);
         this.audio.playGrateClank(true);
-        this.triggerChaseSparks(0, 0.4, 12, 40);
+        this.triggerChaseSparks(0, 0.4, 12, 48);
       });
       fire('roar', ev.cues.roar, () => {
         this.audio.playTransformRoar();
@@ -6327,10 +6694,14 @@ export class FactoryGameEngine {
         this.audio.playBlastDoorOpen();
         this.audio.playSteamRelease();
       });
+      fire('shutterScrape', ev.cues.shutterScrape, () => {
+        this.audio.playSparkBurst(0.9);
+        this.triggerChaseSparks(0, 1.35, 56, 36);
+      });
       fire('swipe', ev.cues.swipe, () => {
         this.audio.playJumpscareSlap(true);
         this.audio.playSparkBurst(0.95);
-        this.triggerChaseSparks(0, 1.4, ev.camPos.z - 2.2, 35);
+        this.triggerChaseSparks(0, 1.4, ev.camPos.z - 2.2, 42);
       });
       fire('alarm', ev.cues.alarm, () => {
         this.audio.playBlastDoorOpen();
@@ -6339,16 +6710,21 @@ export class FactoryGameEngine {
       fire('slam', ev.cues.doorSlam, () => {
         this.audio.playDoorSlam();
         this.audio.playSparkBurst(1.0);
-        this.triggerChaseSparks(0, 1.0, 122, 45);
+        this.triggerChaseSparks(0, 1.0, 122, 52);
       });
       fire('impact', ev.cues.denisImpact, () => {
         this.audio.playLockerKnock(1.0);
         this.audio.playTransformRoar();
-        this.triggerChaseSparks(0, 1.6, 121.6, 40);
+        this.triggerChaseSparks(0, 1.6, 121.6, 44);
       });
       fire('scrape', ev.cues.clawScrape, () => {
         this.audio.playLockerKnock(0.9);
         this.audio.playSparkBurst(0.8);
+      });
+      fire('secondSlam', ev.cues.secondSlam, () => {
+        this.audio.playDoorSlam();
+        this.audio.playSparkBurst(0.9);
+        this.triggerChaseSparks(0, 1.75, 121.8, 36);
       });
 
       if (ev.cues.playerRunning) {
@@ -6361,8 +6737,8 @@ export class FactoryGameEngine {
       }
       this.chaseHeartTimer -= dt;
       if (this.chaseHeartTimer <= 0) {
-        this.chaseHeartTimer = 0.56;
-        this.audio.playHeartbeatPulse(0.92);
+        this.chaseHeartTimer = ev.heartInterval;
+        this.audio.playHeartbeatPulse(0.95);
       }
 
       this.denisDanger = 0.95;
@@ -6435,21 +6811,31 @@ export class FactoryGameEngine {
         this.finishBossKillCutscene();
       }
     } else if (this.phase === 'playing' && !this.activeNote && !this.mapExpanded) {
-      this.elapsedSeconds += dt;
+      if (!this.devMode) {
+        this.elapsedSeconds += dt;
+      }
       this.radarSweepAngle = (this.radarSweepAngle + dt * 1.65) % (Math.PI * 2);
       this.updatePlayer(dt);
-      this.updateDenis(dt);
+      if (!this.devMode) {
+        this.updateDenis(dt);
+      } else {
+        this.denis.root.visible = false;
+        this.denisDanger = 0;
+      }
       this.updateWorldEffects(dt);
-      this.audio.updateAmbience(this.simTime, this.denisDanger, this.powerRestored, true);
+      this.audio.updateAmbience(this.simTime, this.devMode ? 0 : this.denisDanger, this.powerRestored, !this.devMode);
       const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
-      this.audio.maybePlayRadarPing(
-        this.simTime,
-        denisDist < 38 && this.denisState !== 'vent',
-        this.denisDanger,
-      );
+      if (!this.devMode) {
+        this.audio.maybePlayRadarPing(
+          this.simTime,
+          denisDist < 38 && this.denisState !== 'vent',
+          this.denisDanger,
+        );
+      }
       // Authentic Alien: Isolation motion-tracker acoustic leak when pinging close to Denis!
       this.denisRadarLeakCooldown = Math.max(0, this.denisRadarLeakCooldown - dt);
       if (
+        !this.devMode &&
         !this.denisKilled &&
         this.denisState !== 'vent' &&
         this.denisState !== 'hunt' &&
@@ -6470,27 +6856,29 @@ export class FactoryGameEngine {
         }
       }
 
-      // Random industrial horror ambient events & Soviet PA announcements (without Denis!)
-      this.ambientScareTimer -= dt;
-      if (this.ambientScareTimer <= 0 && this.denisState !== 'hunt' && !this.audio.isVoicePlaying()) {
-        this.ambientScareTimer = 20 + Math.random() * 16;
-        const roll = Math.random();
-        if (roll < 0.28) {
-          this.audio.playDistantBang(0.65 + Math.random() * 0.25);
-          this.camShake = Math.max(this.camShake, 0.032);
-        } else if (roll < 0.54) {
-          this.audio.playCraneCreak();
-        } else if (roll < 0.78) {
-          this.audio.playShaftThump();
-          this.camShake = Math.max(this.camShake, 0.04);
-        } else {
-          const announcements = [
-            '«Внимание смены №13... В секторе Б зафиксировано падение давления.»',
-            '«Напоминание ОТ и ТБ: вход в Шахту −2 после 03:00 строго запрещён.»',
-            '«Бригадиру Денчику... Вернитесь на пост охраны. Повторяю: вернитесь...»',
-          ];
-          this.audio.playPaAnnouncement();
-          this.showSubtitle('Завод', announcements[Math.floor(Math.random() * announcements.length)]);
+      // Random industrial horror ambient events & Soviet PA announcements (disabled in Dev mode!)
+      if (!this.devMode) {
+        this.ambientScareTimer -= dt;
+        if (this.ambientScareTimer <= 0 && this.denisState !== 'hunt' && !this.audio.isVoicePlaying()) {
+          this.ambientScareTimer = 20 + Math.random() * 16;
+          const roll = Math.random();
+          if (roll < 0.28) {
+            this.audio.playDistantBang(0.65 + Math.random() * 0.25);
+            this.camShake = Math.max(this.camShake, 0.032);
+          } else if (roll < 0.54) {
+            this.audio.playCraneCreak();
+          } else if (roll < 0.78) {
+            this.audio.playShaftThump();
+            this.camShake = Math.max(this.camShake, 0.04);
+          } else {
+            const announcements = [
+              '«Внимание смены №13... В секторе Б зафиксировано падение давления.»',
+              '«Напоминание ОТ и ТБ: вход в Шахту −2 после 03:00 строго запрещён.»',
+              '«Бригадиру Денчику... Вернитесь на пост охраны. Повторяю: вернитесь...»',
+            ];
+            this.audio.playPaAnnouncement();
+            this.showSubtitle('Завод', announcements[Math.floor(Math.random() * announcements.length)]);
+          }
         }
       }
 
@@ -6498,6 +6886,7 @@ export class FactoryGameEngine {
       if (this.blackoutTimer > 0) this.blackoutTimer = Math.max(0, this.blackoutTimer - dt);
       this.blackoutCooldown = Math.max(0, this.blackoutCooldown - dt);
       if (
+        !this.devMode &&
         !this.denisKilled &&
         !(this.puzzleEntered && !this.eastUnlocked) &&
         this.blackoutTimer <= 0 &&
@@ -6514,22 +6903,24 @@ export class FactoryGameEngine {
       }
 
       // 2) Random exploding ceiling fluorescent bulb near player
-      this.bulbPopTimer -= dt;
-      if (this.bulbPopTimer <= 0) {
-        this.bulbPopTimer = 22 + Math.random() * 18;
-        const candidate = this.factory.animatedLights.find((l) => {
-          if (l.kind !== 'fluorescent') return false;
-          if ((this.deadBulbs.get(l) ?? 0) > this.simTime) return false;
-          const d = Math.hypot(l.x - this.playerX, l.z - this.playerZ);
-          return d > 3.5 && d < 15.0;
-        });
-        if (candidate) {
-          this.deadBulbs.set(candidate, this.simTime + 28);
-          this.flashSparkPos.set(candidate.x, candidate.y - 0.3, candidate.z);
-          this.flashSparkIntensity = 42;
-          this.flashSparkTimer = 0.28;
-          this.audio.playBulbPop();
-          this.camShake = Math.max(this.camShake, 0.048);
+      if (!this.devMode) {
+        this.bulbPopTimer -= dt;
+        if (this.bulbPopTimer <= 0) {
+          this.bulbPopTimer = 22 + Math.random() * 18;
+          const candidate = this.factory.animatedLights.find((l) => {
+            if (l.kind !== 'fluorescent') return false;
+            if ((this.deadBulbs.get(l) ?? 0) > this.simTime) return false;
+            const d = Math.hypot(l.x - this.playerX, l.z - this.playerZ);
+            return d > 3.5 && d < 15.0;
+          });
+          if (candidate) {
+            this.deadBulbs.set(candidate, this.simTime + 28);
+            this.flashSparkPos.set(candidate.x, candidate.y - 0.3, candidate.z);
+            this.flashSparkIntensity = 42;
+            this.flashSparkTimer = 0.28;
+            this.audio.playBulbPop();
+            this.camShake = Math.max(this.camShake, 0.048);
+          }
         }
       }
 
@@ -6779,22 +7170,44 @@ export class FactoryGameEngine {
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, false);
     }
 
-    // Toggle flashlight node visibility and redraw shadow map only when camera/Denis actually moves
+    // Drive jumpscare/caught portrait lighting by reusing camera flashlightBounce + sparkPoolLight
+    // (saves 2 permanent PointLights from every PBR shader across the entire game!)
+    if (this.phase === 'jumpscare' || this.phase === 'caught') {
+      this.flashlightBounce.color.copy(this.jumpscareLight.color);
+      this.flashlightBounce.intensity = this.jumpscareLight.intensity;
+      this.flashlightBounce.distance = 6.2;
+      this.camera.getWorldPosition(_headWorldPos);
+      _vecRight.set(-0.46, -0.08, -0.18).applyQuaternion(this.camera.quaternion).add(_headWorldPos);
+      this.sparkPoolLight.position.copy(_vecRight);
+      this.sparkPoolLight.color.copy(this.jumpscareRimLight.color);
+      this.sparkPoolLight.intensity = this.jumpscareRimLight.intensity;
+    } else if (this.flashlightBounce.distance !== 12.0) {
+      this.flashlightBounce.color.setHex(0xffe8c6);
+      this.flashlightBounce.distance = 12.0;
+      this.sparkPoolLight.color.setHex(0xffb552);
+    }
+
+    // Smooth automatic dynamic resolution scaling during active gameplay/cutscenes
+    this.applyDynamicResolution(rawDt);
+
+    // Toggle flashlight node visibility and throttle shadow map redraws (max ~15Hz during fast turns)
     const flashActive = this.flashlight.intensity > 0.01;
     this.flashlight.visible = flashActive;
     if (this.renderer.shadowMap.enabled) {
+      this.shadowRedrawAccum += dt;
       const camMoved =
         (this.camera.position.x - this.lastShadowX) ** 2 +
           (this.camera.position.z - this.lastShadowZ) ** 2 >
-          0.025 ||
-        Math.abs(this.yaw - this.lastShadowYaw) > 0.045 ||
-        Math.abs(this.pitch - this.lastShadowPitch) > 0.045;
+          0.09 ||
+        Math.abs(this.yaw - this.lastShadowYaw) > 0.085 ||
+        Math.abs(this.pitch - this.lastShadowPitch) > 0.085;
       const denisMoved =
         !this.denisKilled &&
         (this.denisX - this.lastShadowDenisX) ** 2 +
           (this.denisZ - this.lastShadowDenisZ) ** 2 >
-          0.16;
-      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved))) {
+          0.36;
+      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved) && this.shadowRedrawAccum >= 0.065)) {
+        this.shadowRedrawAccum = 0;
         this.lastShadowPhase = this.phase;
         this.lastShadowX = this.camera.position.x;
         this.lastShadowZ = this.camera.position.z;
@@ -6817,7 +7230,9 @@ export class FactoryGameEngine {
     // Keep style fog density synchronized cleanly during active gameplay & menu
     if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene' && this.phase !== 'chase') {
       const targetFog =
-        this.settings.visualStyle === 'retro_ps1'
+        this.devMode && this.devFullbright
+          ? 0.0022
+          : this.settings.visualStyle === 'retro_ps1'
           ? 0.044
           : this.settings.visualStyle === 'bodycam'
           ? 0.036
@@ -6885,6 +7300,7 @@ export class FactoryGameEngine {
       this.warmupFrames += 1;
       if (this.warmupFrames >= 2) {
         this.readyCalled = true;
+        this.onProgressCb?.(100, 'Готово к смене');
         this.onReadyCb?.();
       }
     }
@@ -6913,27 +7329,27 @@ export class FactoryGameEngine {
     window.removeEventListener('mouseup', this.onMouseUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.audio.dispose();
-    this.boltAssets.dispose();
-    this.boltSparkTex.dispose();
-    this.boltSparkPts.geometry.dispose();
-    this.boltSparkMat.dispose();
-    this.ringGeo.dispose();
+    this.boltAssets?.dispose();
+    this.boltSparkTex?.dispose();
+    this.boltSparkPts?.geometry?.dispose();
+    this.boltSparkMat?.dispose();
+    this.ringGeo?.dispose();
     for (const r of this.noiseRings) r.mat.dispose();
     for (const bp of this.bootprints) this.scene.remove(bp);
     this.bootprintTex?.dispose();
     this.bootprintGeo?.dispose();
     this.bootprintMat?.dispose();
     this.breathPuffMat?.dispose();
-    this.denis.dispose();
-    this.playerBody.dispose();
-    this.factory.dispose();
+    this.denis?.dispose();
+    this.playerBody?.dispose();
+    this.factory?.dispose();
     this.chaseRig?.dispose();
     this.loadedModels?.dispose();
-    this.mats.dispose();
+    this.mats?.dispose();
     this.industrialEnv?.dispose();
     this.flashlightCookieTex?.dispose();
-    this.flashlightBeamCone.geometry.dispose();
-    this.flashlightBeamMat.dispose();
+    this.flashlightBeamCone?.geometry?.dispose();
+    this.flashlightBeamMat?.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

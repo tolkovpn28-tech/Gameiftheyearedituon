@@ -12,6 +12,10 @@ interface GameHudProps {
   onSkipCutscene: () => void;
   onInteract: () => void;
   onShout: () => void;
+  onToggleDevFullbright?: () => void;
+  onToggleDevNoclip?: () => void;
+  onTeleportZone?: (zoneId: GameHudState['zoneId']) => void;
+  onExitDevMode?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -53,6 +57,10 @@ export function GameHud({
   onSkipCutscene,
   onInteract,
   onShout,
+  onToggleDevFullbright,
+  onToggleDevNoclip,
+  onTeleportZone,
+  onExitDevMode,
 }: GameHudProps) {
   const isTouch = useIsTouchDevice();
 
@@ -192,6 +200,77 @@ export function GameHud({
       )}
 
       {/* Top row: quiet unboxed typography without left accent bars */}
+      {hud.devMode ? (
+        <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 bg-[#0a0c0e]/85 border-b border-[#c49650]/35 px-3 py-1.5 text-[11px] font-mono-num text-[#e6ddd0] pointer-events-auto">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="text-[#c49650] font-semibold tracking-wider">DEV ОСМОТР</span>
+            <span className="text-white/30">|</span>
+            <span>{hud.zoneName}</span>
+            {hud.devCoords && (
+              <>
+                <span className="text-white/30">|</span>
+                <span className="text-[#9ec5a8]">
+                  X {hud.devCoords.x.toFixed(1)} · Y {hud.devCoords.y.toFixed(1)} · Z {hud.devCoords.z.toFixed(1)}
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleDevFullbright && (
+              <button
+                type="button"
+                onClick={onToggleDevFullbright}
+                className={`px-2 py-0.5 border text-[11px] cursor-pointer transition-colors ${
+                  hud.devFullbright
+                    ? 'border-[#e5c17b] bg-[#c49650]/25 text-[#ffe6b0]'
+                    : 'border-white/25 bg-black/40 text-[#aeb4b9] hover:text-white'
+                }`}
+              >
+                Свет [L]: {hud.devFullbright ? 'ВКЛ' : 'ВЫКЛ'}
+              </button>
+            )}
+            {onToggleDevNoclip && (
+              <button
+                type="button"
+                onClick={onToggleDevNoclip}
+                className={`px-2 py-0.5 border text-[11px] cursor-pointer transition-colors ${
+                  hud.devNoclip
+                    ? 'border-[#69b88a] bg-[#2a5c42]/45 text-[#b8f0cf]'
+                    : 'border-white/25 bg-black/40 text-[#aeb4b9] hover:text-white'
+                }`}
+              >
+                Полёт [V]: {hud.devNoclip ? 'ВКЛ' : 'ВЫКЛ'}
+              </button>
+            )}
+            {hud.devZones && hud.devZones.length > 0 && onTeleportZone && (
+              <select
+                aria-label="Телепорт в зону"
+                value={hud.zoneId}
+                onChange={(e) => {
+                  onTeleportZone(e.target.value as GameHudState['zoneId']);
+                  e.target.blur();
+                }}
+                className="px-1.5 py-0.5 border border-white/25 bg-[#0f1316] text-[#e6ddd0] text-[11px] cursor-pointer"
+              >
+                {hud.devZones.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {onExitDevMode && (
+              <button
+                type="button"
+                onClick={onExitDevMode}
+                className="px-2 py-0.5 border border-[#d4493b]/60 bg-[#40120f]/60 text-[#f5b4ad] hover:bg-[#5c1915] text-[11px] cursor-pointer"
+              >
+                В меню
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className={`relative z-20 flex items-start justify-between ${isTouch ? 'gap-2' : 'gap-4'}`}>
         <div className={`flex flex-col gap-0.5 ${isTouch ? 'max-w-[58vw]' : 'max-w-[65vw] sm:max-w-lg'}`} style={{ textShadow: shadowText }}>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
@@ -379,6 +458,7 @@ export function GameHud({
           </button>
         </div>
       </div>
+      )}
 
       {/* Center reticle & clean interaction prompt */}
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-center">

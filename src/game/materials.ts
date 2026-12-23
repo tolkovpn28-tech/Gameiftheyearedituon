@@ -198,8 +198,9 @@ function applyIndustrialWallShader(mat: THREE.MeshStandardMaterial, key: string)
         // Break up identical neighboring wall blocks
         diffuseColor.rgb *= mix(0.72, 1.12, wMacro);
         diffuseColor.rgb *= mix(0.84, 1.04, wStreak);
-        // Physical rising-damp darkening & deep baked floor-contact AO along y = 0..1.85m
-        float floorAo = pow(smoothstep(0.0, 1.85, vIndWorldPos.y), 1.32);
+        // Physical rising-damp darkening & deep baked floor-contact AO along y = 0..1.85m (no costly pow())
+        float floorAo = smoothstep(0.0, 1.85, vIndWorldPos.y);
+        floorAo *= mix(1.0, floorAo, 0.32);
         diffuseColor.rgb *= mix(0.16, 1.0, floorAo);
         // Overhead grime/soot & ceiling-corner contact occlusion
         float ceilSoot = 1.0 - smoothstep(4.0, 7.6, vIndWorldPos.y) * 0.40;

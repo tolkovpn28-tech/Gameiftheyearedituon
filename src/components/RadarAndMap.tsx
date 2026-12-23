@@ -43,6 +43,7 @@ interface RadarAndMapProps {
   grid: MapGridInfo | null;
   onToggleMode: () => void;
   onToggleExpand: () => void;
+  hideMiniCard?: boolean;
 }
 
 interface LayerState {
@@ -50,6 +51,7 @@ interface LayerState {
   lighting: boolean;
   items: boolean;
   objectives: boolean;
+  cameras: boolean;
 }
 
 interface RoomMeta {
@@ -1288,6 +1290,80 @@ function drawDynamicOverlay(
     }
   }
 
+  // Surveillance CCTV cameras (lens-cone wedges + numbered camera dots) & Dispatch console
+  if (layers.cameras) {
+    if (mapData.cctvConsole) {
+      const cp = toPx(mapData.cctvConsole.x, mapData.cctvConsole.z);
+      ctx.save();
+      ctx.fillStyle = '#10261e';
+      ctx.strokeStyle = '#6fe39c';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(cp.x - 5.5, cp.y - 4, 11, 8);
+      ctx.strokeRect(cp.x - 5.5, cp.y - 4, 11, 8);
+      ctx.fillStyle = '#6fe39c';
+      ctx.fillRect(cp.x - 3, cp.y - 1.5, 6, 3);
+      if (fullLabels) {
+        ctx.font = 'bold 8.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#a5f5c6';
+        ctx.fillText('ПУЛЬТ ТВ', cp.x, cp.y - 8);
+      }
+      ctx.restore();
+    }
+    if (mapData.cctvCameras) {
+      for (let i = 0; i < mapData.cctvCameras.length; i++) {
+        const cam = mapData.cctvCameras[i];
+        const p = toPx(cam.x, cam.z);
+        const dirAngle = Math.atan2(Math.cos(cam.rotY), Math.sin(cam.rotY));
+        const coneLen = fullLabels ? 26 : 16;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = 'rgba(114, 224, 255, 0.14)';
+        ctx.strokeStyle = 'rgba(114, 224, 255, 0.42)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, coneLen, dirAngle - 0.52, dirAngle + 0.52);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#72e0ff';
+        ctx.strokeStyle = '#071216';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, fullLabels ? 3.2 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (fullLabels) {
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#b9f0ff';
+          ctx.fillText(`${i + 1}`, 0, -5.5);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // Highlight Sector-0 archive marker when unlocked or discovered
+  if (mapData.secretDoorOpen && mapData.secretDisk) {
+    const sp = toPx(mapData.secretDisk.x, mapData.secretDisk.z);
+    ctx.save();
+    ctx.strokeStyle = '#68b8c9';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, fullLabels ? 9 : 6, 0, Math.PI * 2);
+    ctx.stroke();
+    if (fullLabels) {
+      ctx.font = 'bold 8.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#8ee3f2';
+      ctx.fillText(mapData.secretDisk.collected ? 'СЕК-0 (ВЗЯТ)' : 'СЕК-0: ДИСК', sp.x, sp.y - 12);
+    }
+    ctx.restore();
+  }
+
   // Objectives layer (BFS route, fuses, relays, trap parts, КИПиА puzzle, Press ЭП-13, breaker, gate, Shaft -2)
   if (layers.objectives) {
     // Live dashed BFS route to active objective
@@ -1636,6 +1712,7 @@ export function RadarAndMap({
   grid,
   onToggleMode,
   onToggleExpand,
+  hideMiniCard = false,
 }: RadarAndMapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fullCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1649,6 +1726,7 @@ export function RadarAndMap({
     lighting: true,
     items: true,
     objectives: true,
+    cameras: true,
   });
   const [hoverInfo, setHoverInfo] = useState<{
     zone: ZoneId;
@@ -1979,6 +2057,7 @@ export function RadarAndMap({
 
   return (
     <>
+      {!hideMiniCard && (
       <div
         className="pointer-events-auto flex flex-col gap-1"
         style={{
@@ -2018,6 +2097,7 @@ export function RadarAndMap({
           />
         </button>
       </div>
+      )}
 
       {expanded && (
         <div
@@ -2068,6 +2148,7 @@ export function RadarAndMap({
                       ['lighting', 'Свет'],
                       ['items', 'Предметы'],
                       ['objectives', 'Цели'],
+                      ['cameras', 'Камеры'],
                     ] as Array<[keyof LayerState, string]>
                   ).map(([key, lbl]) => (
                     <button
@@ -2159,6 +2240,11 @@ export function RadarAndMap({
                 <span className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-full border border-[#72e0ff]" /> Клапан пара</span>
                 <span className="flex items-center gap-1.5"><span className="inline-block w-3 h-1.5 bg-[#d4493b]" /> Гермодверь</span>
                 <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2.5 bg-[#e6ddd0]" /> Записка</span>
+                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-[#72e0ff]" /> Камера</span>
+                <span className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2 border border-[#6fe39c] bg-[#10261e]" /> Пульт ТВ</span>
+                {mapData?.secretDoorOpen && (
+                  <span className="flex items-center gap-1.5 text-[#8ee3f2]"><span className="inline-block w-2 h-2 rounded-full border border-[#68b8c9]" /> Сектор-0</span>
+                )}
               </div>
 
               {mapData && (

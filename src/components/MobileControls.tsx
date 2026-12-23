@@ -84,7 +84,7 @@ export function MobileControls({
 
   // Reset sprint toggle and movement if player hides, pauses, dies, or opens a note
   useEffect(() => {
-    if (hud.phase !== 'playing' || hud.hiding || hud.activeNote || hud.mapExpanded) {
+    if (hud.phase !== 'playing' || hud.hiding || hud.activeNote || hud.mapExpanded || hud.cctvActive) {
       joyTouchId.current = null;
       lookTouchId.current = null;
       setKnob({ x: 0, y: 0 });
@@ -97,7 +97,7 @@ export function MobileControls({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hud.phase, hud.hiding, hud.activeNote, hud.mapExpanded]);
+  }, [hud.phase, hud.hiding, hud.activeNote, hud.mapExpanded, hud.cctvActive]);
 
   // Clear local sprint lock if the engine stopped sprinting due to exhausted stamina
   useEffect(() => {
@@ -108,7 +108,7 @@ export function MobileControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprintLocked, hud.sprinting, hud.stamina]);
 
-  if (!isTouchDevice || hud.phase !== 'playing' || hud.activeNote || hud.mapExpanded) return null;
+  if (!isTouchDevice || hud.phase !== 'playing' || hud.activeNote || hud.mapExpanded || hud.cctvActive) return null;
 
   const applyJoystickVector = (rawDx: number, rawDy: number) => {
     let dx = rawDx;

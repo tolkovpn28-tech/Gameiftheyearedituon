@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_SETTINGS, ENDING_META } from '../game/constants';
+import {
+  CHALLENGE_META,
+  DEFAULT_CHALLENGES,
+  DEFAULT_SETTINGS,
+  ENDING_META,
+  ENDING_ORDER,
+  ENDING_UNLOCK_HINTS,
+  NOTE_TEMPLATES,
+  TAPE_TEMPLATES,
+} from '../game/constants';
 import { KeyPrompt, WasdPrompt } from './KeyPrompt';
 import {
   PsxConfirmDialog,
@@ -10,7 +19,14 @@ import {
   type UiSkinId,
   useUiSkin,
 } from './UiAssets';
-import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality, VisualStyle } from '../game/types';
+import type {
+  ChallengeModes,
+  GameDifficulty,
+  GameHudState,
+  GameSettings,
+  GraphicsQuality,
+  VisualStyle,
+} from '../game/types';
 
 const VISUAL_STYLE_META: Record<VisualStyle, { label: string; desc: string }> = {
   clean: {
@@ -61,9 +77,13 @@ interface GameScreensProps {
   onUiSound?: (kind: 'click' | 'toggle_on' | 'toggle_off' | 'tab' | 'tick') => void;
 }
 
-function formatTime(sec: number): string {
+function formatTime(sec: number, showTenths = false): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
+  if (showTenths) {
+    const tenths = Math.floor((sec - Math.floor(sec)) * 10);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenths}`;
+  }
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
@@ -82,12 +102,25 @@ export function GameScreens({
 }: GameScreensProps) {
   const [showSettings, setShowSettings] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
+  const [archiveTab, setArchiveTab] = useState<'endings' | 'notes' | 'tapes'>('endings');
+  const [archivePreviewIdx, setArchivePreviewIdx] = useState<number | null>(null);
   const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('game');
   const [savedToast, setSavedToast] = useState(false);
   const saveToastTimerRef = useRef<number | null>(null);
   const [uiSkinId, setUiSkinId] = useUiSkin();
   const uiSkin = UI_SKINS[uiSkinId] ?? UI_SKINS.steel;
+  const activeChallenges: ChallengeModes = {
+    ...DEFAULT_CHALLENGES,
+    ...(settings.challenges ?? {}),
+  };
+
+  const toggleChallenge = (key: keyof ChallengeModes) => {
+    const next = { ...activeChallenges, [key]: !activeChallenges[key] };
+    onUiSound?.(next[key] ? 'toggle_on' : 'toggle_off');
+    onUpdateSettings({ ...settings, challenges: next });
+  };
 
   useEffect(() => {
     return () => {
@@ -102,19 +135,22 @@ export function GameScreens({
     if (hud.phase !== 'menu' && hud.phase !== 'paused') {
       setShowSettings(false);
       setShowBriefing(false);
+      setShowArchive(false);
       setConfirmAction(null);
     }
   }, [hud.phase]);
 
   // Allow Escape to close active sub-modals instead of leaving them stuck open
   useEffect(() => {
-    if (!showSettings && !showBriefing && !confirmAction) return;
+    if (!showSettings && !showBriefing && !showArchive && !confirmAction) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.stopPropagation();
         onUiSound?.('click');
         if (confirmAction) {
           setConfirmAction(null);
+        } else if (showArchive) {
+          setShowArchive(false);
         } else if (showBriefing) {
           setShowBriefing(false);
         } else {
@@ -124,7 +160,7 @@ export function GameScreens({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [showSettings, showBriefing, confirmAction, onUiSound]);
+  }, [showSettings, showBriefing, showArchive, confirmAction, onUiSound]);
 
   const handleSaveClick = () => {
     if (onSaveGame()) {
@@ -955,6 +991,214 @@ export function GameScreens({
     </div>
   );
 
+  const renderArchiveModal = () => {
+    const unlockedEndings = new Set(hud.unlockedEndingIds ?? []);
+    const readNotes = new Set(hud.readNoteIds ?? []);
+    const playedTapes = new Set(hud.playedTapeIds ?? []);
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Архив смены"
+        onClick={() => setShowArchive(false)}
+        className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-3xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden"
+          style={{
+            backgroundColor: 'rgba(8, 12, 14, 0.98)',
+            borderColor: 'rgba(104, 184, 201, 0.38)',
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-[#68b8c9]/25 shrink-0">
+            <div className="flex items-baseline gap-3">
+              <h2 className="font-display text-2xl text-[#e2f2f5] tracking-wide">Архив Завода №13</h2>
+              <span className="text-[11px] font-mono-num text-[#68b8c9]">
+                Концовки {unlockedEndings.size}/4 · Записки {readNotes.size}/{NOTE_TEMPLATES.length} · Кассеты {playedTapes.size}/{TAPE_TEMPLATES.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onUiSound?.('click');
+                setShowArchive(false);
+              }}
+              className="text-xs font-medium text-[#8ee3f2] hover:text-white cursor-pointer"
+            >
+              Закрыть
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 px-6 pt-3 border-b border-white/10 shrink-0">
+            {(
+              [
+                ['endings', `Концовки (${unlockedEndings.size}/4)`],
+                ['notes', `Записки (${readNotes.size}/${NOTE_TEMPLATES.length})`],
+                ['tapes', `Кассеты (${playedTapes.size}/${TAPE_TEMPLATES.length})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  onUiSound?.('tab');
+                  setArchiveTab(key);
+                  setArchivePreviewIdx(null);
+                }}
+                className={`px-3.5 py-2 text-xs font-mono-num border-b-2 transition-colors cursor-pointer ${
+                  archiveTab === key
+                    ? 'border-[#68b8c9] text-[#e8f8fc]'
+                    : 'border-transparent text-[#7f939c] hover:text-[#cbd8de]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-6">
+            {archiveTab === 'endings' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {ENDING_ORDER.map((id) => {
+                  const meta = ENDING_META[id];
+                  const unlocked = unlockedEndings.has(id);
+                  return (
+                    <div
+                      key={id}
+                      className="flex flex-col gap-2 p-4 border"
+                      style={{
+                        backgroundColor: unlocked ? 'rgba(14, 18, 20, 0.92)' : 'rgba(8, 10, 12, 0.72)',
+                        borderColor: unlocked ? `${meta.accentHex}70` : 'rgba(230,221,208,0.12)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-wider">
+                        <span style={{ color: unlocked ? meta.accentHex : '#6b7278' }}>{meta.label}</span>
+                        <span className={unlocked ? 'text-[#8ee38b]' : 'text-[#6b7278]'}>
+                          {unlocked ? 'ОТКРЫТО' : 'ЗАКРЫТО'}
+                        </span>
+                      </div>
+                      <h3 className={`font-display text-xl ${unlocked ? 'text-[#f0e9de]' : 'text-[#6e777e]'}`}>
+                        {unlocked ? meta.title : 'Неизвестный исход'}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-[#a8b2b8]">
+                        {unlocked ? meta.epilogue : ENDING_UNLOCK_HINTS[id]}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {archiveTab === 'notes' && (
+              <div className="flex flex-col gap-3">
+                {archivePreviewIdx !== null && readNotes.has(`note_${archivePreviewIdx}`) && (
+                  <div className="p-4 border border-[#c49650]/45 bg-[#12100c] text-[#e8dfd2] mb-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono-num text-[#c49650] mb-1">
+                      <span>{NOTE_TEMPLATES[archivePreviewIdx].author} · {NOTE_TEMPLATES[archivePreviewIdx].date}</span>
+                      <button
+                        type="button"
+                        onClick={() => setArchivePreviewIdx(null)}
+                        className="text-[#c49650] hover:text-white cursor-pointer"
+                      >
+                        Свернуть
+                      </button>
+                    </div>
+                    <h4 className="font-display text-lg mb-2">{NOTE_TEMPLATES[archivePreviewIdx].title}</h4>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[#cfc6ba]">
+                      {NOTE_TEMPLATES[archivePreviewIdx].body}
+                    </p>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {NOTE_TEMPLATES.map((nt, i) => {
+                    const unlocked = readNotes.has(`note_${i}`);
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          onUiSound?.('click');
+                          setArchivePreviewIdx(i);
+                        }}
+                        className={`text-left p-3 border transition-colors ${
+                          unlocked
+                            ? 'border-[#e6ddd0]/25 bg-[#0f1417] hover:border-[#c49650] cursor-pointer'
+                            : 'border-white/8 bg-black/30 opacity-55 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono-num text-[#8f969c] mb-0.5">
+                          <span>ДОК-{String(i + 1).padStart(2, '0')}</span>
+                          <span>{unlocked ? nt.date : 'НЕ НАЙДЕНО'}</span>
+                        </div>
+                        <div className={`text-sm font-medium ${unlocked ? 'text-[#eee6da]' : 'text-[#6c7378]'}`}>
+                          {unlocked ? nt.title : 'Засекречено'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {archiveTab === 'tapes' && (
+              <div className="flex flex-col gap-3">
+                {archivePreviewIdx !== null && playedTapes.has(`tape_${archivePreviewIdx + 1}`) && (
+                  <div className="p-4 border border-[#69b88a]/45 bg-[#0b1310] text-[#e2f5e6] mb-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono-num text-[#69b88a] mb-1">
+                      <span>{TAPE_TEMPLATES[archivePreviewIdx].speaker} · {TAPE_TEMPLATES[archivePreviewIdx].date}</span>
+                      <button
+                        type="button"
+                        onClick={() => setArchivePreviewIdx(null)}
+                        className="text-[#69b88a] hover:text-white cursor-pointer"
+                      >
+                        Свернуть
+                      </button>
+                    </div>
+                    <h4 className="font-display text-lg mb-2">{TAPE_TEMPLATES[archivePreviewIdx].title}</h4>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[#c6dfd0]">
+                      {TAPE_TEMPLATES[archivePreviewIdx].transcript}
+                    </p>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {TAPE_TEMPLATES.map((tp, i) => {
+                    const unlocked = playedTapes.has(`tape_${i + 1}`);
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          onUiSound?.('click');
+                          setArchivePreviewIdx(i);
+                        }}
+                        className={`text-left p-3 border transition-colors ${
+                          unlocked
+                            ? 'border-[#69b88a]/30 bg-[#0c1411] hover:border-[#69b88a] cursor-pointer'
+                            : 'border-white/8 bg-black/30 opacity-55 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono-num text-[#8f969c] mb-0.5">
+                          <span>КАССЕТА-{i + 1}</span>
+                          <span>{unlocked ? tp.date : 'НЕ НАЙДЕНО'}</span>
+                        </div>
+                        <div className={`text-sm font-medium ${unlocked ? 'text-[#e2f5e6]' : 'text-[#6c7378]'}`}>
+                          {unlocked ? tp.title : 'Запись отсутствует'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // Main menu: asymmetric Soviet-industrial PSX horror composition over live 3D scene
   if (hud.phase === 'menu') {
     return (
@@ -998,6 +1242,7 @@ export function GameScreens({
         </div>
 
         {showBriefing && renderBriefingModal()}
+        {showArchive && renderArchiveModal()}
 
         {showSettings ? (
           <div className="relative z-10 w-full flex items-center justify-center my-auto">
@@ -1063,7 +1308,7 @@ export function GameScreens({
 
               {/* Stacked PSX horror menu buttons backed by active SkinXX banner */}
               <nav aria-label="Главное меню" className="flex flex-col gap-2 pt-1 max-w-[280px]">
-                {hud.hasSave && (
+                {hud.hasSave && !activeChallenges.ironman && (
                   <PsxMenuButton
                     skin={uiSkin}
                     primary
@@ -1074,11 +1319,11 @@ export function GameScreens({
                 )}
                 <PsxMenuButton
                   skin={uiSkin}
-                  primary={!hud.hasSave}
+                  primary={!hud.hasSave || activeChallenges.ironman}
                   data-start="true"
                   onClick={() => onStartGame(true)}
                 >
-                  {hud.hasSave ? 'Новая смена' : 'Начать смену'}
+                  {hud.hasSave && !activeChallenges.ironman ? 'Новая смена' : 'Начать смену'}
                 </PsxMenuButton>
                 <PsxMenuButton
                   skin={uiSkin}
@@ -1088,6 +1333,15 @@ export function GameScreens({
                   }}
                 >
                   Сводка и управление
+                </PsxMenuButton>
+                <PsxMenuButton
+                  skin={uiSkin}
+                  onClick={() => {
+                    onUiSound?.('click');
+                    setShowArchive(true);
+                  }}
+                >
+                  Архив ({hud.endingsUnlocked ?? 0}/4)
                 </PsxMenuButton>
                 <PsxMenuButton
                   skin={uiSkin}
@@ -1110,6 +1364,42 @@ export function GameScreens({
                   </PsxMenuButton>
                 )}
               </nav>
+
+              {/* Challenge modifiers strip */}
+              <div className="flex flex-col gap-1.5 pt-1 max-w-[340px]">
+                <span className="text-[10px] font-mono-num uppercase tracking-[0.16em] text-[#8f969c]">
+                  Челленджи смены
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['noRadar', 'ironman', 'speedrun'] as Array<keyof ChallengeModes>).map((k) => {
+                    const meta = CHALLENGE_META[k];
+                    const on = activeChallenges[k];
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        title={meta.desc}
+                        onClick={() => toggleChallenge(k)}
+                        className={`px-2.5 py-1 text-[10.5px] font-mono-num border transition-colors cursor-pointer ${
+                          on
+                            ? k === 'ironman'
+                              ? 'border-[#d4493b] bg-[#36110e] text-[#ffd4cf]'
+                              : 'border-[#c49650] bg-[#2a1f10] text-[#ffe8bd]'
+                            : 'border-white/15 bg-black/40 text-[#97a0a6] hover:text-[#e6ddd0]'
+                        }`}
+                      >
+                        {on ? '● ' : '○ '}
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeChallenges.speedrun && hud.speedrunBestSeconds !== null && hud.speedrunBestSeconds !== undefined && (
+                  <span className="text-[10.5px] font-mono-num text-[#f0c078]">
+                    Рекорд спидрана: {formatTime(hud.speedrunBestSeconds)}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-[#8f969c] border-t border-[#e6ddd0]/12">
@@ -1334,9 +1624,15 @@ export function GameScreens({
               <PsxMenuButton skin={uiSkin} primary onClick={onResume}>
                 Продолжить
               </PsxMenuButton>
-              <PsxMenuButton skin={uiSkin} onClick={handleSaveClick}>
-                {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
-              </PsxMenuButton>
+              {!activeChallenges.ironman ? (
+                <PsxMenuButton skin={uiSkin} onClick={handleSaveClick}>
+                  {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
+                </PsxMenuButton>
+              ) : (
+                <div className="px-3 py-1.5 text-[11px] font-mono-num text-center text-[#ff9c94] border border-[#d4493b]/40 bg-[#240a08]/75">
+                  РЕЖИМ «ОДНА ЖИЗНЬ»: СОХРАНЕНИЯ ОТКЛЮЧЕНЫ
+                </div>
+              )}
               {hud.checkpointAvailable && (
                 <PsxMenuButton skin={uiSkin} onClick={onRestartCheckpoint}>
                   К контрольной точке
@@ -1574,10 +1870,79 @@ export function GameScreens({
             0% { transform: translateY(42vh); }
             100% { transform: translateY(-100%); }
           }
+          @keyframes factoryArcPulse {
+            0%, 100% { opacity: 0.14; }
+            45% { opacity: 0.42; }
+            52% { opacity: 0.18; }
+          }
+          @keyframes factoryScanMove {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100vh); }
+          }
           .factory-credits-track {
             animation: factoryCreditsRoll 28s linear forwards;
           }
+          .ending-arc-pulse {
+            animation: factoryArcPulse 2.4s ease-in-out infinite;
+          }
+          .ending-scan-beam {
+            animation: factoryScanMove 6.5s linear infinite;
+          }
         `}</style>
+
+        {/* Distinct ending atmospheric backdrop motif (visual only — zero voiceover!) */}
+        {isGate && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0"
+            style={{
+              background:
+                'radial-gradient(ellipse 75% 42% at 50% 108%, rgba(111,227,156,0.22) 0%, rgba(111,227,156,0) 70%), repeating-linear-gradient(108deg, transparent 0px, transparent 36px, rgba(160,235,190,0.04) 37px)',
+            }}
+          />
+        )}
+        {isSecret && (
+          <>
+            <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 crt-scanlines opacity-35" />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-x-0 top-0 h-20 z-0 ending-scan-beam"
+              style={{
+                background:
+                  'linear-gradient(to bottom, transparent 0%, rgba(104,184,201,0.16) 50%, transparent 100%)',
+              }}
+            />
+          </>
+        )}
+        {isOverload && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 ending-arc-pulse"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 58%, rgba(240,162,58,0.42) 0%, rgba(212,73,59,0.2) 34%, transparent 68%)',
+            }}
+          />
+        )}
+        {!isGate && !isSecret && !isOverload && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-0 flex items-center justify-between px-4 sm:px-10 opacity-30 font-mono-num text-[10px] text-[#d4493b]"
+          >
+            <div className="flex flex-col gap-6">
+              <span>−12 м</span>
+              <span>−24 м</span>
+              <span>−36 м</span>
+              <span>−42 м</span>
+            </div>
+            <div className="flex flex-col gap-6 items-end">
+              <span>ШАХТА −2</span>
+              <span>ОЗОН 4°C</span>
+              <span>СВЯЗЬ НЕТ</span>
+              <span>ГЛУБИНА</span>
+            </div>
+          </div>
+        )}
 
         <div
           className="relative z-20 flex items-center justify-between px-6 sm:px-12 pt-6 pb-4 text-xs text-[#8f969c]"
@@ -1669,7 +2034,7 @@ export function GameScreens({
           }}
         >
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#b8afa5]">
-            <span>Время {formatTime(hud.elapsedSeconds)}</span>
+            <span>Время {formatTime(hud.elapsedSeconds, Boolean(hud.challenges?.speedrun))}</span>
             <span aria-hidden="true">·</span>
             <span className="text-[#c49650]">
               Концовки {hud.endingsUnlocked ?? 1}/{hud.endingsTotal ?? 4}
@@ -1681,7 +2046,7 @@ export function GameScreens({
             {hud.bestTimeSeconds !== null && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#c49650]">Рекорд {formatTime(hud.bestTimeSeconds)}</span>
+                <span className="text-[#c49650]">Рекорд {formatTime(hud.bestTimeSeconds, Boolean(hud.challenges?.speedrun))}</span>
               </>
             )}
           </div>

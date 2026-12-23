@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Pause, Volume2 } from 'lucide-react';
+import { Map as MapIcon, Pause, Volume2 } from 'lucide-react';
 import { KeyPrompt, WasdPrompt, parseInteractionPrompt } from './KeyPrompt';
+import { RadarAndMap, type MapGridInfo } from './RadarAndMap';
 import { UI_ASSETS } from './UiAssets';
 import type { GameHudState, GameSettings } from '../game/types';
 
@@ -16,11 +17,21 @@ interface GameHudProps {
   onToggleDevNoclip?: () => void;
   onTeleportZone?: (zoneId: GameHudState['zoneId']) => void;
   onExitDevMode?: () => void;
+  onTriggerChasePrompt?: () => void;
+  onCycleCctv?: (delta: number) => void;
+  onSelectCctv?: (index: number) => void;
+  onExitCctv?: () => void;
+  onToggleMap?: () => void;
+  mapGrid?: MapGridInfo | null;
 }
 
-function formatTime(sec: number): string {
+function formatTime(sec: number, showTenths = false): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
+  if (showTenths) {
+    const tenths = Math.floor((sec - Math.floor(sec)) * 10);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${tenths}`;
+  }
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
@@ -61,6 +72,12 @@ export function GameHud({
   onToggleDevNoclip,
   onTeleportZone,
   onExitDevMode,
+  onTriggerChasePrompt,
+  onCycleCctv,
+  onSelectCctv,
+  onExitCctv,
+  onToggleMap,
+  mapGrid,
 }: GameHudProps) {
   const isTouch = useIsTouchDevice();
 
@@ -126,8 +143,44 @@ export function GameHud({
               : 'linear-gradient(to top, rgba(5,6,8,0.94) 0%, rgba(5,6,8,0) 100%)',
           }}
         >
-          <p
-            className="text-center text-white text-sm sm:text-base max-w-2xl leading-relaxed"
+          <div className="w-full flex flex-col items-center gap-3">
+            {isChase && hud.chasePrompt && (
+              <div className="pointer-events-auto flex flex-col items-center gap-1.5 mb-1">
+                {hud.chasePrompt.status === 'active' ? (
+                  <button
+                    type="button"
+                    onClick={onTriggerChasePrompt}
+                    className="flex flex-col items-center gap-1.5 px-6 py-2.5 border-2 border-[#f0c078] bg-[#140d09]/92 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl"
+                  >
+                    <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-display tracking-wider uppercase">
+                      {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
+                      <span>{hud.chasePrompt.label}</span>
+                    </span>
+                    <span className="w-40 sm:w-48 h-1.5 bg-white/15 overflow-hidden block">
+                      <span
+                        className="block h-full origin-left"
+                        style={{
+                          transform: `scaleX(${Math.max(0, Math.min(1, hud.chasePrompt.progress))})`,
+                          backgroundColor: hud.chasePrompt.progress < 0.35 ? '#d4493b' : '#f0c078',
+                        }}
+                      />
+                    </span>
+                  </button>
+                ) : (
+                  <span
+                    className={`px-4 py-1 text-xs font-mono-num tracking-widest uppercase border ${
+                      hud.chasePrompt.status === 'hit'
+                        ? 'border-[#6fe39c] bg-[#0b1f14]/90 text-[#9df5be]'
+                        : 'border-[#d4493b] bg-[#240a08]/90 text-[#ff9f96]'
+                    }`}
+                  >
+                    {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
+                  </span>
+                )}
+              </div>
+            )}
+            <p
+              className="text-center text-white text-sm sm:text-base max-w-2xl leading-relaxed"
             style={{
               color: '#ffffff',
               textShadow: '0 1px 4px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.85)',
@@ -144,6 +197,119 @@ export function GameHud({
               }}
             />
           </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Interactive CCTV Surveillance Console Overlay (no backdrop-filter over WebGL!)
+  if (hud.phase === 'playing' && hud.cctvActive) {
+    const cams = hud.cctvCameras ?? [];
+    const activeIdx = hud.cctvCameraIndex ?? 0;
+    const motion = Boolean(hud.cctvDenisVisible);
+    const scare = Boolean(hud.cctvScareActive);
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between overflow-hidden"
+        style={{
+          paddingTop: 'max(1rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right))',
+          boxShadow: scare
+            ? 'inset 0 0 0 4px rgba(255,60,46,0.95), inset 0 0 120px rgba(220,30,20,0.75)'
+            : motion
+            ? 'inset 0 0 0 3px rgba(212,73,59,0.82), inset 0 0 70px rgba(180,32,22,0.35)'
+            : 'inset 0 0 0 2px rgba(111,227,156,0.28), inset 0 0 90px rgba(4,16,10,0.6)',
+        }}
+      >
+        <div className="pointer-events-none fixed inset-0 crt-scanlines opacity-40" aria-hidden="true" />
+        {scare && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0"
+            style={{
+              background:
+                'repeating-linear-gradient(0deg, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 2px, rgba(160,20,16,0.18) 2px, rgba(0,0,0,0.35) 5px)',
+            }}
+          />
+        )}
+
+        {/* Top bar */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#060c09]/88 border border-[#6fe39c]/35">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-num">
+            <span className="inline-flex items-center gap-1.5 text-[#ff7062] tracking-wider">
+              <span className="w-2 h-2 rounded-full bg-[#ff4b3b] rec-dot" aria-hidden="true" />
+              CCTV REC
+            </span>
+            <span className="text-[#9ef2c0] font-semibold">{hud.cctvCameraLabel ?? 'КАМ-01'}</span>
+            <span className="text-[#7da38c]">{activeIdx + 1}/{hud.cctvCameraCount ?? cams.length}</span>
+            {motion && (
+              <span className="px-2 py-0.5 text-[10px] tracking-widest bg-[#5c1410] border border-[#ff6b5e] text-[#ffd4cf]">
+                {scare ? 'ОБЪЕКТ У ОБЪЕКТИВА!' : 'ДВИЖЕНИЕ: ОБЪЕКТ'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onToggleMap && (
+              <button
+                type="button"
+                onClick={onToggleMap}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 text-xs font-mono-num border border-[#6fe39c]/35 bg-[#0d1913] text-[#c2f7d6] hover:border-[#6fe39c] cursor-pointer"
+              >
+                <MapIcon className="w-3.5 h-3.5 text-[#6fe39c]" />
+                <span>Схема{!isTouch ? ' [M]' : ''}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onExitCctv}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 text-xs font-mono-num border border-[#e6ddd0]/35 bg-[#121714] text-[#e6ddd0] hover:border-[#6fe39c] cursor-pointer"
+            >
+              {!isTouch && <KeyPrompt glyph="esc" size={14} color="#e6ddd0" />}
+              <span>Выход</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom camera switcher */}
+        <div className="relative z-10 flex flex-col gap-2 items-center">
+          <div className="pointer-events-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onCycleCctv?.(-1)}
+              className="px-3.5 py-2 text-xs font-mono-num border border-[#6fe39c]/45 bg-[#07110c]/92 text-[#c2f7d6] hover:bg-[#10261b] cursor-pointer"
+            >
+              ← Пред. (A)
+            </button>
+            <button
+              type="button"
+              onClick={() => onCycleCctv?.(1)}
+              className="px-3.5 py-2 text-xs font-mono-num border border-[#6fe39c]/45 bg-[#07110c]/92 text-[#c2f7d6] hover:bg-[#10261b] cursor-pointer"
+            >
+              След. (D) →
+            </button>
+          </div>
+          {cams.length > 0 && (
+            <div className="pointer-events-auto flex flex-wrap justify-center gap-1 max-w-2xl px-2 py-1.5 bg-[#060c09]/88 border border-[#6fe39c]/25">
+              {cams.map((c, idx) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onSelectCctv?.(idx)}
+                  className={`px-2 py-1 text-[10.5px] font-mono-num border cursor-pointer transition-colors ${
+                    idx === activeIdx
+                      ? 'border-[#6fe39c] bg-[#163626] text-[#e2ffec]'
+                      : 'border-white/15 bg-black/40 text-[#86a694] hover:text-[#d2f5e0]'
+                  }`}
+                >
+                  {String(idx + 1).padStart(2, '0')}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -287,7 +453,19 @@ export function GameHud({
             {!settings.minimalHud && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
+                <span className={`font-mono-num ${hud.challenges?.speedrun ? 'text-[#f0c078]' : ''}`}>
+                  {formatTime(hud.elapsedSeconds, Boolean(hud.challenges?.speedrun))}
+                </span>
+                {hud.challenges?.noRadar && (
+                  <span className="text-[10px] font-mono-num px-1.5 border border-[#c49650]/45 text-[#e6c484]">
+                    БЕЗ РАДАРА
+                  </span>
+                )}
+                {hud.challenges?.ironman && (
+                  <span className="text-[10px] font-mono-num px-1.5 border border-[#d4493b]/55 text-[#ff9c94]">
+                    1 ЖИЗНЬ
+                  </span>
+                )}
                 {hud.objectiveDistance !== null && hud.objectiveDistance > 3 && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -442,6 +620,24 @@ export function GameHud({
               <Volume2 className="w-3.5 h-3.5 text-[#c49650]" />
               <span>Крик</span>
               <KeyPrompt glyph="g" size={16} color="#c49650" />
+            </button>
+          )}
+
+          {onToggleMap && (
+            <button
+              type="button"
+              onClick={onToggleMap}
+              aria-label="Схема завода"
+              className="pointer-events-auto flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-full sm:w-auto sm:h-auto sm:px-0 sm:rounded-none sm:py-1 text-xs text-[#e6ddd0]/85 hover:text-white border border-white/20 sm:border-0 sm:border-b sm:border-transparent sm:hover:border-[#c49650] bg-[#0d1013]/75 sm:bg-transparent transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              style={{ textShadow: shadowText }}
+            >
+              <MapIcon className="w-3.5 h-3.5 text-[#c49650]" />
+              <span className="text-[11px] sm:text-xs">Схема</span>
+              {!isTouch && (
+                <span className="hidden sm:inline-block px-1 py-[1px] text-[10px] font-mono-num leading-none border border-white/25 text-[#8f969c]">
+                  M
+                </span>
+              )}
             </button>
           )}
 
@@ -633,6 +829,12 @@ export function GameHud({
                 <KeyPrompt glyph="r" size={16} color="#cfc7ba" />
                 <span>радар</span>
               </span>
+              {onToggleMap && (
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <span className="px-1 py-[1px] text-[10px] font-mono-num leading-none border border-[#cfc7ba]/55 text-[#cfc7ba]">M</span>
+                  <span>схема</span>
+                </span>
+              )}
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <KeyPrompt glyph="t" size={16} color="#cfc7ba" />
                 <span>Денис</span>
@@ -748,6 +950,21 @@ export function GameHud({
             </div>
           </div>
         </div>
+      )}
+
+      {hud.mapExpanded && (
+        <RadarAndMap
+          hideMiniCard
+          mode="map"
+          expanded={hud.mapExpanded}
+          blips={hud.radarBlips}
+          sweepAngle={hud.radarSweepAngle}
+          dangerLevel={hud.dangerLevel}
+          mapData={hud.mapData}
+          grid={mapGrid ?? null}
+          onToggleMode={() => {}}
+          onToggleExpand={() => onToggleMap?.()}
+        />
       )}
     </div>
   );

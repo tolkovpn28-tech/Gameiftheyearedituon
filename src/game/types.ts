@@ -54,6 +54,30 @@ export type SprintMode = 'hold' | 'toggle';
 
 export type VisualStyle = 'clean' | 'bodycam' | 'retro_ps1';
 
+export interface ChallengeModes {
+  noRadar: boolean;
+  ironman: boolean;
+  speedrun: boolean;
+}
+
+export interface CctvCameraDef {
+  id: string;
+  label: string;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  pitch: number;
+}
+
+export interface ChasePromptState {
+  id: 'steam' | 'bolt' | 'shutter';
+  label: string;
+  progress: number;
+  status: 'active' | 'hit' | 'miss';
+}
+
 export interface GameSettings {
   quality: GraphicsQuality;
   visualStyle: VisualStyle;
@@ -84,6 +108,7 @@ export interface GameSettings {
   heartbeatEnabled: boolean;
   vibrationEnabled: boolean;
   difficulty: GameDifficulty;
+  challenges?: ChallengeModes;
 }
 
 export interface GridPoint {
@@ -287,6 +312,8 @@ export interface MapSnapshot {
   lockers: Array<{ x: number; z: number }>;
   blastDoors: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
   compartmentDoors?: Array<{ x: number; z: number; width: number; depth: number; open: boolean; axis: 'x' | 'z' }>;
+  cctvCameras?: CctvCameraDef[];
+  cctvConsole?: { x: number; z: number };
   routeCells: GridPoint[];
   craneX: number;
   craneZ: number;
@@ -398,4 +425,17 @@ export interface GameHudState {
   devFullbright?: boolean;
   devCoords?: { x: number; y: number; z: number };
   devZones?: Array<{ id: ZoneId; label: string; x: number; z: number }>;
+  cctvActive?: boolean;
+  cctvCameraIndex?: number;
+  cctvCameraLabel?: string;
+  cctvCameraCount?: number;
+  cctvDenisVisible?: boolean;
+  cctvScareActive?: boolean;
+  cctvCameras?: Array<{ id: string; label: string }>;
+  chasePrompt?: ChasePromptState | null;
+  readNoteIds?: string[];
+  playedTapeIds?: string[];
+  unlockedEndingIds?: EndingId[];
+  speedrunBestSeconds?: number | null;
+  challenges?: ChallengeModes;
 }

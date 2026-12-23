@@ -1,4 +1,4 @@
-import type { GameSettings, ZoneId } from './types';
+import type { ChallengeModes, EndingId, GameSettings, ZoneId } from './types';
 
 export const CELL_SIZE = 4.0;
 export const WALL_HEIGHT = 7.4;
@@ -16,6 +16,12 @@ export const FLASHLIGHT_DRAIN_PER_SEC = 1.3;
 export const STAMINA_DRAIN_PER_SEC = 23;
 export const STAMINA_RECOVER_PER_SEC = 19;
 export const SHOUT_COOLDOWN_SEC = 5.5;
+
+export const DEFAULT_CHALLENGES: ChallengeModes = {
+  noRadar: false,
+  ironman: false,
+  speedrun: false,
+};
 
 export const DEFAULT_SETTINGS: GameSettings = {
   quality: 'high',
@@ -47,13 +53,51 @@ export const DEFAULT_SETTINGS: GameSettings = {
   heartbeatEnabled: true,
   vibrationEnabled: true,
   difficulty: 'normal',
+  challenges: { ...DEFAULT_CHALLENGES },
 };
 
 export const SETTINGS_STORAGE_KEY = 'factory13_settings_v3';
 export const BEST_TIME_STORAGE_KEY = 'factory13_best_time_v3';
+export const SPEEDRUN_BEST_STORAGE_KEY = 'factory13_speedrun_best_v1';
 export const NOTES_STORAGE_KEY = 'factory13_notes_read_v3';
+export const TAPES_STORAGE_KEY = 'factory13_tapes_played_v1';
 export const SAVE_STORAGE_KEY = 'factory13_save_v1';
 export const ENDINGS_STORAGE_KEY = 'factory13_endings_v1';
+
+export const CHALLENGE_META: Record<
+  keyof ChallengeModes,
+  { label: string; short: string; desc: string }
+> = {
+  noRadar: {
+    label: 'Без радара',
+    short: 'БЕЗ РАДАРА',
+    desc: 'Ручной локатор МД-13 отключён — ориентируйтесь по звукам, схемам и камерам.',
+  },
+  ironman: {
+    label: 'Одна жизнь',
+    short: '1 ЖИЗНЬ',
+    desc: 'Без сохранений и контрольных точек: ошибка означает новую смену.',
+  },
+  speedrun: {
+    label: 'Спидран',
+    short: 'СПИДРАН',
+    desc: 'Точный таймер до десятых секунды и отдельный личный рекорд забега.',
+  },
+};
+
+export const ENDING_ORDER: EndingId[] = [
+  'gate_escape',
+  'shaft_descent',
+  'secret_sector0',
+  'overload_heroic',
+];
+
+export const ENDING_UNLOCK_HINTS: Record<EndingId, string> = {
+  gate_escape: 'Одолейте Дениса прессом ЭП-13 и уйдите через Южную проходную.',
+  shaft_descent: 'После пресса ЭП-13 спуститесь в Шахту −2.',
+  secret_sector0: 'Вскройте скрытый рубильник «СЕК-0» в КИПиА, заберите диск №0 и спуститесь в Шахту −2.',
+  overload_heroic: 'После победы над Денисом дважды активируйте перегрузку на пульте пресса ЭП-13.',
+};
 
 export const ZONE_LABELS: Record<ZoneId, string> = {
   gate: 'Южная проходная',

@@ -249,35 +249,46 @@ export function applyImageToPbrSet(
       if (Math.abs(gain - 1.0) > 0.01 || sharpen > 0.01) {
         const imgData = aCtx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;
-        if (sharpen > 0.01) {
-          const orig = new Uint8ClampedArray(d);
-          const row = targetW * 4;
-          for (let y = 0; y < targetH; y++) {
-            const ym = ((y - 1 + targetH) % targetH) * row;
-            const yc = y * row;
-            const yp = ((y + 1) % targetH) * row;
-            for (let x = 0; x < targetW; x++) {
-              const xm = ((x - 1 + targetW) % targetW) * 4;
-              const xc = x * 4;
-              const xp = ((x + 1) % targetW) * 4;
-              const o = yc + xc;
-              for (let ch = 0; ch < 3; ch++) {
-                const blur =
-                  (orig[ym + xc + ch] + orig[yp + xc + ch] + orig[yc + xm + ch] + orig[yc + xp + ch]) * 0.25;
-                d[o + ch] = clampByte((orig[o + ch] + (orig[o + ch] - blur) * sharpen) * gain);
+        const orig = sharpen > 0.01 ? new Uint8ClampedArray(d) : null;
+        const row = targetW * 4;
+        const stripRows = targetH > 512 ? 256 : targetH;
+        const processRows = (yStart: number) => {
+          const yEnd = Math.min(targetH, yStart + stripRows);
+          if (orig && sharpen > 0.01) {
+            for (let y = yStart; y < yEnd; y++) {
+              const ym = ((y - 1 + targetH) % targetH) * row;
+              const yc = y * row;
+              const yp = ((y + 1) % targetH) * row;
+              for (let x = 0; x < targetW; x++) {
+                const xm = ((x - 1 + targetW) % targetW) * 4;
+                const xc = x * 4;
+                const xp = ((x + 1) % targetW) * 4;
+                const o = yc + xc;
+                for (let ch = 0; ch < 3; ch++) {
+                  const blur =
+                    (orig[ym + xc + ch] + orig[yp + xc + ch] + orig[yc + xm + ch] + orig[yc + xp + ch]) * 0.25;
+                  d[o + ch] = clampByte((orig[o + ch] + (orig[o + ch] - blur) * sharpen) * gain);
+                }
               }
             }
+          } else {
+            for (let i = yStart * row; i < yEnd * row; i += 4) {
+              d[i] = clampByte(d[i] * gain);
+              d[i + 1] = clampByte(d[i + 1] * gain);
+              d[i + 2] = clampByte(d[i + 2] * gain);
+            }
           }
-        } else {
-          for (let i = 0; i < d.length; i += 4) {
-            d[i] = clampByte(d[i] * gain);
-            d[i + 1] = clampByte(d[i + 1] * gain);
-            d[i + 2] = clampByte(d[i + 2] * gain);
+          if (yEnd < targetH) {
+            schedulePbrBake(() => processRows(yEnd));
+          } else {
+            aCtx.putImageData(imgData, 0, 0);
+            set.map.needsUpdate = true;
           }
-        }
-        aCtx.putImageData(imgData, 0, 0);
+        };
+        processRows(0);
+      } else {
+        set.map.needsUpdate = true;
       }
-      set.map.needsUpdate = true;
     }
 
     // 2. Cap Sobel normal/roughness/metalness bake at 512px (4x faster CPU bake & 4x less VRAM, visually identical in horror lighting)

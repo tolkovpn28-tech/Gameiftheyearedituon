@@ -19,6 +19,7 @@ import {
 } from './propModels';
 import { createWallSignTexture } from './signTextures';
 import { createBatteryLabelTexture, createBoneTextures } from './textures';
+import type { CctvCameraDef } from './types';
 
 export interface AnimatedLightEntry {
   x: number;
@@ -215,6 +216,8 @@ export interface BuiltFactory {
     maxDist2: number;
     touchMaxDist2: number;
   }>;
+  cctvCameras: CctvCameraDef[];
+  cctvConsole: { x: number; z: number };
   applyLoadedModels: (pack: ModelAssetPack) => void;
   dispose: () => void;
 }
@@ -252,6 +255,10 @@ export function buildFactoryScene(
     // Respect per-prop cull distances (tight for sub-meter high-poly tools, generous for large landmarks)
     const safeDesktop = Math.max(18, desktopDist);
     const safeTouch = Math.max(12, touchDist);
+    obj.updateMatrixWorld(true);
+    obj.traverse((child) => {
+      child.matrixAutoUpdate = false;
+    });
     cullables.push({
       obj,
       x,
@@ -10209,13 +10216,17 @@ export function buildFactoryScene(
   const applyLoadedModels = (pack: ModelAssetPack) => {
     if (modelsApplied) return;
     modelsApplied = true;
-    // Apply loaded GLTF clones in small per-frame batches to eliminate mid-cutscene/mid-game hitches!
+    // Time-sliced GLTF streaming (max 2.8ms or 3 props per frame) to eliminate mid-game clone/upload hitches!
     let idx = 0;
-    const batchSize = 8;
+    const maxPerFrame = 3;
+    const budgetMs = 2.8;
     const step = () => {
-      const end = Math.min(idx + batchSize, modelUpgradeHooks.length);
-      for (; idx < end; idx++) {
-        modelUpgradeHooks[idx](pack);
+      const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+      let ran = 0;
+      while (idx < modelUpgradeHooks.length && ran < maxPerFrame) {
+        modelUpgradeHooks[idx++](pack);
+        ran++;
+        if (typeof performance !== 'undefined' && performance.now() - t0 >= budgetMs) break;
       }
       if (idx < modelUpgradeHooks.length) {
         if (typeof requestAnimationFrame === 'function') {
@@ -10233,6 +10244,20 @@ export function buildFactoryScene(
     };
     step();
   };
+
+  const cctvConsole = { x: -6.2 * CELL_SIZE, z: 28.4 * CELL_SIZE };
+  const cctvCameras: CctvCameraDef[] = [
+    { id: 'cam_01', label: 'КАМ-01 · Проходная', zone: 'gate', x: 10.65 * CELL_SIZE, y: 3.65, z: 31.2 * CELL_SIZE, rotY: 1.27, pitch: 0.28 },
+    { id: 'cam_02', label: 'КАМ-02 · Южный зал', zone: 'gate', x: 10.6 * CELL_SIZE, y: 3.55, z: 27.9 * CELL_SIZE, rotY: 1.22, pitch: 0.3 },
+    { id: 'cam_03', label: 'КАМ-03 · Главный цех', zone: 'main_hall', x: 11.6 * CELL_SIZE, y: 3.85, z: 22.4 * CELL_SIZE, rotY: 2.79, pitch: 0.3 },
+    { id: 'cam_04', label: 'КАМ-04 · Котельная', zone: 'boiler', x: 0.65 * CELL_SIZE, y: 3.65, z: 21.0 * CELL_SIZE, rotY: 1.82, pitch: 0.28 },
+    { id: 'cam_05', label: 'КАМ-05 · Подстанция', zone: 'substation', x: 17.6 * CELL_SIZE, y: 3.65, z: 0.6 * CELL_SIZE, rotY: -0.35, pitch: 0.3 },
+    { id: 'cam_06', label: 'КАМ-06 · Насосная', zone: 'pump', x: 0.65 * CELL_SIZE, y: 3.5, z: 3.0 * CELL_SIZE, rotY: 1.27, pitch: 0.28 },
+    { id: 'cam_07', label: 'КАМ-07 · Склад металла', zone: 'storage', x: 28.4 * CELL_SIZE, y: 3.55, z: 3.8 * CELL_SIZE, rotY: -1.27, pitch: 0.3 },
+    { id: 'cam_08', label: 'КАМ-08 · Узел КИПиА', zone: 'puzzle_wing', x: 30.6 * CELL_SIZE, y: 3.45, z: 11.4 * CELL_SIZE, rotY: 1.22, pitch: 0.28 },
+    { id: 'cam_09', label: 'КАМ-09 · Слесарный цех', zone: 'fitters', x: 42.6 * CELL_SIZE, y: 3.55, z: 3.6 * CELL_SIZE, rotY: 1.25, pitch: 0.28 },
+    { id: 'cam_10', label: 'КАМ-10 · Прессовый зал', zone: 'press_hall', x: 56.4 * CELL_SIZE, y: 3.65, z: 23.6 * CELL_SIZE, rotY: -1.25, pitch: 0.3 },
+  ];
 
   return {
     root,
@@ -10304,6 +10329,8 @@ export function buildFactoryScene(
     grateZones,
     steamValves,
     cullables,
+    cctvCameras,
+    cctvConsole,
     applyLoadedModels,
     dispose: () => {
       geometries.forEach((g) => g.dispose());

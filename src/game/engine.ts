@@ -11,6 +11,7 @@ import {
   BLAST_DOORS_OPEN_LINE,
   BREATH_GASP_LINE,
   CROUCH_SPEED,
+  DEFAULT_CHALLENGES,
   DENIS_BAIT_SKEPTIC_LINES,
   DENIS_CAUGHT_LINE,
   DENIS_DOOR_FORCE_LINES,
@@ -49,7 +50,9 @@ import {
   SAVE_STORAGE_KEY,
   SECRET_DISK_LINE,
   SECRET_OPEN_LINE,
+  SPEEDRUN_BEST_STORAGE_KEY,
   STEAM_BARRIER_BLOCK_LINE,
+  TAPES_STORAGE_KEY,
   TRAP_ARMED_LINE,
   SANYA_SHOUT_LINES,
   SHOUT_COOLDOWN_SEC,
@@ -417,6 +420,20 @@ export class FactoryGameEngine {
   private pointerLocked = false;
   private bestTimeSeconds: number | null = null;
   private readNoteIds = new Set<string>();
+  private playedTapeIds = new Set<string>();
+  private speedrunBestSeconds: number | null = null;
+  private cctvActive = false;
+  private cctvCameraIndex = 0;
+  private cctvCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.25, 92);
+  private cctvDenisVisible = false;
+  private cctvScareTimer = 0;
+  private cctvScaredCamIds = new Set<string>();
+  private chasePrompt: import('./types').ChasePromptState | null = null;
+  private chasePromptHandled = new Set<string>();
+  private chasePromptResultTimer = 0;
+  private chaseDenisOffset = 0;
+  private chaseStumbleShake = 0;
+  private chaseHits = 0;
   private activeNote: NoteDef | null = null;
 
   // Player state
@@ -555,6 +572,33 @@ export class FactoryGameEngine {
     age: number;
     maxAge: number;
   }> = [];
+  private noiseRingPool: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+  }> = [];
+  private spawnRingFromPool(x: number, z: number, colorHex: number, maxAge: number) {
+    let entry = this.noiseRingPool.pop();
+    if (!entry) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      entry = { mesh, mat };
+    } else {
+      entry.mat.color.setHex(colorHex);
+      entry.mat.opacity = 0.78;
+      entry.mesh.scale.set(0.5, 0.5, 1);
+      entry.mesh.visible = true;
+    }
+    entry.mesh.position.set(x, 0.06, z);
+    this.scene.add(entry.mesh);
+    this.noiseRings.push({ mesh: entry.mesh, mat: entry.mat, age: 0, maxAge });
+  }
   private boltAssets!: BoltGeometrySet;
   private boltSparkTex!: THREE.CanvasTexture;
   private boltSparkPts!: THREE.Points;
@@ -684,12 +728,16 @@ export class FactoryGameEngine {
         'ontouchstart' in window ||
         navigator.maxTouchPoints > 0);
 
-    // Load persisted best time, read notes & unlocked endings
+    // Load persisted best time, speedrun record, read notes, heard tapes & unlocked endings
     try {
       const bt = localStorage.getItem(BEST_TIME_STORAGE_KEY);
       if (bt) this.bestTimeSeconds = Number(bt);
+      const sb = localStorage.getItem(SPEEDRUN_BEST_STORAGE_KEY);
+      if (sb) this.speedrunBestSeconds = Number(sb);
       const nr = localStorage.getItem(NOTES_STORAGE_KEY);
       if (nr) (JSON.parse(nr) as string[]).forEach((id) => this.readNoteIds.add(id));
+      const tp = localStorage.getItem(TAPES_STORAGE_KEY);
+      if (tp) (JSON.parse(tp) as string[]).forEach((id) => this.playedTapeIds.add(id));
       this.unlockedEndings = parseUnlockedEndings(localStorage.getItem(ENDINGS_STORAGE_KEY));
     } catch {
       // Ignore storage failures
@@ -1367,7 +1415,17 @@ export class FactoryGameEngine {
     });
     this.clearPowerOnTimer();
     this.bolts = 2;
-    this.radarEquipped = true;
+    this.radarEquipped = !this.getChallenges().noRadar;
+    this.cctvActive = false;
+    this.cctvDenisVisible = false;
+    this.cctvScareTimer = 0;
+    this.cctvScaredCamIds.clear();
+    this.chasePrompt = null;
+    this.chasePromptHandled.clear();
+    this.chasePromptResultTimer = 0;
+    this.chaseDenisOffset = 0;
+    this.chaseStumbleShake = 0;
+    this.chaseHits = 0;
     this.throwAnimActive = false;
     this.throwAnimTime = 0;
     this.throwBoltSpawned = false;
@@ -1402,7 +1460,7 @@ export class FactoryGameEngine {
     this.activeBolts = [];
     for (const r of this.noiseRings) {
       this.scene.remove(r.mesh);
-      r.mat.dispose();
+      this.noiseRingPool.push({ mesh: r.mesh, mat: r.mat });
     }
     this.noiseRings = [];
     this.activeNote = null;
@@ -1524,8 +1582,17 @@ export class FactoryGameEngine {
     }
   }
 
+  private getChallenges() {
+    const c = this.settings.challenges;
+    return {
+      noRadar: Boolean(c?.noRadar),
+      ironman: Boolean(c?.ironman),
+      speedrun: Boolean(c?.speedrun),
+    };
+  }
+
   private saveProgress(force = false): boolean {
-    if (this.devMode) return false;
+    if (this.devMode || this.getChallenges().ironman) return false;
     if (this.denisKilled && this.phase === 'escaped') return false;
     // Single-try finale: keep checkpoint strictly locked at the entrance of Location 3 (East Wing)
     if (!force && this.eastUnlocked && !this.denisKilled) return false;
@@ -2134,7 +2201,64 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
+  public cycleCctvCamera(delta: number) {
+    if (!this.cctvActive) return;
+    const count = this.factory.cctvCameras.length;
+    if (count === 0) return;
+    this.cctvCameraIndex = (this.cctvCameraIndex + delta + count) % count;
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
+  public selectCctvCamera(index: number) {
+    if (!this.cctvActive) return;
+    const count = this.factory.cctvCameras.length;
+    if (index < 0 || index >= count) return;
+    this.cctvCameraIndex = index;
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
+  public exitCctv() {
+    if (!this.cctvActive) return;
+    this.cctvActive = false;
+    this.cctvDenisVisible = false;
+    this.cctvScareTimer = 0;
+    this.cullFactoryProps(this.playerX, this.playerZ);
+    this.audio.playFlashlightClick();
+    this.emitHud();
+  }
+
+  public triggerChasePrompt() {
+    if (this.phase !== 'chase' || !this.chasePrompt || this.chasePrompt.status !== 'active') return;
+    const id = this.chasePrompt.id;
+    this.chasePromptHandled.add(id);
+    this.chasePrompt = { ...this.chasePrompt, status: 'hit', progress: 1 };
+    this.chasePromptResultTimer = 0.72;
+    this.chaseHits += 1;
+    this.chaseDenisOffset = Math.max(-2.6, this.chaseDenisOffset - 1.35);
+    this.chaseStumbleShake = 0.14;
+    // Procedural SFX + sparks ONLY (no voiceover!)
+    if (id === 'steam') {
+      this.audio.playSteamRelease();
+      this.triggerChaseSparks(0, 1.5, Math.min(118, this.camera.position.z + 2.5), 28);
+      this.showSubtitle('Завод', 'Пар ударил в проход — Денис притормозил!', false);
+    } else if (id === 'bolt') {
+      this.audio.playGrateClank(true);
+      this.audio.playSparkBurst(0.85);
+      this.triggerChaseSparks(0.3, 1.2, Math.max(12, this.camera.position.z - 2.0), 34);
+      this.showSubtitle('Завод', 'Болт срикошетил от трубы — выиграны секунды!', false);
+    } else {
+      this.audio.playDoorSlam();
+      this.audio.playSparkBurst(0.95);
+      this.triggerChaseSparks(0, 1.4, Math.min(120, this.camera.position.z + 1.5), 40);
+      this.showSubtitle('Завод', 'Затвор сбит — рывок к гермодвери!', false);
+    }
+    this.emitHud();
+  }
+
   public restartFromCheckpoint() {
+    if (this.getChallenges().ironman) return;
     this.audio.unlock();
     this.clearPowerOnTimer();
     this.keys.clear();
@@ -2379,6 +2503,12 @@ export class FactoryGameEngine {
 
   public pauseGame() {
     if (this.phase !== 'playing') return;
+    if (this.cctvActive) {
+      this.cctvActive = false;
+      this.cctvDenisVisible = false;
+      this.cctvScareTimer = 0;
+      this.cullFactoryProps(this.playerX, this.playerZ);
+    }
     this.phase = 'paused';
     this.keys.clear();
     this.holdingBreath = false;
@@ -2432,8 +2562,25 @@ export class FactoryGameEngine {
   }
 
   public toggleMapExpanded() {
-    // Only the handheld CRT «МД-13» radar is used in gameplay (HUD minimap/map disabled).
-    this.mapExpanded = false;
+    if (this.phase !== 'playing') return;
+    if (this.cctvActive) {
+      this.cctvActive = false;
+      this.cctvDenisVisible = false;
+      this.cctvScareTimer = 0;
+      this.cullFactoryProps(this.playerX, this.playerZ);
+    }
+    this.mapExpanded = !this.mapExpanded;
+    if (this.mapExpanded) {
+      this.keys.clear();
+      this.isDraggingLook = false;
+      this.playerMoveSpeed = 0;
+      this.audio.stopPlayerFootsteps();
+      this.exitPointerLockSafe();
+    } else if (!this.activeNote) {
+      this.requestPointerLockSafe();
+    }
+    this.audio.playFlashlightClick();
+    this.emitHud();
   }
 
   public setTouchMove(x: number, z: number) {
@@ -2442,7 +2589,7 @@ export class FactoryGameEngine {
   }
 
   public addTouchLook(dx: number, dy: number) {
-    if (this.phase !== 'playing' || this.activeNote) return;
+    if (this.phase !== 'playing' || this.activeNote || this.mapExpanded || this.cctvActive) return;
     const sens = 0.0062 * this.settings.sensitivity;
     this.applyLookDelta(dx * sens, dy * sens);
   }
@@ -2456,7 +2603,7 @@ export class FactoryGameEngine {
   }
 
   public toggleFlashlight() {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.cctvActive || this.mapExpanded) return;
     const nowMs = performance.now();
     if (nowMs < this.flashlightToggleLockUntil) return;
     this.flashlightToggleLockUntil = nowMs + 165;
@@ -2469,7 +2616,7 @@ export class FactoryGameEngine {
   }
 
   public toggleCrouch() {
-    if (this.phase !== 'playing' || this.hidingLocker) return;
+    if (this.phase !== 'playing' || this.hidingLocker || this.cctvActive || this.mapExpanded) return;
     this.crouching = !this.crouching;
   }
 
@@ -2502,7 +2649,15 @@ export class FactoryGameEngine {
       filmGrain: safeGrain,
       vignette: safeVignette,
       difficulty: safeDiff,
+      challenges: {
+        noRadar: Boolean(next.challenges?.noRadar),
+        ironman: Boolean(next.challenges?.ironman),
+        speedrun: Boolean(next.challenges?.speedrun),
+      },
     };
+    if (this.settings.challenges?.noRadar) {
+      this.radarEquipped = false;
+    }
 
     if (next.sprintMode === 'hold') {
       this.sprintToggled = false;
@@ -2570,7 +2725,7 @@ export class FactoryGameEngine {
   }
 
   public triggerShout() {
-    if (this.phase !== 'playing' || this.hidingLocker || this.shoutCooldown > 0) return;
+    if (this.phase !== 'playing' || this.hidingLocker || this.cctvActive || this.mapExpanded || this.shoutCooldown > 0) return;
     this.audio.unlock();
     this.shoutCooldown = SHOUT_COOLDOWN_SEC;
     this.actionKickPitch = 0.032;
@@ -2660,8 +2815,26 @@ export class FactoryGameEngine {
     }
     this.keys.add(e.code);
 
+    if (this.phase === 'chase' && e.code === 'KeyE' && !e.repeat) {
+      this.triggerChasePrompt();
+      return;
+    }
+
     if ((this.phase === 'cutscene' || this.phase === 'chase') && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
       this.skipCutscene();
+      return;
+    }
+
+    if (this.cctvActive) {
+      if (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') {
+        this.exitCctv();
+      } else if (e.code === 'KeyM' && !e.repeat) {
+        this.toggleMapExpanded();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        this.cycleCctvCamera(-1);
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        this.cycleCctvCamera(1);
+      }
       return;
     }
 
@@ -2711,18 +2884,28 @@ export class FactoryGameEngine {
       }
     } else if (e.code === 'KeyR') {
       if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
+        if (this.getChallenges().noRadar) {
+          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
+          return;
+        }
         this.radarEquipped = !this.radarEquipped;
         if (this.radarEquipped) this.lastRadarBlipsTime = -1;
         this.audio.playFlashlightClick();
       }
     } else if (e.code === 'KeyT') {
       if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
+        if (this.getChallenges().noRadar) {
+          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
+          return;
+        }
         this.toggleRadarTargetMode();
       }
     } else if (e.code === 'KeyQ') {
       this.throwBolt();
     } else if (e.code === 'KeyG') {
       this.triggerShout();
+    } else if (e.code === 'KeyM' && !e.repeat && !this.activeNote) {
+      this.toggleMapExpanded();
     } else if (e.code === 'KeyV' && this.devMode && !e.repeat) {
       this.toggleDevNoclip();
     } else if (e.code === 'KeyL' && this.devMode && !e.repeat) {
@@ -2731,7 +2914,7 @@ export class FactoryGameEngine {
   };
 
   public throwBolt() {
-    if (this.phase !== 'playing' || this.hidingLocker || this.activeNote || this.mapExpanded) return;
+    if (this.phase !== 'playing' || this.hidingLocker || this.activeNote || this.mapExpanded || this.cctvActive) return;
     if (this.throwAnimActive) return;
     if (this.bolts <= 0) {
       this.showSubtitle('Завод', 'Болты кончились — поищите запасные на верстаках, у генераторов и ящиков.');
@@ -2900,7 +3083,9 @@ export class FactoryGameEngine {
     | { kind: 'locker'; locker: LockerDef; prompt: string }
     | { kind: 'steam_valve'; id: string; prompt: string }
     | { kind: 'breaker'; prompt: string }
+    | { kind: 'cctv_console'; prompt: string }
     | null {
+    if (this.cctvActive) return null;
     if (this.hidingLocker) {
       return { kind: 'locker', locker: this.hidingLocker, prompt: '[E] Выйти из шкафа' };
     }
@@ -3094,6 +3279,9 @@ export class FactoryGameEngine {
               : '[E] Спрятаться в шкафу',
         };
       }
+    }
+    if (canReach(this.factory.cctvConsole.x, this.factory.cctvConsole.z, 3.6)) {
+      return { kind: 'cctv_console', prompt: '[E] Открыть пульт камер видеонаблюдения' };
     }
     return null;
   }
@@ -3474,6 +3662,14 @@ export class FactoryGameEngine {
           tp.played = true;
           this.tapesPlayed++;
         }
+        if (!this.playedTapeIds.has(tp.id)) {
+          this.playedTapeIds.add(tp.id);
+          try {
+            localStorage.setItem(TAPES_STORAGE_KEY, JSON.stringify(Array.from(this.playedTapeIds)));
+          } catch {
+            // ignore
+          }
+        }
         const rig = this.factory.tapeRigs.get(tp.id);
         if (rig) {
           rig.playing = true;
@@ -3492,6 +3688,20 @@ export class FactoryGameEngine {
           this.alertDenis(tp.x, tp.z, false, 'tape', 0.62);
         }
       }
+      return;
+    }
+
+    if (target.kind === 'cctv_console') {
+      this.cctvActive = true;
+      this.cctvDenisVisible = false;
+      this.cctvScareTimer = 0;
+      this.keys.clear();
+      this.isDraggingLook = false;
+      this.playerMoveSpeed = 0;
+      this.audio.stopPlayerFootsteps();
+      this.exitPointerLockSafe();
+      this.audio.playFlashlightClick();
+      this.emitHud();
       return;
     }
 
@@ -4535,6 +4745,10 @@ export class FactoryGameEngine {
   }
 
   private triggerCaught() {
+    this.cctvActive = false;
+    this.cctvDenisVisible = false;
+    this.cctvScareTimer = 0;
+    this.mapExpanded = false;
     this.phase = 'jumpscare';
     this.denisState = 'caught';
     this.denisLunge = 1;
@@ -4679,6 +4893,19 @@ export class FactoryGameEngine {
     if (this.activeEndingId === 'gate_escape') {
       out.push({ id: 'survivor', title: 'Свободный слесарь', detail: 'Вырвался через Южную проходную' });
     }
+    const ch = this.getChallenges();
+    if (ch.noRadar) {
+      out.push({ id: 'ch_no_radar', title: 'Вслепую', detail: 'Пройдено без радара МД-13' });
+    }
+    if (ch.ironman) {
+      out.push({ id: 'ch_ironman', title: 'Одна жизнь', detail: 'Пройдено без сохранений и чекпоинтов' });
+    }
+    if (ch.speedrun) {
+      out.push({ id: 'ch_speedrun', title: 'Спидран', detail: 'Забег на рекорд времени' });
+    }
+    if (this.chaseHits >= 3) {
+      out.push({ id: 'chase_master', title: 'Хладнокровие в туннеле', detail: 'Отбиты все 3 рывка в погоне' });
+    }
     return out;
   }
 
@@ -4717,6 +4944,17 @@ export class FactoryGameEngine {
       this.bestTimeSeconds = this.elapsedSeconds;
       try {
         localStorage.setItem(BEST_TIME_STORAGE_KEY, String(this.elapsedSeconds));
+      } catch {
+        // ignore
+      }
+    }
+    if (
+      this.getChallenges().speedrun &&
+      (this.speedrunBestSeconds === null || this.elapsedSeconds < this.speedrunBestSeconds)
+    ) {
+      this.speedrunBestSeconds = this.elapsedSeconds;
+      try {
+        localStorage.setItem(SPEEDRUN_BEST_STORAGE_KEY, String(this.elapsedSeconds));
       } catch {
         // ignore
       }
@@ -5095,7 +5333,7 @@ export class FactoryGameEngine {
     const throwProgress = this.throwAnimActive
       ? Math.min(1, this.throwAnimTime / this.throwAnimDuration)
       : 0;
-    const showHandheldRadar = this.radarEquipped && !this.mapExpanded;
+    const showHandheldRadar = this.radarEquipped && !this.mapExpanded && !this.getChallenges().noRadar;
     if (showHandheldRadar && this.phase === 'playing') {
       if (
         this.lastRadarBlipsTime < 0 ||
@@ -5326,7 +5564,7 @@ export class FactoryGameEngine {
     this.factory.pressLightEntry.color = this.factory.pressLight.color.getHex();
     this.factory.pressLightEntry.currentColor = this.factory.pressLightEntry.color;
 
-    // Re-sort nearest active light fixtures ~4.5x/sec in-place (zero GC array spread allocation!)
+    // Re-sort nearest visible light fixtures ~4.5x/sec in-place (prioritize LOS so dynamic slots never waste on lights behind walls!)
     this.lightSortAccum += dt;
     if (this.lightSortAccum >= 0.22 || this.sortedLightEntries.length !== this.factory.animatedLights.length) {
       this.lightSortAccum = 0;
@@ -5336,7 +5574,9 @@ export class FactoryGameEngine {
       this.sortedLightEntries.sort((a, b) => {
         const da = (a.x - cx) * (a.x - cx) + (a.z - cz) * (a.z - cz);
         const db = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
-        return da - db;
+        const pa = wallCullFx && da > 144 && !this.map.hasLineOfSight(cx, cz, a.x, a.z) ? 900 : 0;
+        const pb = wallCullFx && db > 144 && !this.map.hasLineOfSight(cx, cz, b.x, b.z) ? 900 : 0;
+        return da + pa - (db + pb);
       });
     }
 
@@ -5588,48 +5828,78 @@ export class FactoryGameEngine {
       this.factory.emberParticles.visible = showEmbers;
     }
 
-    // Throttle steam & ember GPU vertex buffer uploads (20Hz in cutscene, 30Hz in gameplay)
+    // Throttle steam & ember GPU vertex buffer uploads AND skip completely when far from vents/furnaces
     this.particleUpdateAccum += dt;
     if (this.particleUpdateAccum >= (inCutscene ? 0.05 : 0.032)) {
       const pDt = this.particleUpdateAccum;
       this.particleUpdateAccum = 0;
 
-      // Rising steam plumes
-      const steamAttr = this.factory.steamParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const sArr = steamAttr.array as Float32Array;
-      for (let i = 0; i < this.factory.steamData.length; i++) {
-        const p = this.factory.steamData[i];
-        p.life += pDt;
-        if (p.life >= p.maxLife) p.life -= p.maxLife;
-        const t = p.life / p.maxLife;
-        sArr[i * 3] = p.ox + p.dx * t * 3.4 + Math.sin(this.simTime + i) * 0.35 * t;
-        sArr[i * 3 + 1] = p.oy + p.dy * t * 3.8;
-        sArr[i * 3 + 2] = p.oz + p.dz * t * 3.4 + Math.cos(this.simTime + i) * 0.35 * t;
+      let nearSteam = false;
+      const steamData = this.factory.steamData;
+      for (let i = 0; i < steamData.length; i += 4) {
+        const p = steamData[i];
+        const dx = p.ox - cx;
+        const dz = p.oz - cz;
+        if (dx * dx + dz * dz <= 38 * 38) {
+          nearSteam = true;
+          break;
+        }
       }
-      steamAttr.needsUpdate = true;
+      if (this.factory.steamParticles.visible !== nearSteam) {
+        this.factory.steamParticles.visible = nearSteam;
+      }
+      if (nearSteam) {
+        const steamAttr = this.factory.steamParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const sArr = steamAttr.array as Float32Array;
+        for (let i = 0; i < steamData.length; i++) {
+          const p = steamData[i];
+          p.life += pDt;
+          if (p.life >= p.maxLife) p.life -= p.maxLife;
+          const t = p.life / p.maxLife;
+          sArr[i * 3] = p.ox + p.dx * t * 3.4 + Math.sin(this.simTime + i) * 0.35 * t;
+          sArr[i * 3 + 1] = p.oy + p.dy * t * 3.8;
+          sArr[i * 3 + 2] = p.oz + p.dz * t * 3.4 + Math.cos(this.simTime + i) * 0.35 * t;
+        }
+        steamAttr.needsUpdate = true;
+      }
 
       if (showEmbers) {
-        // Rising glowing molten embers around the blast furnaces
-        const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-        const eArr = emberAttr.array as Float32Array;
-        for (let i = 0; i < this.factory.emberData.length; i++) {
-          const e = this.factory.emberData[i];
-          e.life += pDt;
-          if (e.life >= e.maxLife) e.life -= e.maxLife;
-          const t = e.life / e.maxLife;
-          const swirl = this.simTime * 0.9 + i * 1.37;
-          eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
-          eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
-          eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
+        let nearEmber = false;
+        const emberData = this.factory.emberData;
+        for (let i = 0; i < emberData.length; i += 4) {
+          const e = emberData[i];
+          const dx = e.ox - cx;
+          const dz = e.oz - cz;
+          if (dx * dx + dz * dz <= 42 * 42) {
+            nearEmber = true;
+            break;
+          }
         }
-        emberAttr.needsUpdate = true;
+        if (this.factory.emberParticles.visible !== nearEmber) {
+          this.factory.emberParticles.visible = nearEmber;
+        }
+        if (nearEmber) {
+          const emberAttr = this.factory.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const eArr = emberAttr.array as Float32Array;
+          for (let i = 0; i < emberData.length; i++) {
+            const e = emberData[i];
+            e.life += pDt;
+            if (e.life >= e.maxLife) e.life -= e.maxLife;
+            const t = e.life / e.maxLife;
+            const swirl = this.simTime * 0.9 + i * 1.37;
+            eArr[i * 3] = e.ox + Math.sin(swirl) * e.drift * (0.4 + t * 1.4);
+            eArr[i * 3 + 1] = e.oy + t * 8.4 * e.speed;
+            eArr[i * 3 + 2] = e.oz + Math.cos(swirl * 0.85) * e.drift * (0.4 + t * 1.4);
+          }
+          emberAttr.needsUpdate = true;
+        }
       }
     }
 
     // Gentle floating dust drift
     this.factory.dustParticles.position.y = Math.sin(this.simTime * 0.25) * 0.3;
 
-    // Slow drifting industrial floor smoke & mist haze (skip every odd sprite on mobile TBDR GPUs to stop 9x overdraw at spawn!)
+    // Slow drifting industrial floor smoke & mist haze (distance + wall-occlusion culled to slash mobile TBDR alpha overdraw!)
     const smokeCullSq = isTouch ? 18 * 18 : 38 * 38;
     for (let i = 0; i < this.factory.smokeSprites.length; i++) {
       const sm = this.factory.smokeSprites[i];
@@ -5639,7 +5909,10 @@ export class FactoryGameEngine {
       }
       const dx = sm.ox - cx;
       const dz = sm.oz - cz;
-      const vis = dx * dx + dz * dz <= smokeCullSq;
+      const d2 = dx * dx + dz * dz;
+      const vis =
+        d2 <= smokeCullSq &&
+        (!wallCullFx || d2 <= 10 * 10 || this.map.hasLineOfSight(cx, cz, sm.ox, sm.oz));
       if (sm.sprite.visible !== vis) sm.sprite.visible = vis;
       if (!vis) continue;
       const t = this.simTime * sm.speed + sm.phase;
@@ -5659,12 +5932,15 @@ export class FactoryGameEngine {
       b.spinner.rotation.y = this.simTime * b.speed + b.phase;
     }
 
-    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples (REAL visibility culling)
+    // Animated ceiling water drips accelerating into puddles with expanding concentric splash ripples (distance + wall-occlusion culled)
     const dripCullSq = isTouch ? 20 * 20 : 32 * 32;
     for (const wd of this.factory.waterDrips) {
       const dx = wd.drop.position.x - cx;
       const dz = wd.drop.position.z - cz;
-      const vis = dx * dx + dz * dz <= dripCullSq;
+      const d2 = dx * dx + dz * dz;
+      const vis =
+        d2 <= dripCullSq &&
+        (!wallCullFx || d2 <= 12 * 12 || this.map.hasLineOfSight(cx, cz, wd.drop.position.x, wd.drop.position.z));
       if (!vis) {
         if (wd.drop.visible) wd.drop.visible = false;
         if (wd.ripple.visible) wd.ripple.visible = false;
@@ -5833,7 +6109,7 @@ export class FactoryGameEngine {
       const t = r.age / r.maxAge;
       if (t >= 1) {
         this.scene.remove(r.mesh);
-        r.mat.dispose();
+        this.noiseRingPool.push({ mesh: r.mesh, mat: r.mat });
         this.noiseRings.splice(i, 1);
       } else {
         const s = 0.5 + t * 9.5;
@@ -5874,18 +6150,7 @@ export class FactoryGameEngine {
     }
     (this.boltSparkPts.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
 
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xf2be54,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const ring = new THREE.Mesh(this.ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.06, z);
-    this.scene.add(ring);
-    this.noiseRings.push({ mesh: ring, mat: ringMat, age: 0, maxAge: 0.95 });
+    this.spawnRingFromPool(x, z, 0xf2be54, 0.95);
 
     this.denisHabits = recordPlayerHabit(this.denisHabits, 'bolt_throw', this.simTime);
     const distD = Math.hypot(x - this.denisX, z - this.denisZ);
@@ -5912,18 +6177,7 @@ export class FactoryGameEngine {
   }
 
   private spawnNoiseRing(x: number, z: number, colorHex: number) {
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const ring = new THREE.Mesh(this.ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.06, z);
-    this.scene.add(ring);
-    this.noiseRings.push({ mesh: ring, mat: ringMat, age: 0, maxAge: 1.05 });
+    this.spawnRingFromPool(x, z, colorHex, 1.05);
   }
 
   private buildRadarBlips(): RadarBlip[] {
@@ -6230,7 +6484,7 @@ export class FactoryGameEngine {
       cluesFound: this.cluesFound,
       cluesTotal: this.map.puzzleClues.length,
       bossPhase: this.bossPhase,
-      checkpointAvailable: this.checkpointStage !== 'west',
+      checkpointAvailable: this.checkpointStage !== 'west' && !this.getChallenges().ironman,
       trapArmed: this.trapArmed,
       denisKilled: this.denisKilled,
       tapesPlayed: this.tapesPlayed,
@@ -6375,6 +6629,8 @@ export class FactoryGameEngine {
               open: d.open,
               axis: d.axis,
             })),
+            cctvCameras: this.factory.cctvCameras,
+            cctvConsole: this.factory.cctvConsole,
             routeCells: (() => {
               const pc = this.map.worldToCell(this.playerX, this.playerZ);
               const key = `${pc.cx},${pc.cz}|${Math.round(tgt.x)},${Math.round(tgt.z)}`;
@@ -6416,6 +6672,19 @@ export class FactoryGameEngine {
       devMode: this.devMode,
       devNoclip: this.devNoclip,
       devFullbright: this.devFullbright,
+      cctvActive: this.cctvActive,
+      cctvCameraIndex: this.cctvCameraIndex,
+      cctvCameraLabel: this.factory.cctvCameras[this.cctvCameraIndex]?.label ?? 'КАМ-01',
+      cctvCameraCount: this.factory.cctvCameras.length,
+      cctvDenisVisible: this.cctvDenisVisible,
+      cctvScareActive: this.cctvScareTimer > 0,
+      cctvCameras: this.factory.cctvCameras.map((c) => ({ id: c.id, label: c.label })),
+      chasePrompt: this.phase === 'chase' ? this.chasePrompt : null,
+      readNoteIds: Array.from(this.readNoteIds),
+      playedTapeIds: Array.from(this.playedTapeIds),
+      unlockedEndingIds: this.unlockedEndings,
+      speedrunBestSeconds: this.speedrunBestSeconds,
+      challenges: this.getChallenges(),
       devCoords: this.devMode
         ? {
             x: Math.round(this.playerX * 10) / 10,
@@ -6610,8 +6879,50 @@ export class FactoryGameEngine {
       const ev = evaluateChaseSequence(this.chaseTime);
       this.lastChaseFrame = ev.frame;
 
+      // Interactive chase QTE windows (strictly SFX & visual feedback, NO voiceover!)
+      this.chaseStumbleShake = Math.max(0, this.chaseStumbleShake - dt * 0.65);
+      this.chaseDenisOffset = THREE.MathUtils.damp(this.chaseDenisOffset, 0, 1.35, dt);
+      if (this.chasePromptResultTimer > 0) {
+        this.chasePromptResultTimer -= dt;
+        if (this.chasePromptResultTimer <= 0) this.chasePrompt = null;
+      } else {
+        const windows: Array<{ id: 'steam' | 'bolt' | 'shutter'; label: string; start: number; end: number }> = [
+          { id: 'steam', label: 'Сбросить пар', start: 7.4, end: 10.2 },
+          { id: 'bolt', label: 'Бросить болт', start: 14.0, end: 16.6 },
+          { id: 'shutter', label: 'Сбить затвор', start: 21.0, end: 23.6 },
+        ];
+        const activeWin = windows.find(
+          (w) => this.chaseTime >= w.start && this.chaseTime <= w.end && !this.chasePromptHandled.has(w.id),
+        );
+        if (activeWin) {
+          this.chasePrompt = {
+            id: activeWin.id,
+            label: activeWin.label,
+            progress: Math.max(0, Math.min(1, 1 - (this.chaseTime - activeWin.start) / (activeWin.end - activeWin.start))),
+            status: 'active',
+          };
+        } else {
+          // Missed prompt check — brief stumble shake, never softlocks
+          const missedWin = windows.find(
+            (w) => this.chaseTime > w.end && !this.chasePromptHandled.has(w.id),
+          );
+          if (missedWin) {
+            this.chasePromptHandled.add(missedWin.id);
+            this.chasePrompt = { id: missedWin.id, label: missedWin.label, progress: 0, status: 'miss' };
+            this.chasePromptResultTimer = 0.65;
+            this.chaseDenisOffset = Math.min(1.6, this.chaseDenisOffset + 0.9);
+            this.chaseStumbleShake = 0.22;
+            this.audio.playLockerKnock(0.9);
+          } else {
+            this.chasePrompt = null;
+          }
+        }
+      }
+
       // Apply camera chase kinematics + dynamic FOV + roll + impact shake
-      const shakeAmt = this.settings.cameraShake ? ev.shake : ev.shake * 0.2;
+      const shakeAmt = this.settings.cameraShake
+        ? ev.shake + this.chaseStumbleShake
+        : (ev.shake + this.chaseStumbleShake) * 0.2;
       this.camera.position.set(
         ev.camPos.x + (Math.random() - 0.5) * shakeAmt,
         ev.camPos.y + (Math.random() - 0.5) * shakeAmt,
@@ -6633,7 +6944,13 @@ export class FactoryGameEngine {
 
       // Update Denis full-body Poppy-Playtime chase animation
       this.denis.root.visible = ev.denisVisible;
-      this.denis.root.position.copy(ev.denisPos);
+      this.denis.root.position.set(
+        ev.denisPos.x,
+        ev.denisPos.y,
+        this.chaseTime >= 3.8 && this.chaseTime < 26.8
+          ? Math.min(ev.camPos.z - 1.4, ev.denisPos.z + this.chaseDenisOffset)
+          : ev.denisPos.z,
+      );
       this.denis.root.rotation.y = ev.denisYaw;
       this.denis.updateAnimation(
         this.simTime * 1.15,
@@ -6831,7 +7148,39 @@ export class FactoryGameEngine {
         this.elapsedSeconds += dt;
       }
       this.radarSweepAngle = (this.radarSweepAngle + dt * 1.65) % (Math.PI * 2);
-      this.updatePlayer(dt);
+      if (!this.cctvActive) {
+        this.updatePlayer(dt);
+      } else {
+        this.cctvScareTimer = Math.max(0, this.cctvScareTimer - dt);
+        const camDef = this.factory.cctvCameras[this.cctvCameraIndex];
+        if (camDef && !this.devMode && !this.denisKilled && this.denisState !== 'vent') {
+          const dx = this.denisX - camDef.x;
+          const dz = this.denisZ - camDef.z;
+          const dist = Math.hypot(dx, dz);
+          const fwdX = Math.sin(camDef.rotY);
+          const fwdZ = Math.cos(camDef.rotY);
+          const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+          const visible =
+            dist < 28 &&
+            dot > 0.36 &&
+            this.map.hasLineOfSight(camDef.x, camDef.z, this.denisX, this.denisZ);
+          this.cctvDenisVisible = visible;
+          // Rare lens-stare scare if Denis gets close and faces this camera
+          if (visible && dist < 13.5 && !this.cctvScaredCamIds.has(camDef.id)) {
+            const dToCamX = -dx / dist;
+            const dToCamZ = -dz / dist;
+            const denisFacingCam = dToCamX * Math.sin(this.denisYaw) + dToCamZ * Math.cos(this.denisYaw);
+            if (denisFacingCam > 0.25) {
+              this.cctvScaredCamIds.add(camDef.id);
+              this.cctvScareTimer = 0.9;
+              this.audio.playSparkBurst(0.88);
+              this.audio.playLockerKnock(0.72);
+            }
+          }
+        } else {
+          this.cctvDenisVisible = false;
+        }
+      }
       if (!this.devMode) {
         this.updateDenis(dt);
       } else {
@@ -7291,8 +7640,41 @@ export class FactoryGameEngine {
       this.postPass.uniforms.uStyleMode.value = styleMode;
     }
 
-    // Render frame
-    if (useComposer && this.composer) {
+    // Render frame (live CCTV console reuses main WebGLRenderer directly — zero extra FBO cost during play!)
+    if (this.cctvActive && this.phase === 'playing') {
+      const camDef = this.factory.cctvCameras[this.cctvCameraIndex];
+      if (camDef) {
+        const aspect = this.camera.aspect || 16 / 9;
+        if (Math.abs(this.cctvCam.aspect - aspect) > 0.01) {
+          this.cctvCam.aspect = aspect;
+          this.cctvCam.updateProjectionMatrix();
+        }
+        const jx = this.cctvScareTimer > 0 ? (Math.random() - 0.5) * 0.14 : 0;
+        const jy = this.cctvScareTimer > 0 ? (Math.random() - 0.5) * 0.1 : 0;
+        this.cctvCam.position.set(camDef.x + jx, camDef.y + jy, camDef.z);
+        this.cctvCam.rotation.order = 'YXZ';
+        this.cctvCam.rotation.set(
+          -(camDef.pitch ?? 0.28) + Math.sin(this.simTime * 0.22) * 0.025,
+          camDef.rotY + Math.PI + Math.sin(this.simTime * 0.31) * 0.18,
+          0,
+        );
+        this.playerBody.root.visible = false;
+        this.playerBody.handGroup.visible = false;
+        const prevHemi = this.hemiLight.intensity;
+        const prevHemiColor = this.hemiLight.color.getHex();
+        const fogObj = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+        const prevFogDensity = fogObj ? fogObj.density : 0.023;
+        // Temporary IR night-vision gain for legible CCTV feeds (restored immediately after render)
+        this.hemiLight.intensity = Math.max(prevHemi, 0.78);
+        this.hemiLight.color.setHex(0x88cfa0);
+        if (fogObj) fogObj.density = Math.min(prevFogDensity, 0.015);
+        this.cullFactoryProps(camDef.x, camDef.z);
+        this.renderer.render(this.scene, this.cctvCam);
+        this.hemiLight.intensity = prevHemi;
+        this.hemiLight.color.setHex(prevHemiColor);
+        if (fogObj) fogObj.density = prevFogDensity;
+      }
+    } else if (useComposer && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -7351,6 +7733,8 @@ export class FactoryGameEngine {
     this.boltSparkMat?.dispose();
     this.ringGeo?.dispose();
     for (const r of this.noiseRings) r.mat.dispose();
+    for (const r of this.noiseRingPool) r.mat.dispose();
+    this.noiseRingPool = [];
     for (const bp of this.bootprints) this.scene.remove(bp);
     this.bootprintTex?.dispose();
     this.bootprintGeo?.dispose();

@@ -3,7 +3,7 @@ import { GameHud } from './components/GameHud';
 import { GameScreens } from './components/GameScreens';
 import { MobileControls } from './components/MobileControls';
 import { CrtLoadingMonitor, UI_ASSETS } from './components/UiAssets';
-import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './game/constants';
+import { DEFAULT_CHALLENGES, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './game/constants';
 import { FactoryGameEngine } from './game/engine';
 import type { GameHudState, GameSettings } from './game/types';
 
@@ -127,6 +127,13 @@ function loadInitialSettings(): GameSettings {
       if (parsed.visualStyle !== 'clean' && parsed.visualStyle !== 'bodycam' && parsed.visualStyle !== 'retro_ps1') {
         parsed.visualStyle = 'clean';
       }
+      parsed.challenges = {
+        ...DEFAULT_CHALLENGES,
+        ...(parsed.challenges ?? {}),
+        noRadar: Boolean(parsed.challenges?.noRadar),
+        ironman: Boolean(parsed.challenges?.ironman),
+        speedrun: Boolean(parsed.challenges?.speedrun),
+      };
       return parsed;
     }
   } catch {
@@ -364,6 +371,12 @@ export default function App() {
         onToggleDevNoclip={() => engineRef.current?.toggleDevNoclip()}
         onTeleportZone={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
         onExitDevMode={() => engineRef.current?.returnToMenu()}
+        onTriggerChasePrompt={() => engineRef.current?.triggerChasePrompt()}
+        onCycleCctv={(delta) => engineRef.current?.cycleCctvCamera(delta)}
+        onSelectCctv={(idx) => engineRef.current?.selectCctvCamera(idx)}
+        onExitCctv={() => engineRef.current?.exitCctv()}
+        onToggleMap={() => engineRef.current?.toggleMapExpanded()}
+        mapGrid={engineRef.current?.getMapGridForUi() ?? null}
       />
 
       {/* Touch joystick and action buttons (mobile / tablet devices) */}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createCharacterTextures } from './textures';
+import { createCharacterTextures, createWatchDialTexture } from './textures';
 import { createSharedBoltAssets, spawnDetailedHexBolt } from './propModels';
 import {
   SANYA_MODEL_URL,
@@ -120,8 +120,10 @@ export function createPlayerBody(): PlayerBodyRig {
     return m;
   };
 
-  const charTex = createCharacterTextures(4);
+  const charTex = createCharacterTextures(8);
+  const watchDialTex = createWatchDialTexture(8);
   textures.push(
+    watchDialTex,
     charTex.jacketMap,
     charTex.jacketBump,
     charTex.jacketNormal,
@@ -243,11 +245,12 @@ export function createPlayerBody(): PlayerBodyRig {
   );
   const watchDialMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd6cfb8,
-      emissive: new THREE.Color(0x283822),
-      emissiveIntensity: 0.34,
+      map: watchDialTex,
+      emissiveMap: watchDialTex,
+      emissive: new THREE.Color(0x52884f),
+      emissiveIntensity: 0.45,
       roughness: 0.18,
-      metalness: 0.42,
+      metalness: 0.35,
       envMapIntensity: 0.72,
     }),
   );
@@ -263,6 +266,8 @@ export function createPlayerBody(): PlayerBodyRig {
   );
   const chromeMat = tMat(
     new THREE.MeshStandardMaterial({
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.28, 0.28),
       color: 0xcbd4da,
       roughness: 0.24,
       metalness: 0.98,

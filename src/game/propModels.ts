@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createBrushedMetalTextures } from './textures';
 
 /**
  * Generates a bright radial white-hot flare sprite texture for sparks & embers
@@ -42,9 +43,10 @@ export function createSparkTexture(): THREE.CanvasTexture {
  */
 export function createVuMeterTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 104;
+  c.width = 512;
+  c.height = 208;
   const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
 
   const bg = ctx.createRadialGradient(128, 96, 12, 128, 60, 148);
   bg.addColorStop(0, '#ffe19e');
@@ -109,7 +111,7 @@ export function createVuMeterTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   return tex;
 }
 
@@ -118,9 +120,10 @@ export function createVuMeterTexture(): THREE.CanvasTexture {
  */
 export function createSector0TerminalTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 384;
+  c.width = 1024;
+  c.height = 768;
   const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
 
   ctx.fillStyle = '#041216';
   ctx.fillRect(0, 0, 512, 384);
@@ -166,7 +169,7 @@ export function createSector0TerminalTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   return tex;
 }
 
@@ -175,9 +178,10 @@ export function createSector0TerminalTexture(): THREE.CanvasTexture {
  */
 export function createExtinguisherLabelTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = 512;
+  c.height = 256;
   const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
 
   ctx.fillStyle = '#e2dac8';
   ctx.fillRect(0, 0, 256, 128);
@@ -199,7 +203,7 @@ export function createExtinguisherLabelTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   return tex;
 }
 
@@ -232,24 +236,39 @@ export function createSharedBoltAssets(): BoltGeometrySet {
   const threadRingGeo = new THREE.TorusGeometry(0.0256, 0.0038, 5, 12);
   const nutGeo = new THREE.CylinderGeometry(0.044, 0.044, 0.032, 6);
 
+  const steelTex = createBrushedMetalTextures(8, '#aab4bc', '#474f55', 8201, 0.28, 256);
+  const brassTex = createBrushedMetalTextures(8, '#c99c4a', '#5a4a24', 8231, 0.3, 256);
+
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0xaab4bc,
-    metalness: 0.92,
-    roughness: 0.26,
+    map: steelTex.map,
+    normalMap: steelTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: steelTex.roughnessMap,
+    metalnessMap: steelTex.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
     envMapIntensity: 0.78,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xc99c4a,
+    map: brassTex.map,
+    normalMap: brassTex.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: brassTex.roughnessMap,
+    metalnessMap: brassTex.metalnessMap,
     emissive: new THREE.Color(0x2d1f06),
     emissiveIntensity: 0.35,
-    metalness: 0.88,
-    roughness: 0.28,
+    roughness: 1.0,
+    metalness: 1.0,
     envMapIntensity: 0.82,
   });
   const threadMat = new THREE.MeshStandardMaterial({
     color: 0x5c646b,
-    metalness: 0.85,
-    roughness: 0.44,
+    normalMap: steelTex.normalMap,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: steelTex.roughnessMap,
+    metalnessMap: steelTex.metalnessMap,
+    metalness: 0.9,
+    roughness: 1.0,
   });
 
   return {
@@ -276,6 +295,14 @@ export function createSharedBoltAssets(): BoltGeometrySet {
       steelMat.dispose();
       brassMat.dispose();
       threadMat.dispose();
+      steelTex.map.dispose();
+      steelTex.normalMap.dispose();
+      steelTex.roughnessMap.dispose();
+      steelTex.metalnessMap?.dispose();
+      brassTex.map.dispose();
+      brassTex.normalMap.dispose();
+      brassTex.roughnessMap.dispose();
+      brassTex.metalnessMap?.dispose();
     },
   };
 }

@@ -205,3 +205,37 @@ input[type="range"].steel-slider::-moz-range-thumb {
   animation: vhsTrackBar 5.6s linear infinite;
 }
 
+/* Uploaded repeating industrial diamond tread plate overlay */
+.industrial-deck-bg {
+  background-image: url("/assets/aistudio/deck_plate_f2bef32a.png");
+  background-repeat: repeat;
+  background-size: 220px 220px;
+}
+
+/* Uploaded bolted iron vent grating overlay */
+.industrial-grate-bg {
+  background-image: url("/assets/aistudio/vent_grating_1b2cb490.png");
+  background-repeat: repeat;
+  background-size: 240px 240px;
+}
+
+/* Crisp retro CRT flicker for loading/terminal screens */
+@keyframes crtSubtleFlicker {
+  0%, 100% { opacity: 1; }
+  47% { opacity: 0.985; }
+  48% { opacity: 0.93; }
+  49% { opacity: 1; }
+  88% { opacity: 0.99; }
+  89% { opacity: 0.95; }
+  90% { opacity: 1; }
+}
+
+.crt-flicker {
+  animation: crtSubtleFlicker 5.2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crt-flicker {
+    animation: none !important;
+  }
+}

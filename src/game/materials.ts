@@ -266,16 +266,18 @@ export function createFactoryMaterials(
   const gateTex = createGateTexture(anisotropy);
   const gatePbr = createCorrugatedGatePbr(anisotropy);
   const enamelSignPbr = createEnamelSignPbr(anisotropy);
-  const machineGreenTex = createPaintedMetalTextures(anisotropy, '#325144', 5011, 0.44);
-  const craneYellowTex = createPaintedMetalTextures(anisotropy, '#b88622', 5077, 0.52);
-  const valveRedTex = createPaintedMetalTextures(anisotropy, '#9a251c', 5113, 0.42);
-  const extRedTex = createPaintedMetalTextures(anisotropy, '#8d1d17', 5171, 0.34);
-  const railYellowTex = createPaintedMetalTextures(anisotropy, '#ba8c24', 5209, 0.46);
-  const woodPlankTex = createWoodPlankTextures(anisotropy, false);
-  const woodDarkTex = createWoodPlankTextures(anisotropy, true);
-  const brassTex = createBrushedMetalTextures(anisotropy, '#b99342', '#4c462e', 6311, 0.28);
-  const copperTex = createBrushedMetalTextures(anisotropy, '#aa6238', '#335246', 6353, 0.3);
-  const chromeTex = createBrushedMetalTextures(anisotropy, '#a6b0b8', '#42474c', 6421, 0.18);
+  const pbrSize = isTouchHardware ? 512 : 1024;
+  const detailSize = isTouchHardware ? 256 : 512;
+  const machineGreenTex = createPaintedMetalTextures(anisotropy, '#325144', 5011, 0.44, detailSize);
+  const craneYellowTex = createPaintedMetalTextures(anisotropy, '#b88622', 5077, 0.52, detailSize);
+  const valveRedTex = createPaintedMetalTextures(anisotropy, '#9a251c', 5113, 0.42, detailSize);
+  const extRedTex = createPaintedMetalTextures(anisotropy, '#8d1d17', 5171, 0.34, detailSize);
+  const railYellowTex = createPaintedMetalTextures(anisotropy, '#ba8c24', 5209, 0.46, detailSize);
+  const woodPlankTex = createWoodPlankTextures(anisotropy, false, detailSize);
+  const woodDarkTex = createWoodPlankTextures(anisotropy, true, detailSize);
+  const brassTex = createBrushedMetalTextures(anisotropy, '#b99342', '#4c462e', 6311, 0.28, detailSize);
+  const copperTex = createBrushedMetalTextures(anisotropy, '#aa6238', '#335246', 6353, 0.3, detailSize);
+  const chromeTex = createBrushedMetalTextures(anisotropy, '#a6b0b8', '#42474c', 6421, 0.18, detailSize);
   const rubberTex = createRubberTextures(anisotropy);
   const gaugeFaceTex = createAnalogGaugeTexture(anisotropy);
   const contactShadowTex = createContactShadowTexture();
@@ -285,62 +287,78 @@ export function createFactoryMaterials(
 
   // Immediately upgrade all primary surfaces from procedural fallback to real photorealistic Soviet JPG PBR sets!
   applyImageToPbrSet(floorTex, texWetConcrete, {
-    normalStrength: 1.35,
+    normalStrength: 1.45,
     roughMin: 0.52,
     roughMax: 0.96,
     invertRoughness: true,
     albedoGain: 0.92,
+    mapSize: pbrSize,
+    sharpenStrength: 0.22,
   });
   applyImageToPbrSet(asphaltTex, texWetAsphalt, {
-    normalStrength: 1.45,
+    normalStrength: 1.55,
     roughMin: 0.42,
     roughMax: 0.95,
     invertRoughness: true,
     albedoGain: 0.88,
+    mapSize: pbrSize,
+    sharpenStrength: 0.22,
   });
   applyImageToPbrSet(wallTealTex, texWallTeal, {
-    normalStrength: 1.65,
+    normalStrength: 1.75,
     roughMin: 0.60,
     roughMax: 0.97,
     invertRoughness: true,
     albedoGain: 0.92,
+    mapSize: pbrSize,
+    sharpenStrength: 0.22,
   });
   applyImageToPbrSet(wallConcTex, texWallConcrete, {
-    normalStrength: 1.55,
+    normalStrength: 1.65,
     roughMin: 0.68,
     roughMax: 0.97,
     invertRoughness: true,
     albedoGain: 0.9,
+    mapSize: pbrSize,
+    sharpenStrength: 0.22,
   });
   applyImageToPbrSet(wallBrickTex, texWallBrick, {
-    normalStrength: 2.05,
+    normalStrength: 2.15,
     roughMin: 0.72,
     roughMax: 0.98,
     invertRoughness: true,
     albedoGain: 0.92,
+    mapSize: pbrSize,
+    sharpenStrength: 0.24,
   });
   applyImageToPbrSet(ceilTex, texCeilingSlab, {
-    normalStrength: 1.4,
+    normalStrength: 1.45,
     roughMin: 0.74,
     roughMax: 0.97,
     invertRoughness: true,
     albedoGain: 0.82,
+    mapSize: pbrSize,
+    sharpenStrength: 0.2,
   });
   applyImageToPbrSet(rustTex, texRustedSteel, {
-    normalStrength: 3.6,
+    normalStrength: 3.7,
     roughMin: 0.32,
     roughMax: 0.96,
     invertRoughness: true,
     metalMode: 'steel',
     albedoGain: 0.96,
+    mapSize: pbrSize,
+    sharpenStrength: 0.24,
   });
   applyImageToPbrSet(diamondTex, texDiamondPlate, {
-    normalStrength: 4.2,
+    normalStrength: 4.3,
     roughMin: 0.24,
     roughMax: 0.92,
     invertRoughness: true,
     metalMode: 'diamond',
     albedoGain: 0.98,
+    mapSize: pbrSize,
+    sharpenStrength: 0.26,
   });
 
   // Concrete floor: smooth poured Soviet concrete slabs with calm damp sheen (fast MeshStandardMaterial!)

@@ -18,6 +18,7 @@ import {
   spawnDetailedHexBolt,
 } from './propModels';
 import { createWallSignTexture } from './signTextures';
+import { createBatteryLabelTexture, createBoneTextures } from './textures';
 
 export interface AnimatedLightEntry {
   x: number;
@@ -256,6 +257,12 @@ export function buildFactoryScene(
       z,
       maxDist2: safeDesktop * safeDesktop,
       touchMaxDist2: safeTouch * safeTouch,
+    });
+  };
+  const freezeStaticSubtree = (obj: THREE.Object3D) => {
+    obj.updateMatrixWorld(true);
+    obj.traverse((child) => {
+      child.matrixAutoUpdate = false;
     });
   };
   let modelsApplied = false;
@@ -2446,6 +2453,8 @@ export function buildFactoryScene(
     strap.position.y = 0.1;
     eg.add(baseSkirt, tank, labelBand, dome, neck, leverTop, leverBot, pinRing, gauge, hose, horn, bracket, strap);
     root.add(eg);
+    freezeStaticSubtree(eg);
+    registerCullable(eg, wx, wz, 22, 16);
   };
   addExtinguisher(10.5 * CELL_SIZE + 0.14, 28.0 * CELL_SIZE, Math.PI / 2);
   addExtinguisher(18.5 * CELL_SIZE - 0.14, 28.0 * CELL_SIZE, -Math.PI / 2);
@@ -3072,22 +3081,55 @@ export function buildFactoryScene(
   }
 
   // --- INDUSTRIAL HORROR CORPSES, CNC OPERATOR & SKELETONS ---
+  const boneTex = createBoneTextures(8);
+  signTextures.push(boneTex.map, boneTex.normalMap, boneTex.roughnessMap);
   const boneRemainMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xbcb196, roughness: 0.72, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({
+      map: boneTex.map,
+      normalMap: boneTex.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: boneTex.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.03,
+    }),
   );
   const corpseSkinMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x7c746e, roughness: 0.78, metalness: 0.02 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x7c746e,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.02,
+    }),
   );
   const corpseSuitBlueMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x263847, roughness: 0.94, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x2a3f50,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.04,
+    }),
   );
   const corpseSuitNavyMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1c222e, roughness: 0.92, metalness: 0.06 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x202836,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.06,
+    }),
   );
   const driedStainMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x280c0a,
-      roughness: 0.65,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughnessMap: mats.floor.roughnessMap,
+      roughness: 0.72,
       metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -3096,9 +3138,13 @@ export function buildFactoryScene(
   );
   const fallenHatMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x997920,
-      roughness: 0.56,
-      metalness: 0.14,
+      color: 0xa68424,
+      normalMap: mats.craneYellow.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: mats.craneYellow.roughnessMap,
+      metalnessMap: mats.craneYellow.metalnessMap,
+      roughness: 1.0,
+      metalness: 0.45,
       side: THREE.DoubleSide,
     }),
   );
@@ -4025,26 +4071,56 @@ export function buildFactoryScene(
   const batteryMeshes = new Map<string, THREE.Group>();
   const boltAssets = createSharedBoltAssets();
   const sparkTex = createSparkTexture();
+  const batLabelTex = createBatteryLabelTexture(12);
+  signTextures.push(batLabelTex);
   const batRubberMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.9, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x16191d,
+      normalMap: mats.rubber.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: mats.rubber.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.08,
+    }),
   );
   const batCaseMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2a3338, roughness: 0.42, metalness: 0.62 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x2e3940,
+      normalMap: mats.steelDark.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: mats.steelDark.roughnessMap,
+      metalnessMap: mats.steelDark.metalnessMap,
+      roughness: 1.0,
+      metalness: 0.72,
+    }),
   );
   const batLabelMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd48f2a,
-      emissive: new THREE.Color(0x523104),
+      map: batLabelTex,
+      emissive: new THREE.Color(0x6c4208),
+      emissiveMap: batLabelTex,
       emissiveIntensity: 0.42,
-      roughness: 0.48,
-      metalness: 0.25,
+      roughness: 0.44,
+      metalness: 0.2,
     }),
   );
   const batRedInsMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb82e24, roughness: 0.4, metalness: 0.15 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xb82e24,
+      normalMap: mats.rubber.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.44,
+      metalness: 0.12,
+    }),
   );
   const batBlueInsMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2b5f8c, roughness: 0.4, metalness: 0.15 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x2b5f8c,
+      normalMap: mats.rubber.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.44,
+      metalness: 0.12,
+    }),
   );
   for (const b of map.batteries) {
     // Grounded ribbed rubber insulation mat under the industrial accumulator
@@ -4131,7 +4207,15 @@ export function buildFactoryScene(
   // --- Physical M24 hex-bolt bundles placed logically on rubber/steel parts trays ---
   const boltMeshes = new Map<string, THREE.Group>();
   const boltTrayMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.56, metalness: 0.72 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x3a3f44,
+      normalMap: mats.steelDark.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: mats.steelDark.roughnessMap,
+      metalnessMap: mats.steelDark.metalnessMap,
+      roughness: 1.0,
+      metalness: 0.85,
+    }),
   );
   const boltGlowRingMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -5290,6 +5374,8 @@ export function buildFactoryScene(
     viseHandle.position.set(-1.12, 1.09, 0.49);
     bg.add(viseBase, viseJaw, viseHandle);
     root.add(bg);
+    freezeStaticSubtree(bg);
+    registerCullable(bg, p.x, p.z, 34, 24);
     const isRot = Math.abs(Math.sin(rotY)) > 0.5;
     addGroundShadow(p.x, p.z, isRot ? 1.8 : 3.9, isRot ? 3.9 : 1.8);
     addCollider(p.x, p.z, isRot ? 0.64 : 1.68, isRot ? 1.68 : 0.64);
@@ -5338,6 +5424,8 @@ export function buildFactoryScene(
     stopBtn.position.set(-0.38, 2.21, 0.54);
     dg.add(base, basePlate, colFlange, col, tableArm, table, head, beltGuard, motor, spindle, feedHub, stopBox, stopBtn);
     root.add(dg);
+    freezeStaticSubtree(dg);
+    registerCullable(dg, p.x, p.z, 34, 24);
     addGroundShadow(p.x, p.z, 1.7, 1.9);
     addRotCollider(p.x, p.z, 0.56, 0.66, rotY);
   };
@@ -5355,6 +5443,8 @@ export function buildFactoryScene(
     grinder.group.position.set(gp.x, 0, gp.z);
     grinder.group.rotation.y = Math.PI;
     root.add(grinder.group);
+    freezeStaticSubtree(grinder.group);
+    registerCullable(grinder.group, gp.x, gp.z, 38, 28);
     addGroundShadow(gp.x, gp.z, grinder.hw * 2.4, grinder.hd * 2.4);
     addRotCollider(gp.x, gp.z, grinder.hw, grinder.hd, Math.PI);
   }
@@ -5364,6 +5454,8 @@ export function buildFactoryScene(
     shear.group.position.set(sp.x, 0, sp.z);
     shear.group.rotation.y = 0;
     root.add(shear.group);
+    freezeStaticSubtree(shear.group);
+    registerCullable(shear.group, sp.x, sp.z, 38, 28);
     addGroundShadow(sp.x, sp.z, shear.hw * 2.4, shear.hd * 2.4);
     addRotCollider(sp.x, sp.z, shear.hw, shear.hd, 0);
   }
@@ -5492,6 +5584,8 @@ export function buildFactoryScene(
     emg.position.set(-1.68, 1.48, 0.51);
     lg.add(baseTray, splashShield, bed, leadScrew, feedRod, headstock, dialPlate, chuckGuard, chuck, shaft, tail, carriage, turret, turretBolt, emg);
     root.add(lg);
+    freezeStaticSubtree(lg);
+    registerCullable(lg, p.x, p.z, 38, 28);
     const isRot = Math.abs(Math.sin(rotY)) > 0.5;
     addGroundShadow(p.x, p.z, isRot ? 2.1 : 5.3, isRot ? 5.3 : 2.1);
     addRotCollider(p.x, p.z, 2.34, 0.74, rotY);
@@ -5506,6 +5600,8 @@ export function buildFactoryScene(
     cnc.group.position.set(cp.x, 0, cp.z);
     cnc.group.rotation.y = 0;
     root.add(cnc.group);
+    freezeStaticSubtree(cnc.group);
+    registerCullable(cnc.group, cp.x, cp.z, 40, 28);
     addGroundShadow(cp.x, cp.z, cnc.hw * 2.4, cnc.hd * 2.4);
     addRotCollider(cp.x, cp.z, cnc.hw, cnc.hd, 0);
   }
@@ -5517,6 +5613,8 @@ export function buildFactoryScene(
     mill.group.position.set(mp.x, 0, mp.z);
     mill.group.rotation.y = Math.PI;
     root.add(mill.group);
+    freezeStaticSubtree(mill.group);
+    registerCullable(mill.group, mp.x, mp.z, 40, 28);
     addGroundShadow(mp.x, mp.z, mill.hw * 2.4, mill.hd * 2.4);
     addRotCollider(mp.x, mp.z, mill.hw, mill.hd, Math.PI);
   }
@@ -9678,6 +9776,7 @@ export function buildFactoryScene(
         lamp.position.set(wl.x, wl.y, wl.z);
         lamp.rotation.y = wl.rotY;
         root.add(lamp);
+        freezeStaticSubtree(lamp);
         registerCullable(lamp, wl.x, wl.z, 34, 22);
       });
     }

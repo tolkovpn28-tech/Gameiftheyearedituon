@@ -79,7 +79,7 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     return m;
   };
 
-  const charTex = createCharacterTextures(4);
+  const charTex = createCharacterTextures(8);
   textures.push(
     charTex.jacketMap,
     charTex.jacketBump,
@@ -174,6 +174,8 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const bootRubberMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x121113,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: 0.86,
       metalness: 0.08,
       side: THREE.DoubleSide,

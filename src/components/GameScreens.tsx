@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, ENDING_META } from '../game/constants';
 import { KeyPrompt, WasdPrompt } from './KeyPrompt';
+import {
+  PsxConfirmDialog,
+  PsxMenuButton,
+  UI_ASSETS,
+  UI_SKINS,
+  UI_SKIN_ORDER,
+  type UiSkinId,
+  useUiSkin,
+} from './UiAssets';
 import type { GameDifficulty, GameHudState, GameSettings, GraphicsQuality, VisualStyle } from '../game/types';
 
 const VISUAL_STYLE_META: Record<VisualStyle, { label: string; desc: string }> = {
@@ -70,9 +79,13 @@ export function GameScreens({
   onUiSound,
 }: GameScreensProps) {
   const [showSettings, setShowSettings] = useState(false);
+  const [showBriefing, setShowBriefing] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'restart' | 'menu' | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('game');
   const [savedToast, setSavedToast] = useState(false);
   const saveToastTimerRef = useRef<number | null>(null);
+  const [uiSkinId, setUiSkinId] = useUiSkin();
+  const uiSkin = UI_SKINS[uiSkinId] ?? UI_SKINS.steel;
 
   useEffect(() => {
     return () => {
@@ -82,26 +95,34 @@ export function GameScreens({
     };
   }, []);
 
-  // Ensure settings overlay closes cleanly when resuming or starting gameplay
+  // Ensure overlays close cleanly when resuming or starting gameplay
   useEffect(() => {
     if (hud.phase !== 'menu' && hud.phase !== 'paused') {
       setShowSettings(false);
+      setShowBriefing(false);
+      setConfirmAction(null);
     }
   }, [hud.phase]);
 
-  // Allow Escape to close Settings modal instead of leaving it stuck open
+  // Allow Escape to close active sub-modals instead of leaving them stuck open
   useEffect(() => {
-    if (!showSettings) return;
+    if (!showSettings && !showBriefing && !confirmAction) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.stopPropagation();
         onUiSound?.('click');
-        setShowSettings(false);
+        if (confirmAction) {
+          setConfirmAction(null);
+        } else if (showBriefing) {
+          setShowBriefing(false);
+        } else {
+          setShowSettings(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [showSettings, onUiSound]);
+  }, [showSettings, showBriefing, confirmAction, onUiSound]);
 
   const handleSaveClick = () => {
     if (onSaveGame()) {
@@ -187,15 +208,27 @@ export function GameScreens({
 
     return (
       <div
-        className="flex flex-col w-full max-w-lg max-h-[84vh] border border-[#e6ddd0]/15 shadow-2xl"
-        style={{ backgroundColor: 'rgba(11, 14, 17, 0.96)' }}
+        className="relative flex flex-col w-full max-w-lg max-h-[86vh] border shadow-2xl overflow-hidden"
+        style={{
+          backgroundColor: 'rgba(9, 12, 15, 0.97)',
+          borderColor: uiSkin.border,
+          boxShadow: `0 24px 64px rgba(0,0,0,0.85), 0 0 36px ${uiSkin.glow}`,
+        }}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-[#e6ddd0]/12 shrink-0">
-          <div className="flex items-baseline gap-3">
-            <h2 className="font-display text-2xl text-[#e6ddd0]">Настройки</h2>
-            <span className="text-[11px] font-mono-num text-[#8f969c] hidden sm:inline">
-              {diffInfo.label}
+        {/* PSX grunge textured header */}
+        <div
+          className="relative flex items-center justify-between px-6 pt-5 pb-3.5 border-b overflow-hidden shrink-0"
+          style={{ borderColor: uiSkin.border }}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
+            style={{ backgroundImage: `url("${uiSkin.banner}")` }}
+          />
+          <div className="relative z-10 flex items-baseline gap-3">
+            <h2 className="font-display text-2xl text-[#f2eae0] tracking-wide">Настройки</h2>
+            <span className="text-[11px] font-mono-num text-[#c7cbcf]/85 hidden sm:inline">
+              {diffInfo.label} · {uiSkin.label}
             </span>
           </div>
           <button
@@ -204,14 +237,15 @@ export function GameScreens({
               onUiSound?.('click');
               setShowSettings(false);
             }}
-            className="text-xs text-[#c49650] hover:text-[#e6ddd0] cursor-pointer whitespace-nowrap shrink-0"
+            className="relative z-10 text-xs font-medium hover:text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            style={{ color: uiSkin.accent }}
           >
             Готово
           </button>
         </div>
 
         {/* Tab strip */}
-        <div role="tablist" aria-label="Разделы настроек" className="grid grid-cols-4 border-b border-[#e6ddd0]/10 px-2 shrink-0">
+        <div role="tablist" aria-label="Разделы настроек" className="grid grid-cols-4 border-b border-[#e6ddd0]/10 px-2 bg-[#070a0d] shrink-0">
           {tabs.map((tab) => {
             const active = settingsTab === tab.id;
             return (
@@ -226,9 +260,10 @@ export function GameScreens({
                 }}
                 className={`py-2.5 text-xs font-medium transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'border-[#c49650] text-[#e6ddd0]'
+                    ? 'text-[#f2eae0]'
                     : 'border-transparent text-[#8f969c] hover:text-[#c7cbcf]'
                 }`}
+                style={{ borderBottomColor: active ? uiSkin.accent : 'transparent' }}
               >
                 {tab.label}
               </button>
@@ -263,6 +298,45 @@ export function GameScreens({
                   ))}
                 </div>
                 <p className="text-[11px] text-[#8f969c] leading-relaxed">{diffInfo.desc}</p>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-3 border-t border-[#e6ddd0]/10">
+                <span className="text-xs text-[#8f969c]">Оформление меню (PSX)</span>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {UI_SKIN_ORDER.map((id: UiSkinId) => {
+                    const sk = UI_SKINS[id];
+                    const active = uiSkinId === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          onUiSound?.('click');
+                          setUiSkinId(id);
+                        }}
+                        className="relative py-2 px-1 text-[11px] font-medium border overflow-hidden cursor-pointer whitespace-nowrap transition-transform active:scale-95"
+                        style={{
+                          borderColor: active ? sk.accent : 'rgba(230,221,208,0.14)',
+                          color: active ? '#f8f2e8' : '#b2b8be',
+                          boxShadow: active ? `0 0 12px ${sk.glow}` : 'none',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-cover bg-center"
+                          style={{
+                            backgroundImage: `url("${sk.banner}")`,
+                            opacity: active ? 0.92 : 0.45,
+                          }}
+                        />
+                        <span className="relative z-10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                          {sk.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex flex-col gap-2.5 pt-3 border-t border-[#e6ddd0]/10">
@@ -584,6 +658,27 @@ export function GameScreens({
 
           {settingsTab === 'audio' && (
             <>
+              <div
+                className="relative flex items-center gap-3 p-3 border overflow-hidden"
+                style={{
+                  borderColor: 'rgba(224, 155, 82, 0.28)',
+                  backgroundColor: 'rgba(12, 9, 6, 0.85)',
+                }}
+              >
+                <img
+                  src={UI_ASSETS.crtAmberWave}
+                  alt="Осциллограф звука"
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 object-contain shrink-0"
+                />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-mono-num text-xs text-[#f0c078]">АКУСТИКА · КАМ-01</span>
+                  <span className="text-[11px] text-[#9fa7ae] leading-snug">
+                    Наушники усиливают позиционирование шагов, пара и сирен в цехах.
+                  </span>
+                </div>
+              </div>
+
               {renderSliderRow(
                 'Общая громкость',
                 `${Math.round(settings.volume * 100)}%`,
@@ -665,7 +760,121 @@ export function GameScreens({
     );
   };
 
-  // Main menu: clean asymmetric Soviet-industrial editorial composition over live 3D scene
+  const renderBriefingModal = () => (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Сводка и управление"
+      onClick={() => setShowBriefing(false)}
+      className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/82 p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden"
+        style={{
+          backgroundColor: 'rgba(8, 12, 10, 0.97)',
+          borderColor: 'rgba(126, 224, 122, 0.34)',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.88), 0 0 32px rgba(72,186,98,0.14)',
+        }}
+      >
+        <div className="relative flex items-center justify-between px-6 py-4 border-b border-[#69b88a]/25 overflow-hidden shrink-0">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
+            style={{ backgroundImage: `url("${UI_ASSETS.skinPhosphor}")` }}
+          />
+          <div className="relative z-10 flex items-baseline gap-3">
+            <h2 className="font-display text-2xl text-[#e2f5e0] tracking-wide">Сводка смены</h2>
+            <span className="text-[11px] font-mono-num text-[#9be09a]/85 hidden sm:inline">
+              КИПиА-04 · 24.10.2007
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onUiSound?.('click');
+              setShowBriefing(false);
+            }}
+            className="relative z-10 text-xs font-medium text-[#8ee38b] hover:text-white cursor-pointer whitespace-nowrap"
+          >
+            Закрыть
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6">
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-44 h-44 shrink-0 crt-flicker">
+              <img
+                src={UI_ASSETS.crtRadar}
+                alt="Радар МД-13"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
+              />
+            </div>
+            <div className="text-center text-[11px] font-mono-num text-[#8ab889] leading-relaxed">
+              Радиолокатор МД-13
+              <br />
+              Записки: {hud.notesRead}/{hud.notesTotal} · Концовки: {hud.endingsUnlocked ?? 0}/{hud.endingsTotal ?? 4}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-4 text-sm text-[#cdd8cc] leading-relaxed">
+            <div>
+              <h3 className="font-display text-base text-[#8ee38b] tracking-wide mb-1">Задача ночной смены</h3>
+              <p className="text-xs sm:text-sm text-[#b9c6b8]">
+                Восстановите питание подстанции с помощью 6 предохранителей, вскройте восточный шлюз через Узел КИПиА и остановите угрозу в прессово-термическом зале.
+              </p>
+            </div>
+
+            <div className="border-t border-[#69b88a]/15 pt-3">
+              <h3 className="font-display text-base text-[#8ee38b] tracking-wide mb-2">Основные клавиши</h3>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-[#c7d3c6]">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Движение</span>
+                  <WasdPrompt size={15} color="#dcebd9" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Действие</span>
+                  <KeyPrompt glyph="e" size={16} color="#c49650" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Фонарь</span>
+                  <KeyPrompt glyph="f" size={16} color="#dcebd9" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Бросить болт</span>
+                  <KeyPrompt glyph="q" size={16} color="#dcebd9" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Радар МД-13</span>
+                  <KeyPrompt glyph="r" size={16} color="#69b88a" />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Дыхание</span>
+                  <KeyPrompt glyph="space" size={16} color="#dcebd9" />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2 border-t border-[#69b88a]/15">
+              <img
+                src={UI_ASSETS.signBiohazard}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 object-contain opacity-85 shrink-0"
+              />
+              <span className="text-[11px] text-[#98a697]">
+                Прячьтесь в металлических шкафчиках и задерживайте дыхание, когда шаги стихают рядом.
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // Main menu: asymmetric Soviet-industrial PSX horror composition over live 3D scene
   if (hud.phase === 'menu') {
     return (
       <div
@@ -676,9 +885,19 @@ export function GameScreens({
           paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
           background:
-            'linear-gradient(100deg, rgba(6,8,10,0.92) 0%, rgba(7,9,11,0.74) 40%, rgba(7,9,11,0.18) 72%, rgba(5,6,8,0.14) 100%)',
+            'linear-gradient(100deg, rgba(6,8,10,0.93) 0%, rgba(7,9,11,0.78) 38%, rgba(7,9,11,0.22) 72%, rgba(5,6,8,0.18) 100%)',
         }}
       >
+        {/* Subtle left-side industrial deck plate edge mask */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-y-0 left-0 w-[44vw] max-w-xl industrial-deck-bg opacity-[0.07]"
+          style={{
+            maskImage: 'linear-gradient(90deg, black 0%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(90deg, black 0%, transparent 100%)',
+          }}
+        />
+
         {/* Subtle diegetic camcorder corner brackets framing the live 3D foundry */}
         <div className="pointer-events-none fixed inset-5 sm:inset-8 z-0 opacity-35">
           <div className="absolute top-0 left-0 w-5 h-5 border-t border-l border-[#e6ddd0]/60" />
@@ -687,12 +906,14 @@ export function GameScreens({
           <div className="absolute bottom-0 right-0 w-5 h-5 border-b border-r border-[#e6ddd0]/60" />
         </div>
 
+        {showBriefing && renderBriefingModal()}
+
         {showSettings ? (
           <div className="relative z-10 w-full flex items-center justify-center my-auto">
             {renderSettingsPanel()}
           </div>
         ) : (
-          <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,340px)] h-full max-h-[540px] w-full max-w-xl py-2 sm:py-4 my-auto">
+          <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,380px)] h-full max-h-[580px] w-full max-w-md py-2 sm:py-4 my-auto">
             <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
               <span className="inline-flex items-center gap-1.5 text-[#c8c0b4] font-mono-num tracking-wider">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#d4493b]/85 rec-dot" aria-hidden="true" />
@@ -709,65 +930,76 @@ export function GameScreens({
             <div className="flex flex-col gap-4 my-auto">
               <div className="flex flex-col gap-1">
                 <h1
-                  className="font-display leading-[0.95] text-[#e6ddd0] tracking-tight"
+                  className="font-display leading-[0.95] text-[#eee6da] tracking-tight"
                   style={{
-                    fontSize: 'clamp(2.5rem, min(7vw, 12vh), 5.25rem)',
+                    fontSize: 'clamp(2.6rem, min(7vw, 12vh), 5.1rem)',
                     textWrap: 'balance',
+                    textShadow: '0 4px 24px rgba(0,0,0,0.72)',
                   }}
                 >
                   Завод №13
                 </h1>
-                <p className="font-display text-lg sm:text-2xl text-[#c49650] tracking-wide">
+                <p
+                  className="font-display text-lg sm:text-2xl tracking-wide"
+                  style={{ color: uiSkin.accent }}
+                >
                   Денис: Последняя смена
                 </p>
-                <div className="w-16 h-[1px] bg-[#c49650]/65 mt-2" />
+                <div
+                  className="w-24 h-[1px] mt-2"
+                  style={{ backgroundColor: `${uiSkin.accent}a6` }}
+                />
               </div>
 
-              <p className="text-sm sm:text-[15px] text-[#aeb4b9] leading-relaxed max-w-md">
-                Связь с ночной бригадой оборвалась. Проходная заперта изнутри,
-                под цехами тянет гарью и озоном — дойди до конца смены и узнай,
-                что скрывает Шахта −2.
+              <p className="text-sm text-[#aeb4b9] leading-relaxed max-w-sm">
+                Связь с ночной бригадой оборвалась. Проходная заперта изнутри —
+                дойди до конца смены и узнай, что скрывает Шахта −2.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              {/* Stacked PSX horror menu buttons backed by active SkinXX banner */}
+              <nav aria-label="Главное меню" className="flex flex-col gap-2 pt-1 max-w-[280px]">
                 {hud.hasSave && (
-                  <button
-                    type="button"
+                  <PsxMenuButton
+                    skin={uiSkin}
+                    primary
                     onClick={onContinueSaved}
-                    className="px-7 py-3 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Продолжить смену
-                  </button>
+                  </PsxMenuButton>
                 )}
-                <button
-                  type="button"
+                <PsxMenuButton
+                  skin={uiSkin}
+                  primary={!hud.hasSave}
                   data-start="true"
                   onClick={() => onStartGame(true)}
-                  className={
-                    hud.hasSave
-                      ? 'px-5 py-3 text-sm font-medium text-[#e6ddd0] border border-[#e6ddd0]/25 hover:border-[#c49650] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0'
-                      : 'px-7 py-3 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0'
-                  }
                 >
                   {hud.hasSave ? 'Новая смена' : 'Начать смену'}
-                </button>
-                <button
-                  type="button"
+                </PsxMenuButton>
+                <PsxMenuButton
+                  skin={uiSkin}
+                  onClick={() => {
+                    onUiSound?.('click');
+                    setShowBriefing(true);
+                  }}
+                >
+                  Сводка и управление
+                </PsxMenuButton>
+                <PsxMenuButton
+                  skin={uiSkin}
                   onClick={() => {
                     onUiSound?.('click');
                     setShowSettings(true);
                   }}
-                  className="px-3 py-3 text-sm text-[#a6adb3] hover:text-[#e6ddd0] border-b border-transparent hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Настройки
-                </button>
-              </div>
+                </PsxMenuButton>
+              </nav>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-[#8f969c] border-t border-[#e6ddd0]/12">
               <span className="font-mono-num">Записки {hud.notesRead}/{hud.notesTotal}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-num text-[#c49650]">
+              <span className="font-mono-num" style={{ color: uiSkin.accent }}>
                 Концовки {hud.endingsUnlocked ?? 0}/{hud.endingsTotal ?? 4}
               </span>
               <span aria-hidden="true">·</span>
@@ -788,94 +1020,190 @@ export function GameScreens({
                   <span className="font-mono-num text-[#69b88a]">Рекорд {formatTime(hud.bestTimeSeconds)}</span>
                 </>
               )}
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline">Примерное время: 30–35 минут</span>
             </div>
           </div>
+        )}
+
+        {/* Interactive corner CRT Radar terminal opening the shift briefing */}
+        {!showSettings && !showBriefing && (
+          <button
+            type="button"
+            onClick={() => {
+              onUiSound?.('click');
+              setShowBriefing(true);
+            }}
+            aria-label="Открыть сводку смены"
+            className="hidden lg:flex flex-col items-center gap-1 fixed bottom-6 right-8 z-10 group cursor-pointer transition-transform duration-150 hover:scale-[1.04]"
+          >
+            <img
+              src={UI_ASSETS.crtRadar}
+              alt="Терминал радара МД-13"
+              referrerPolicy="no-referrer"
+              className="w-32 h-32 object-contain opacity-85 group-hover:opacity-100 drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)]"
+            />
+            <span className="font-mono-num text-[10px] tracking-widest text-[#9fd99c]/80 group-hover:text-[#c7f7c4]">
+              МД-13 · СВОДКА
+            </span>
+          </button>
         )}
       </div>
     );
   }
 
-  // Pause menu
+  // Pause menu with uploaded PSX grunge frame, inline save confirmation & safety dialogs
   if (hud.phase === 'paused') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4">
+      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 industrial-deck-bg opacity-[0.14]" aria-hidden="true" />
+        <img
+          src={UI_ASSETS.crtAmberBrackets}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none fixed inset-0 m-auto w-[min(96vw,680px)] opacity-[0.12] object-contain"
+        />
+
+        {confirmAction === 'restart' && (
+          <PsxConfirmDialog
+            title="Начать сначала?"
+            description="Текущий прогресс смены будет потерян. Вы уверены, что хотите перезапустить завод с самого начала?"
+            confirmLabel="Начать сначала"
+            danger
+            skin={uiSkin}
+            onCancel={() => {
+              onUiSound?.('click');
+              setConfirmAction(null);
+            }}
+            onConfirm={() => {
+              setConfirmAction(null);
+              onStartGame(false);
+            }}
+          />
+        )}
+
+        {confirmAction === 'menu' && (
+          <PsxConfirmDialog
+            title="Выйти в главное меню?"
+            description="Несохранённый прогресс смены может быть утерян. Рекомендуем сначала сохранить смену."
+            confirmLabel="В меню"
+            danger
+            skin={uiSkin}
+            onCancel={() => {
+              onUiSound?.('click');
+              setConfirmAction(null);
+            }}
+            onConfirm={() => {
+              setConfirmAction(null);
+              onReturnToMenu();
+            }}
+          />
+        )}
+
         {showSettings ? (
-          renderSettingsPanel()
+          <div className="relative z-10 w-full flex items-center justify-center">
+            {renderSettingsPanel()}
+          </div>
         ) : (
           <div
-            className="flex flex-col items-stretch gap-2.5 sm:gap-3 w-full max-w-sm max-h-[92vh] overflow-y-auto p-5 sm:p-8 border border-[#e6ddd0]/18 shadow-2xl"
-            style={{ backgroundColor: 'rgba(11, 14, 17, 0.94)' }}
+            className="relative z-10 flex flex-col w-full max-w-sm max-h-[92vh] overflow-y-auto border shadow-2xl"
+            style={{
+              backgroundColor: 'rgba(9, 12, 15, 0.96)',
+              borderColor: uiSkin.border,
+              boxShadow: `0 24px 64px rgba(0,0,0,0.88), 0 0 36px ${uiSkin.glow}`,
+            }}
           >
-            <div className="pb-4 mb-1 border-b border-[#e6ddd0]/12">
-              <h2 className="font-display text-3xl text-[#e6ddd0]">Пауза</h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[#8f969c] mt-1">
-                <span>{hud.zoneName}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={
-                    settings.difficulty === 'easy'
-                      ? 'text-[#69b88a]'
-                      : settings.difficulty === 'nightmare'
-                      ? 'text-[#d4493b]'
-                      : 'text-[#c7cbcf]'
-                  }
-                >
-                  {DIFFICULTY_META[settings.difficulty]?.label ?? 'Стандарт'}
-                </span>
+            {/* Textured header */}
+            <div
+              className="relative px-6 pt-5 pb-4 border-b overflow-hidden"
+              style={{ borderColor: uiSkin.border }}
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
+                style={{ backgroundImage: `url("${uiSkin.banner}")` }}
+              />
+              <div className="relative z-10">
+                <h2 className="font-display text-3xl text-[#f2eae0] tracking-wide">Пауза</h2>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#c2c8ce] mt-1">
+                  <span>{hud.zoneName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      settings.difficulty === 'easy'
+                        ? 'text-[#69b88a]'
+                        : settings.difficulty === 'nightmare'
+                        ? 'text-[#d4493b]'
+                        : 'text-[#e6ddd0]'
+                    }
+                  >
+                    {DIFFICULTY_META[settings.difficulty]?.label ?? 'Стандарт'}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onResume}
-              className="py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer"
-            >
-              Продолжить
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveClick}
-              className="py-2.5 text-sm text-[#e6ddd0] border border-[#e6ddd0]/20 hover:border-[#69b88a] transition-colors cursor-pointer"
-            >
-              {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
-            </button>
-            {hud.checkpointAvailable && (
-              <button
-                type="button"
-                onClick={onRestartCheckpoint}
-                className="py-2.5 text-sm text-[#e6ddd0] border border-[#e6ddd0]/20 hover:border-[#c49650] transition-colors cursor-pointer"
+            {/* Save complete banner (PSX green phosphor toast) */}
+            {savedToast && (
+              <div
+                role="status"
+                className="relative px-6 py-2.5 border-b border-[#69b88a]/40 overflow-hidden"
               >
-                К контрольной точке
-              </button>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-70"
+                  style={{ backgroundImage: `url("${UI_ASSETS.skinPhosphor}")` }}
+                />
+                <span className="relative z-10 text-xs font-mono-num text-[#d8f8d6] tracking-wide">
+                  &gt;&gt; СОХРАНЕНИЕ ЗАВЕРШЕНО
+                </span>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                onUiSound?.('click');
-                setShowSettings(true);
-              }}
-              className="py-2.5 text-sm text-[#c7cbcf] hover:text-white border border-transparent hover:border-[#e6ddd0]/15 transition-colors cursor-pointer"
-            >
-              Настройки
-            </button>
-            <button
-              type="button"
-              onClick={() => onStartGame(false)}
-              className="py-2.5 text-sm text-[#c7cbcf] hover:text-white transition-colors cursor-pointer"
-            >
-              Начать сначала
-            </button>
-            <button
-              type="button"
-              onClick={onReturnToMenu}
-              className="py-2 text-xs text-[#8f969c] hover:text-[#e6ddd0] border-t border-[#e6ddd0]/10 pt-3 mt-1 transition-colors cursor-pointer"
-            >
-              В главное меню
-            </button>
+
+            <div className="p-5 sm:p-6 flex flex-col gap-2.5">
+              <PsxMenuButton skin={uiSkin} primary onClick={onResume}>
+                Продолжить
+              </PsxMenuButton>
+              <PsxMenuButton skin={uiSkin} onClick={handleSaveClick}>
+                {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
+              </PsxMenuButton>
+              {hud.checkpointAvailable && (
+                <PsxMenuButton skin={uiSkin} onClick={onRestartCheckpoint}>
+                  К контрольной точке
+                </PsxMenuButton>
+              )}
+              <PsxMenuButton
+                skin={uiSkin}
+                onClick={() => {
+                  onUiSound?.('click');
+                  setShowSettings(true);
+                }}
+              >
+                Настройки
+              </PsxMenuButton>
+              <PsxMenuButton
+                skin={uiSkin}
+                onClick={() => {
+                  onUiSound?.('click');
+                  setConfirmAction('restart');
+                }}
+              >
+                Начать сначала
+              </PsxMenuButton>
+              <div className="pt-2 mt-1 border-t border-[#e6ddd0]/10">
+                <PsxMenuButton
+                  skin={uiSkin}
+                  danger
+                  onClick={() => {
+                    onUiSound?.('click');
+                    setConfirmAction('menu');
+                  }}
+                >
+                  В главное меню
+                </PsxMenuButton>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -974,7 +1302,7 @@ export function GameScreens({
     );
   }
 
-  // Caught screen with checkpoint respawn
+  // Caught screen with skull hazard emblem, Skin08 rust-blood banner & checkpoint respawn
   if (hud.phase === 'caught') {
     return (
       <div
@@ -986,52 +1314,66 @@ export function GameScreens({
             'linear-gradient(180deg, rgba(44,8,8,0.22) 0%, rgba(12,4,4,0.88) 70%, rgba(6,2,2,0.97) 100%)',
         }}
       >
-        <h2 className="font-display text-5xl sm:text-6xl text-[#d4493b] tracking-tight mb-3">
-          {hud.denisForm === 'monster' ? 'Конец смены' : 'Пойман'}
-        </h2>
-        <p
-          className="text-sm sm:text-base text-white text-center max-w-md mb-6"
-          style={{ color: '#ffffff' }}
-        >
-          {hud.denisForm === 'monster'
-            ? '«Теперь ты останешься здесь навсегда, Саня.»'
-            : '«С этого завода живым никто не уходит.»'}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#b8aca8] mb-7">
-          <span>Время {formatTime(hud.elapsedSeconds)}</span>
-          <span aria-hidden="true">·</span>
-          <span>Предохранители {hud.fusesCollected}/{hud.fusesTotal}</span>
-          <span aria-hidden="true">·</span>
-          <span>Кассеты {hud.tapesPlayed}/{hud.tapesTotal}</span>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {hud.checkpointAvailable && (
-            <button
-              type="button"
-              onClick={onRestartCheckpoint}
-              className="px-6 py-2.5 text-sm font-semibold bg-[#e6ddd0] text-[#090b0d] hover:bg-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        <div className="pointer-events-none fixed inset-0 industrial-grate-bg opacity-[0.08]" aria-hidden="true" />
+        <div className="relative z-10 flex flex-col items-center max-w-md w-full">
+          <img
+            src={UI_ASSETS.signSkull}
+            alt="Опасно для жизни"
+            referrerPolicy="no-referrer"
+            className="w-12 h-12 object-contain mb-3 opacity-90 drop-shadow-[0_6px_16px_rgba(0,0,0,0.85)]"
+          />
+          <div className="relative px-8 py-2 mb-3 overflow-hidden border border-[#d4493b]/40">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-70"
+              style={{ backgroundImage: `url("${UI_ASSETS.skinBlood}")` }}
+            />
+            <h2 className="relative z-10 font-display text-4xl sm:text-5xl text-[#ffe9e6] tracking-wide text-center">
+              {hud.denisForm === 'monster' ? 'Конец смены' : 'Пойман'}
+            </h2>
+          </div>
+          <p
+            className="text-sm sm:text-base text-white text-center max-w-md mb-5"
+            style={{ color: '#f4ebe9' }}
+          >
+            {hud.denisForm === 'monster'
+              ? '«Теперь ты останешься здесь навсегда, Саня.»'
+              : '«С этого завода живым никто не уходит.»'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-[#c7b3b0] mb-6">
+            <span>Время {formatTime(hud.elapsedSeconds)}</span>
+            <span aria-hidden="true">·</span>
+            <span>Предохранители {hud.fusesCollected}/{hud.fusesTotal}</span>
+            <span aria-hidden="true">·</span>
+            <span>Кассеты {hud.tapesPlayed}/{hud.tapesTotal}</span>
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full">
+            {hud.checkpointAvailable && (
+              <PsxMenuButton
+                skin={uiSkin}
+                primary
+                className="sm:w-auto sm:min-w-[190px] justify-center"
+                onClick={onRestartCheckpoint}
+              >
+                С контрольной точки
+              </PsxMenuButton>
+            )}
+            <PsxMenuButton
+              skin={uiSkin}
+              danger={!hud.checkpointAvailable}
+              className="sm:w-auto sm:min-w-[160px] justify-center"
+              onClick={() => onStartGame(false)}
             >
-              С контрольной точки
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onStartGame(false)}
-            className={`px-6 py-2.5 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              hud.checkpointAvailable
-                ? 'border border-[#e6ddd0]/25 text-[#e6ddd0] hover:border-[#c49650]'
-                : 'bg-[#b83228] text-[#e6ddd0] hover:bg-[#cc3a2f]'
-            }`}
-          >
-            Начать сначала
-          </button>
-          <button
-            type="button"
-            onClick={onReturnToMenu}
-            className="px-5 py-2.5 text-sm text-[#a6adb3] hover:text-[#e6ddd0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            В меню
-          </button>
+              Начать сначала
+            </PsxMenuButton>
+            <PsxMenuButton
+              skin={uiSkin}
+              className="sm:w-auto sm:min-w-[120px] justify-center"
+              onClick={onReturnToMenu}
+            >
+              В меню
+            </PsxMenuButton>
+          </div>
         </div>
       </div>
     );

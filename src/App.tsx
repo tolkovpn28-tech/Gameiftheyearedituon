@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { GameScreens } from './components/GameScreens';
 import { MobileControls } from './components/MobileControls';
+import { CrtLoadingMonitor, UI_ASSETS } from './components/UiAssets';
 import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './game/constants';
 import { FactoryGameEngine } from './game/engine';
 import type { GameHudState, GameSettings } from './game/types';
@@ -268,16 +269,42 @@ export default function App() {
 
   if (initError) {
     return (
-      <div className="flex flex-col items-center justify-center w-screen h-screen bg-[#06090c] text-[#ece7dc] p-8 text-center gap-4">
-        <h1 className="font-display text-2xl text-[#bf2c24]">Ошибка запуска 3D-движка</h1>
-        <p className="text-sm text-[#98a2ab] max-w-md">{initError}</p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="px-5 py-2 text-xs font-medium bg-[#c99d57] text-[#0c1014] cursor-pointer"
+      <div className="relative flex flex-col items-center justify-center w-screen h-screen bg-[#06090c] text-[#ece7dc] p-6 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 industrial-deck-bg opacity-[0.14]" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 horror-vignette" aria-hidden="true" />
+        <div
+          className="relative z-10 w-full max-w-md border border-[#d4493b]/45 shadow-2xl overflow-hidden"
+          style={{ backgroundColor: 'rgba(11, 8, 8, 0.96)' }}
         >
-          Перезагрузить
-        </button>
+          <div className="relative px-6 py-4 border-b border-[#d4493b]/30 overflow-hidden">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-55"
+              style={{ backgroundImage: `url("${UI_ASSETS.skinBlood}")` }}
+            />
+            <div className="relative z-10 flex items-center gap-3">
+              <img
+                src={UI_ASSETS.signVoltage}
+                alt="Авария 3D-движка"
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 object-contain shrink-0"
+              />
+              <h1 className="font-display text-2xl text-[#f2e8df] tracking-wide">Ошибка запуска 3D-движка</h1>
+            </div>
+          </div>
+          <div className="p-6 flex flex-col gap-4">
+            <p className="text-sm text-[#aeb6bc] leading-relaxed">{initError}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-5 py-2 text-xs font-semibold bg-[#c49650] text-[#0c1014] hover:brightness-110 transition-all cursor-pointer"
+              >
+                Перезагрузить
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -351,44 +378,76 @@ export default function App() {
         onUiSound={(kind) => engineRef.current?.playUiSound(kind)}
       />
 
-      {/* Minimal shift transition curtain */}
+      {/* Atmospheric shift transition curtain with CRT horizon grid */}
       {transitionActive && (
         <div
-          className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#060709] text-[#e6ddd0] transition-opacity ease-out ${
+          className={`fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#040607] text-[#e6ddd0] transition-opacity ease-out overflow-hidden ${
             transitionOpaque ? 'opacity-100 duration-400 pointer-events-auto' : 'opacity-0 duration-550 pointer-events-none'
           }`}
         >
-          <div className="text-xs font-mono-num text-[#8f969c] mb-2 text-center px-4">
-            {transitionLabel}
-          </div>
-          <div className="font-display text-2xl sm:text-3xl tracking-wide text-[#e6ddd0]">
-            Завод №13
+          <img
+            src={UI_ASSETS.crtGridHorizon}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute w-[min(90vw,540px)] opacity-[0.14] object-contain"
+          />
+          <div className="pointer-events-none absolute inset-0 crt-scanlines opacity-35" aria-hidden="true" />
+          <div className="relative z-10 flex flex-col items-center text-center px-6 gap-2">
+            <div className="text-xs font-mono-num text-[#7fd97a]/85 tracking-widest">
+              {transitionLabel}
+            </div>
+            <div className="font-display text-3xl sm:text-4xl tracking-wide text-[#f0e9de]">
+              Завод №13
+            </div>
           </div>
         </div>
       )}
 
-      {/* Clean atmospheric loading curtain */}
+      {/* Full-screen CRT industrial loading screen */}
       {!hideLoader && (
         <div
-          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060709] text-[#e6ddd0] transition-opacity duration-700 ease-out ${
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#050708] text-[#e6ddd0] transition-opacity duration-700 ease-out overflow-hidden p-4 ${
             engineReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
-          <div className="text-xs font-mono-num text-[#8f969c] mb-2">
-            24 октября 2007 · 03:17
+          <div className="pointer-events-none absolute inset-0 industrial-deck-bg opacity-[0.18]" aria-hidden="true" />
+          <div
+            className="pointer-events-none absolute inset-0"
+            aria-hidden="true"
+            style={{
+              background:
+                'radial-gradient(ellipse at center, rgba(16, 28, 16, 0.25) 0%, rgba(5, 7, 8, 0.88) 64%, rgba(2, 3, 4, 0.98) 100%)',
+            }}
+          />
+
+          <div className="relative z-10 flex flex-col items-center justify-center crt-flicker">
+            <CrtLoadingMonitor ready={engineReady} phaseText={loadPhase} />
           </div>
-          <h1 className="font-display text-3xl sm:text-5xl tracking-tight text-[#e6ddd0] mb-6 text-center px-6">
-            Завод №13 <span className="text-[#c49650]">— Последняя смена</span>
-          </h1>
-          <div className="w-48 sm:w-56 h-[1px] bg-white/15 overflow-hidden mb-3">
-            <div
-              className="h-full bg-[#c49650] transition-all duration-700 ease-out"
-              style={{ width: engineReady ? '100%' : '62%' }}
-            />
+
+          {/* Quiet industrial plates in bottom corners */}
+          <div className="pointer-events-none fixed bottom-4 left-5 right-5 z-10 hidden sm:flex items-center justify-between opacity-55">
+            <div className="flex items-center gap-2.5 text-[11px] font-mono-num text-[#8f969c]">
+              <img
+                src={UI_ASSETS.signRadiation}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 object-contain"
+              />
+              <span>ОБЪЕКТ 13 · ВХОД ВОСПРЕЩЁН</span>
+            </div>
+            <div className="flex items-center gap-2.5 text-[11px] font-mono-num text-[#8f969c]">
+              <span>ВЫСОКОЕ НАПРЯЖЕНИЕ</span>
+              <img
+                src={UI_ASSETS.signVoltage}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 object-contain"
+              />
+            </div>
           </div>
-          <p className="text-xs text-[#8f969c]">
-            {engineReady ? 'Готово' : loadPhase}
-          </p>
         </div>
       )}
     </div>

@@ -179,10 +179,12 @@ export interface ImagePbrBakeOptions {
   invertRoughness?: boolean;
   /** Optional metalness bake options (for rusted steel / diamond plate). */
   metalMode?: 'steel' | 'diamond';
-  /** Maximum canvas dimension for baked data maps (albedo uses up to 1024). */
+  /** Maximum canvas dimension for baked data maps (defaults to 1024 on high-res photos). */
   mapSize?: number;
   /** Color tint / brightness multiplier baked into albedo (default 1.0). */
   albedoGain?: number;
+  /** Subtle local-contrast unsharp clarity boost baked into albedo (0..0.5, default 0.2). */
+  sharpenStrength?: number;
 }
 
 /**
@@ -215,21 +217,47 @@ export function applyImageToPbrSet(
     if (aCtx) {
       aCtx.drawImage(img, 0, 0, targetW, targetH);
       const gain = opts.albedoGain ?? 1.0;
-      if (Math.abs(gain - 1.0) > 0.01) {
+      const sharpen = opts.sharpenStrength ?? 0.2;
+      if (Math.abs(gain - 1.0) > 0.01 || sharpen > 0.01) {
         const imgData = aCtx.getImageData(0, 0, targetW, targetH);
         const d = imgData.data;
-        for (let i = 0; i < d.length; i += 4) {
-          d[i] = clampByte(d[i] * gain);
-          d[i + 1] = clampByte(d[i + 1] * gain);
-          d[i + 2] = clampByte(d[i + 2] * gain);
+        if (sharpen > 0.01) {
+          const orig = new Uint8ClampedArray(d);
+          const row = targetW * 4;
+          for (let y = 0; y < targetH; y++) {
+            const ym = ((y - 1 + targetH) % targetH) * row;
+            const yc = y * row;
+            const yp = ((y + 1) % targetH) * row;
+            for (let x = 0; x < targetW; x++) {
+              const xm = ((x - 1 + targetW) % targetW) * 4;
+              const xc = x * 4;
+              const xp = ((x + 1) % targetW) * 4;
+              const o = yc + xc;
+              for (let ch = 0; ch < 3; ch++) {
+                const blur =
+                  (orig[ym + xc + ch] + orig[yp + xc + ch] + orig[yc + xm + ch] + orig[yc + xp + ch]) * 0.25;
+                d[o + ch] = clampByte((orig[o + ch] + (orig[o + ch] - blur) * sharpen) * gain);
+              }
+            }
+          }
+        } else {
+          for (let i = 0; i < d.length; i += 4) {
+            d[i] = clampByte(d[i] * gain);
+            d[i + 1] = clampByte(d[i + 1] * gain);
+            d[i + 2] = clampByte(d[i + 2] * gain);
+          }
         }
         aCtx.putImageData(imgData, 0, 0);
       }
       set.map.needsUpdate = true;
     }
 
-    // 2. Sample luminance & rust/chroma on 512x512 working buffer for Sobel PBR maps
-    const dataSize = 512;
+    // 2. Preserve crisp native PBR detail (up to 1024px) for Sobel normal, roughness & metalness maps
+    const dataSize = opts.mapSize
+      ? Math.max(256, Math.min(1024, opts.mapSize))
+      : targetW >= 1024
+        ? 1024
+        : 512;
     const [workC, workCtx] = makeCanvas(dataSize);
     workCtx.drawImage(img, 0, 0, dataSize, dataSize);
     const src = workCtx.getImageData(0, 0, dataSize, dataSize).data;
@@ -294,31 +322,46 @@ export function applyImageToPbrSet(
            hField[yp + xm] + hField[yp + x] * 2 + hField[yp + xp]) / 16;
       }
     }
-    const normalCanvas = set.normalMap.image as HTMLCanvasElement;
-    const nCtx = normalCanvas.getContext('2d');
-    if (nCtx) {
-      const bakedNormal = heightFieldToNormalCanvas(smoothH, dataSize, opts.normalStrength);
-      nCtx.drawImage(bakedNormal, 0, 0, normalCanvas.width || dataSize, normalCanvas.height || dataSize);
-      set.normalMap.needsUpdate = true;
-    }
-
-    // 4. Bake roughness map in place (keep original canvas size)
-    const roughCanvas = set.roughnessMap.image as HTMLCanvasElement;
-    const rCtx = roughCanvas.getContext('2d');
-    if (rCtx) {
-      rCtx.drawImage(writeGrayFieldToCanvas(rField, dataSize), 0, 0, roughCanvas.width || dataSize, roughCanvas.height || dataSize);
-      set.roughnessMap.needsUpdate = true;
-    }
-
-    // 5. Bake metalness map in place if present (keep original canvas size)
-    if (set.metalnessMap && mField) {
-      const metalCanvas = set.metalnessMap.image as HTMLCanvasElement;
-      const mCtx = metalCanvas.getContext('2d');
-      if (mCtx) {
-        mCtx.drawImage(writeGrayFieldToCanvas(mField, dataSize), 0, 0, metalCanvas.width || dataSize, metalCanvas.height || dataSize);
-        set.metalnessMap.needsUpdate = true;
+    let normalCanvas = set.normalMap.image as HTMLCanvasElement;
+    if (normalCanvas.width !== dataSize || normalCanvas.height !== dataSize) {
+      normalCanvas = heightFieldToNormalCanvas(smoothH, dataSize, opts.normalStrength);
+      set.normalMap.image = normalCanvas;
+    } else {
+      const nCtx = normalCanvas.getContext('2d');
+      if (nCtx) {
+        const bakedNormal = heightFieldToNormalCanvas(smoothH, dataSize, opts.normalStrength);
+        nCtx.drawImage(bakedNormal, 0, 0, dataSize, dataSize);
       }
     }
+    set.normalMap.needsUpdate = true;
+
+    // 4. Bake roughness map at full dataSize resolution
+    let roughCanvas = set.roughnessMap.image as HTMLCanvasElement;
+    const bakedRough = writeGrayFieldToCanvas(rField, dataSize);
+    if (roughCanvas.width !== dataSize || roughCanvas.height !== dataSize) {
+      set.roughnessMap.image = bakedRough;
+    } else {
+      const rCtx = roughCanvas.getContext('2d');
+      if (rCtx) rCtx.drawImage(bakedRough, 0, 0, dataSize, dataSize);
+    }
+    set.roughnessMap.needsUpdate = true;
+
+    // 5. Bake metalness map at full dataSize resolution if present
+    if (set.metalnessMap && mField) {
+      let metalCanvas = set.metalnessMap.image as HTMLCanvasElement;
+      const bakedMetal = writeGrayFieldToCanvas(mField, dataSize);
+      if (metalCanvas.width !== dataSize || metalCanvas.height !== dataSize) {
+        set.metalnessMap.image = bakedMetal;
+      } else {
+        const mCtx = metalCanvas.getContext('2d');
+        if (mCtx) mCtx.drawImage(bakedMetal, 0, 0, dataSize, dataSize);
+      }
+      set.metalnessMap.needsUpdate = true;
+    }
+
+    // Release transient scratch canvas backing store immediately after baking
+    workC.width = 0;
+    workC.height = 0;
   };
   img.src = url;
 }
@@ -985,8 +1028,9 @@ export function createCharacterTextures(anisotropy: number): {
     }
   }
 
-  // --- 4. REALISTIC BLOODSHOT EYE TEXTURE (256x256 sclera veins + amber-brown iris + dark limbal ring) ---
-  const [ec, eCtx] = makeCanvas(256);
+  // --- 4. REALISTIC BLOODSHOT EYE TEXTURE (512x512 sclera veins + amber-brown iris + dark limbal ring) ---
+  const [ec, eCtx] = makeCanvas(512);
+  eCtx.scale(2, 2);
   // Warm bloodshot sclera base
   eCtx.fillStyle = '#ddd0c0';
   eCtx.fillRect(0, 0, 256, 256);
@@ -998,10 +1042,10 @@ export function createCharacterTextures(anisotropy: number): {
   eCtx.fillStyle = scleraShade;
   eCtx.fillRect(0, 0, 256, 256);
   // Fine red blood vessels radiating inward from outer edges
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2 + rng() * 0.16;
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + rng() * 0.16;
     eCtx.strokeStyle = `rgba(176, 26, 22, ${0.42 + rng() * 0.38})`;
-    eCtx.lineWidth = 0.8 + rng() * 1.4;
+    eCtx.lineWidth = 0.7 + rng() * 1.25;
     eCtx.beginPath();
     eCtx.moveTo(128 + Math.cos(a) * 124, 128 + Math.sin(a) * 124);
     eCtx.quadraticCurveTo(
@@ -1023,10 +1067,10 @@ export function createCharacterTextures(anisotropy: number): {
   eCtx.fillStyle = irisGrad;
   eCtx.beginPath(); eCtx.arc(128, 128, irisR, 0, Math.PI * 2); eCtx.fill();
   // Radial iris striations
-  for (let i = 0; i < 42; i++) {
-    const a = (i / 42) * Math.PI * 2;
-    eCtx.strokeStyle = i % 2 === 0 ? 'rgba(255, 162, 74, 0.32)' : 'rgba(28, 8, 4, 0.45)';
-    eCtx.lineWidth = 1.2;
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    eCtx.strokeStyle = i % 2 === 0 ? 'rgba(255, 162, 74, 0.34)' : 'rgba(28, 8, 4, 0.48)';
+    eCtx.lineWidth = 0.9;
     eCtx.beginPath();
     eCtx.moveTo(128 + Math.cos(a) * 16, 128 + Math.sin(a) * 16);
     eCtx.lineTo(128 + Math.cos(a) * 41, 128 + Math.sin(a) * 41);
@@ -1035,49 +1079,52 @@ export function createCharacterTextures(anisotropy: number): {
   // Tiny pinprick maniacal pupil + crisp specular cornea dot
   eCtx.fillStyle = '#040202';
   eCtx.beginPath(); eCtx.arc(128, 128, 14, 0, Math.PI * 2); eCtx.fill();
-  eCtx.fillStyle = 'rgba(255, 248, 232, 0.9)';
+  eCtx.fillStyle = 'rgba(255, 248, 232, 0.92)';
   eCtx.beginPath(); eCtx.arc(116, 114, 6.5, 0, Math.PI * 2); eCtx.fill();
   eCtx.fillStyle = 'rgba(255, 224, 180, 0.5)';
   eCtx.beginPath(); eCtx.arc(140, 140, 3.2, 0, Math.PI * 2); eCtx.fill();
 
-  // --- 5. CHIPPED YELLOW SOVIET HARD HAT (256x256 with scuffs, cracks, oil & №13 stencil) ---
-  const hSize = 256;
+  // --- 5. CHIPPED YELLOW SOVIET HARD HAT (512x512 with scuffs, cracks, oil & №13 stencil) ---
+  const hSize = 512;
   const [hc, hCtx] = makeCanvas(hSize);
   const hH = new Float32Array(hSize * hSize);
+  hCtx.save();
+  hCtx.scale(2, 2);
   hCtx.fillStyle = '#b4871e';
-  hCtx.fillRect(0, 0, hSize, hSize);
+  hCtx.fillRect(0, 0, 256, 256);
   // Dirty soot & grease band
-  for (let i = 0; i < 240; i++) {
-    const hx = rng() * hSize; const hy = rng() * hSize;
+  for (let i = 0; i < 320; i++) {
+    const hx = rng() * 256; const hy = rng() * 256;
     hCtx.fillStyle = rng() > 0.35 ? 'rgba(28, 22, 16, 0.24)' : 'rgba(225, 196, 110, 0.16)';
-    hCtx.fillRect(hx, hy, 4 + rng() * 18, 2 + rng() * 10);
+    hCtx.fillRect(hx, hy, 3 + rng() * 14, 1.5 + rng() * 8);
   }
   // Scratched white/gray primer chips
-  for (let i = 0; i < 70; i++) {
-    hCtx.strokeStyle = 'rgba(54, 48, 42, 0.65)';
-    hCtx.lineWidth = 1.2 + rng() * 1.4;
-    const x = rng() * hSize; const y = rng() * hSize;
+  for (let i = 0; i < 110; i++) {
+    hCtx.strokeStyle = rng() > 0.3 ? 'rgba(54, 48, 42, 0.65)' : 'rgba(218, 204, 172, 0.32)';
+    hCtx.lineWidth = 0.8 + rng() * 1.2;
+    const x = rng() * 256; const y = rng() * 256;
     hCtx.beginPath(); hCtx.moveTo(x, y); hCtx.lineTo(x + (rng() - 0.5) * 28, y + (rng() - 0.5) * 16); hCtx.stroke();
   }
   // Red industrial stripe & crack
-  hCtx.fillStyle = 'rgba(138, 26, 18, 0.72)';
-  hCtx.fillRect(0, 116, hSize, 18);
-  hCtx.fillStyle = 'rgba(24, 20, 18, 0.85)';
+  hCtx.fillStyle = 'rgba(138, 26, 18, 0.78)';
+  hCtx.fillRect(0, 116, 256, 18);
+  hCtx.fillStyle = 'rgba(24, 20, 18, 0.88)';
   hCtx.font = 'bold 28px monospace';
   hCtx.textAlign = 'center';
   hCtx.fillText('13', 128, 102);
-  hCtx.strokeStyle = 'rgba(15, 10, 8, 0.9)';
-  hCtx.lineWidth = 2.6;
+  hCtx.strokeStyle = 'rgba(15, 10, 8, 0.92)';
+  hCtx.lineWidth = 2.4;
   hCtx.beginPath();
   hCtx.moveTo(76, 12); hCtx.lineTo(92, 54); hCtx.lineTo(84, 96); hCtx.lineTo(106, 132);
   hCtx.stroke();
+  hCtx.restore();
   for (let y = 0; y < hSize; y++) {
     const v = y / hSize;
     for (let x = 0; x < hSize; x++) {
       const u = x / hSize;
       const idx = y * hSize + x;
-      const scuff = tileFbm(u, v, 10, 2, 7811);
-      hH[idx] = Math.max(0, Math.min(1, 0.58 + (scuff - 0.5) * 0.25));
+      const scuff = tileFbm(u, v, 14, 2, 7811);
+      hH[idx] = Math.max(0, Math.min(1, 0.58 + (scuff - 0.5) * 0.28));
     }
   }
 
@@ -1099,7 +1146,8 @@ export function createCharacterTextures(anisotropy: number): {
 }
 
 export function createHazardStripeTexture(anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256);
+  const [c, ctx] = makeCanvas(512);
+  ctx.scale(2, 2);
   ctx.fillStyle = '#c4912a';
   ctx.fillRect(0, 0, 256, 256);
   ctx.fillStyle = '#16181a';
@@ -1113,15 +1161,16 @@ export function createHazardStripeTexture(anisotropy: number): THREE.CanvasTextu
     ctx.fill();
   }
   const rng = mulberry32(991);
-  for (let i = 0; i < 520; i++) {
+  for (let i = 0; i < 820; i++) {
     ctx.fillStyle = `rgba(22,18,14,${0.18 + rng() * 0.42})`;
-    ctx.fillRect(rng() * 256, rng() * 256, 2 + rng() * 11, 1 + rng() * 4);
+    ctx.fillRect(rng() * 256, rng() * 256, 1.5 + rng() * 9, 0.8 + rng() * 3.2);
   }
   return finalizeTexture(c, true, anisotropy);
 }
 
 export function createLockerFrontTexture(anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256);
+  const [c, ctx] = makeCanvas(512);
+  ctx.scale(2, 2);
   ctx.fillStyle = '#364449';
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = '#1a2326';
@@ -1139,6 +1188,9 @@ export function createLockerFrontTexture(anisotropy: number): THREE.CanvasTextur
   }
   ctx.fillStyle = '#b9934c';
   ctx.fillRect(92, 100, 72, 22);
+  ctx.strokeStyle = '#4a3818';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(92, 100, 72, 22);
   ctx.fillStyle = '#141618';
   ctx.font = 'bold 14px monospace';
   ctx.textAlign = 'center';
@@ -1148,9 +1200,20 @@ export function createLockerFrontTexture(anisotropy: number): THREE.CanvasTextur
   ctx.fillStyle = '#737d82';
   ctx.fillRect(206, 134, 8, 24);
   const rng = mulberry32(319);
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 320; i++) {
     ctx.fillStyle = `rgba(104, 48, 22, ${0.14 + rng() * 0.34})`;
-    ctx.fillRect(rng() * 256, 180 + rng() * 76, 3 + rng() * 14, 2 + rng() * 8);
+    ctx.fillRect(rng() * 256, 176 + rng() * 80, 2 + rng() * 12, 1.5 + rng() * 6);
+  }
+  // Fine brushed scratches on locker steel
+  for (let i = 0; i < 48; i++) {
+    ctx.strokeStyle = 'rgba(180, 198, 206, 0.14)';
+    ctx.lineWidth = 0.7;
+    const x = rng() * 256;
+    const y = rng() * 256;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rng() - 0.5) * 34, y + (rng() - 0.5) * 10);
+    ctx.stroke();
   }
   return finalizeTexture(c, true, anisotropy);
 }
@@ -1219,7 +1282,8 @@ export function createSoftParticleTexture(): THREE.CanvasTexture {
 export function createNotePaperTexture(): THREE.CanvasTexture {
   const size = 256;
   const rng = mulberry32(5519);
-  const [c, ctx] = makeCanvas(size);
+  const [c, ctx] = makeCanvas(size * 2);
+  ctx.scale(2, 2);
 
   // Aged yellowed Soviet technical paper base
   ctx.fillStyle = '#d4c39b';
@@ -1302,6 +1366,7 @@ export function createNotePaperTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1386,8 +1451,8 @@ export function createPaintedMetalTextures(
   baseHex: string,
   seed: number,
   rustLevel = 0.42,
+  size = 256,
 ): PBRTextureSet {
-  const size = 256;
   const col = new THREE.Color(baseHex);
   const [albedoC, aCtx] = makeCanvas(size);
   const aImg = aCtx.createImageData(size, size);
@@ -1459,8 +1524,7 @@ export function createPaintedMetalTextures(
 /**
  * Weathered Soviet shipping-crate / workbench timber planks with grain fibers, knots, seams & grime.
  */
-export function createWoodPlankTextures(anisotropy: number, dark = false): PBRTextureSet {
-  const size = 256;
+export function createWoodPlankTextures(anisotropy: number, dark = false, size = 256): PBRTextureSet {
   const seed = dark ? 6113 : 6047;
   const [albedoC, aCtx] = makeCanvas(size);
   const aImg = aCtx.createImageData(size, size);
@@ -1522,8 +1586,8 @@ export function createBrushedMetalTextures(
   patinaHex: string,
   seed: number,
   baseRough = 0.28,
+  size = 256,
 ): PBRTextureSet {
-  const size = 256;
   const col = new THREE.Color(baseHex);
   const pat = new THREE.Color(patinaHex);
   const [albedoC, aCtx] = makeCanvas(size);
@@ -1610,7 +1674,8 @@ export function createRubberTextures(anisotropy: number): PBRTextureSet {
  */
 export function createAnalogGaugeTexture(anisotropy: number): THREE.CanvasTexture {
   const size = 256;
-  const [c, ctx] = makeCanvas(size);
+  const [c, ctx] = makeCanvas(size * 2);
+  ctx.scale(2, 2);
   const cx = size * 0.5;
   const cy = size * 0.5;
 
@@ -1829,4 +1894,153 @@ export function createEnamelSignPbr(anisotropy: number): {
     roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
   };
 }
+
+/**
+ * Weathered porous aged bone PBR set for industrial skeletons & skulls.
+ */
+export function createBoneTextures(anisotropy: number): PBRTextureSet {
+  const size = 256;
+  const [albedoC, aCtx] = makeCanvas(size);
+  const aImg = aCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hField = new Float32Array(size * size);
+  const rField = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const i = y * size + x;
+      const macro = tileFbm(u, v, 5, 3, 9103);
+      const pores = tileFbm(u * 2, v * 2, 16, 2, 9137);
+      const crackN = Math.abs(tileFbm(u, v, 7, 3, 9173) - 0.5);
+      const crack = (1 - smoothstep(0.004, 0.02, crackN)) * 0.55;
+      const stain = smoothstep(0.56, 0.84, macro);
+
+      hField[i] = Math.max(0, Math.min(1, 0.58 + (pores - 0.5) * 0.24 - crack * 0.42));
+      const tone = (0.74 + (macro - 0.5) * 0.18 + (pores - 0.5) * 0.08) * (1 - crack * 0.55) * (1 - stain * 0.28);
+      const o = i * 4;
+      aData[o] = clampByte(tone * 255 * 1.0);
+      aData[o + 1] = clampByte(tone * 255 * 0.92);
+      aData[o + 2] = clampByte(tone * 255 * 0.76);
+      aData[o + 3] = 255;
+      rField[i] = Math.max(0.52, Math.min(0.96, 0.68 + (1 - pores) * 0.18 + crack * 0.16));
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+
+  return {
+    map: finalizeTexture(albedoC, true, anisotropy),
+    normalMap: finalizeTexture(heightFieldToNormalCanvas(hField, size, 2.2), false, anisotropy),
+    roughnessMap: finalizeTexture(writeGrayFieldToCanvas(rField, size), false, anisotropy),
+  };
+}
+
+/**
+ * Crisp Soviet industrial accumulator label («АКБ Д-37 · 12В · ГОСТ 959»).
+ */
+export function createBatteryLabelTexture(anisotropy = 12): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const rng = mulberry32(95979);
+
+  ctx.fillStyle = '#c88c28';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = '#181a1c';
+  ctx.fillRect(0, 0, 512, 46);
+  ctx.fillRect(0, 210, 512, 46);
+  ctx.strokeStyle = '#181a1c';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(16, 56, 480, 144);
+
+  ctx.fillStyle = '#e8dcc0';
+  ctx.font = 'bold 28px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('АКБ · ГОСТ 959-79', 256, 32);
+
+  ctx.fillStyle = '#161412';
+  ctx.font = '900 72px "Arial Black", sans-serif';
+  ctx.fillText('Д-37 · 12В', 256, 128);
+  ctx.font = 'bold 26px monospace';
+  ctx.fillText('ОПАСНО · КИСЛОТА · + / −', 256, 178);
+
+  ctx.fillStyle = '#e2a43c';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText('ЗАВОД №13 · РЕЗЕРВ ПИТАНИЯ', 256, 240);
+
+  // Scuffs and oil grime
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = `rgba(22, 18, 12, ${0.12 + rng() * 0.28})`;
+    ctx.fillRect(rng() * 512, rng() * 256, 3 + rng() * 14, 2 + rng() * 8);
+  }
+
+  return finalizeTexture(c, true, anisotropy);
+}
+
+/**
+ * Crisp Soviet luminous mechanical wristwatch face («КОМАНДИРСКИЕ») for the player wrist.
+ */
+export function createWatchDialTexture(anisotropy = 8): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, 124);
+  bg.addColorStop(0, '#1e2420');
+  bg.addColorStop(0.78, '#101412');
+  bg.addColorStop(1, '#080a09');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 126, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Luminous radium-green ticks
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
+    const isHour = i % 5 === 0;
+    const r0 = isHour ? 88 : 102;
+    const r1 = 114;
+    ctx.strokeStyle = isHour ? '#b8f2b0' : '#6f8f6c';
+    ctx.lineWidth = isHour ? 4.5 : 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#c8c0a8';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('СМЕНА-13', cx, cy - 34);
+  ctx.fillStyle = '#b43024';
+  ctx.fillText('★', cx, cy - 52);
+  ctx.fillStyle = '#8fa088';
+  ctx.font = 'bold 11px monospace';
+  ctx.fillText('17 КАМНЕЙ', cx, cy + 48);
+
+  // Hands showing ~03:17
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((3.28 / 12) * Math.PI * 2);
+  ctx.fillStyle = '#d8ffcf';
+  ctx.fillRect(-4, -56, 8, 64);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((17 / 60) * Math.PI * 2);
+  ctx.fillStyle = '#e8ffe0';
+  ctx.fillRect(-2.5, -84, 5, 92);
+  ctx.restore();
+
+  ctx.fillStyle = '#c99c4a';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  return finalizeTexture(c, true, anisotropy);
+}
+
 

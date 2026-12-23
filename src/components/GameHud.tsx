@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pause, Volume2 } from 'lucide-react';
 import { KeyPrompt, WasdPrompt, parseInteractionPrompt } from './KeyPrompt';
+import { UI_ASSETS } from './UiAssets';
 import type { GameHudState, GameSettings } from '../game/types';
 
 interface GameHudProps {
@@ -149,15 +150,23 @@ export function GameHud({
         paddingRight: 'max(1rem, env(safe-area-inset-right))',
       }}
     >
-      {/* Subtle locker frame when hiding */}
+      {/* Subtle metal louver locker frame when hiding */}
       {hud.hiding && (
         <div
           className="pointer-events-none fixed inset-0 z-10"
           style={{
             background:
-              'linear-gradient(to bottom, rgba(5,6,8,0.72) 0%, rgba(5,6,8,0) 15%, rgba(5,6,8,0) 85%, rgba(5,6,8,0.78) 100%), linear-gradient(to right, rgba(5,6,8,0.74) 0%, rgba(5,6,8,0) 15%, rgba(5,6,8,0) 85%, rgba(5,6,8,0.74) 100%)',
+              'linear-gradient(to bottom, rgba(5,6,8,0.82) 0%, rgba(5,6,8,0) 16%, rgba(5,6,8,0) 84%, rgba(5,6,8,0.86) 100%), linear-gradient(to right, rgba(5,6,8,0.86) 0%, rgba(5,6,8,0) 18%, rgba(5,6,8,0) 82%, rgba(5,6,8,0.86) 100%)',
           }}
-        />
+        >
+          <div
+            className="absolute inset-0 industrial-grate-bg opacity-[0.22]"
+            style={{
+              maskImage: 'radial-gradient(ellipse 68% 66% at center, transparent 36%, black 100%)',
+              WebkitMaskImage: 'radial-gradient(ellipse 68% 66% at center, transparent 36%, black 100%)',
+            }}
+          />
+        </div>
       )}
 
 
@@ -609,7 +618,16 @@ export function GameHud({
           >
             <div className="border border-[#1c1814]/15 p-4 sm:p-5">
               <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">
-                <span>Завод №13 · Архивный документ</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <img
+                    src={UI_ASSETS.signRadiation}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="w-4 h-4 object-contain opacity-75"
+                  />
+                  <span>Завод №13 · Архивный документ</span>
+                </span>
                 <span className="border border-[#7a3428]/45 px-1.5 py-0.5 text-[9px] tracking-[0.16em]">ДСП</span>
               </div>
               <div className="flex items-center justify-between text-xs font-mono-num text-[#5b503e] pb-3 border-b border-[#1c1814]/20">

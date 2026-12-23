@@ -19,9 +19,10 @@ export interface MachineAssetContext {
 
 function createCncScreenTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 192;
+  c.width = 512;
+  c.height = 384;
   const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
   ctx.fillStyle = '#071410';
   ctx.fillRect(0, 0, 256, 192);
   ctx.strokeStyle = '#25704a';
@@ -48,15 +49,16 @@ function createCncScreenTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   return tex;
 }
 
 function createMachineLabelTexture(code: string, subtitle: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 80;
+  c.width = 512;
+  c.height = 160;
   const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
   ctx.fillStyle = '#1b1f22';
   ctx.fillRect(0, 0, 256, 80);
   ctx.strokeStyle = '#a4aba2';
@@ -78,7 +80,7 @@ function createMachineLabelTexture(code: string, subtitle: string): THREE.Canvas
   ctx.fillText(subtitle, 128, 62);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 12;
   return tex;
 }
 
@@ -678,10 +680,16 @@ export function buildSurfaceGrinder(ctx: MachineAssetContext): {
   sparkGuard.rotation.x = 0.35;
   g.add(cheek, sparkGuard);
 
-  // Exposed abrasive grinding stone + steel flange nut
+  // Exposed abrasive grinding stone + steel flange nut (concrete PBR grit instead of flat color)
+  const wheelStoneMat = trackMat(
+    (mats.wallConcrete as THREE.MeshStandardMaterial).clone(),
+  );
+  wheelStoneMat.color.setHex(0x8e8679);
+  wheelStoneMat.roughness = 0.94;
+  wheelStoneMat.metalness = 0.04;
   const wheelStone = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.37, 0.37, 0.16, 24)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x7c766b, roughness: 0.94, metalness: 0.05 })),
+    wheelStoneMat,
   );
   wheelStone.rotation.z = Math.PI / 2;
   wheelStone.position.set(0, 1.56, 0.12);

@@ -2101,26 +2101,26 @@ export function RadarAndMap({
 
       {expanded && (
         <div
-          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/86 p-3 sm:p-5"
+          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/88 p-1.5 sm:p-4 overflow-hidden"
           onClick={onToggleExpand}
         >
           <div
-            className="flex flex-col gap-3 w-full max-w-[1360px] p-4 sm:p-5 border border-[#c49650]/30"
+            className="flex flex-col gap-1.5 sm:gap-2.5 w-full max-w-[1360px] max-h-[calc(100dvh-12px)] sm:max-h-[94dvh] p-2 sm:p-4 border border-[#c49650]/35 overflow-hidden"
             style={{ backgroundColor: '#070d10' }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header + Layer Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e6ddd0]/12 pb-2.5">
-              <div className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-2.5">
-                  <h3 className="font-display text-lg sm:text-xl text-[#e6ddd0] leading-none">
+            {/* Header + Layer Controls (shrink-0 so never crushed on mobile landscape) */}
+            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#e6ddd0]/12 pb-1.5 sm:pb-2.5">
+              <div className="flex flex-col gap-0.5 min-w-0 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2.5">
+                  <h3 className="font-display text-sm sm:text-xl text-[#e6ddd0] leading-none whitespace-nowrap">
                     Схема завода №13
                   </h3>
-                  <span className="font-mono text-[10px] tracking-wider text-[#c49650] border border-[#c49650]/35 px-1.5 py-0.5">
+                  <span className="hidden sm:inline-block font-mono text-[10px] tracking-wider text-[#c49650] border border-[#c49650]/35 px-1.5 py-0.5">
                     П-13/07
                   </span>
                 </div>
-                <p className="text-[11px] text-[#94a3ad]">
+                <p className="hidden sm:block text-[11px] text-[#94a3ad] truncate">
                   {hoverInfo ? (
                     <>
                       <span className="text-[#e6ddd0] font-semibold">
@@ -2139,9 +2139,9 @@ export function RadarAndMap({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 text-[11px] text-[#94a3ad] mr-1">
-                  <Layers className="w-3.5 h-3.5 text-[#c49650]" />
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-[#94a3ad] overflow-x-auto flex-nowrap py-0.5 min-w-0">
+                  <Layers className="hidden sm:block w-3.5 h-3.5 text-[#c49650] shrink-0" />
                   {(
                     [
                       ['equipment', 'Техника'],
@@ -2155,9 +2155,9 @@ export function RadarAndMap({
                       key={key}
                       type="button"
                       onClick={() => toggleLayer(key)}
-                      className={`px-2 py-1 text-[10.5px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      className={`px-1.5 sm:px-2 py-0.5 sm:py-1 text-[10px] sm:text-[10.5px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         layers[key]
-                          ? 'border-[#c49650]/70 bg-[#c49650]/18 text-[#f2e8d5]'
+                          ? 'border-[#c49650]/75 bg-[#c49650]/20 text-[#f2e8d5]'
                           : 'border-[#e6ddd0]/14 text-[#6f7e87] hover:text-[#cbd5dc]'
                       }`}
                     >
@@ -2169,31 +2169,32 @@ export function RadarAndMap({
                 <button
                   type="button"
                   onClick={onToggleExpand}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#e6ddd0] border border-[#e6ddd0]/20 hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-[#e6ddd0] border border-[#c49650]/45 bg-[#12181c] hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Minimize2 className="w-3.5 h-3.5" />
-                  <span>Закрыть (M)</span>
+                  <Minimize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span className="hidden sm:inline">Закрыть (M)</span>
+                  <span className="sm:hidden">✕</span>
                 </button>
               </div>
             </div>
 
-            {/* Blueprint Canvas */}
-            <div className="relative flex items-center justify-center bg-[#050b0e] overflow-hidden border border-[#e6ddd0]/12">
+            {/* Blueprint Canvas — flexible remaining height so never overflows viewport */}
+            <div className="flex-1 min-h-0 relative flex items-center justify-center bg-[#050b0e] overflow-hidden border border-[#e6ddd0]/12">
               <canvas
                 ref={fullCanvasRef}
                 width={fullW}
                 height={fullH}
                 onMouseMove={handleBlueprintHover}
                 onMouseLeave={() => setHoverInfo(null)}
-                className="block max-h-[72vh] w-auto max-w-full cursor-crosshair"
+                className="block max-h-full max-w-full w-auto h-auto cursor-crosshair"
               />
             </div>
 
             {/* Live Tactical Status + Compact Legend */}
             {mapData && mapData.puzzleEntered && !mapData.puzzleSolved && (
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border border-[#cbb2ff]/30 bg-[#12101a]/80 px-3 py-2 text-[11px] font-mono">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#dfd2ff]">
-                  <span className="text-[#cbb2ff] font-semibold">ЖУРНАЛ КИПиА:</span>
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border border-[#cbb2ff]/30 bg-[#12101a]/88 px-2 sm:px-3 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-mono">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[#dfd2ff]">
+                  <span className="text-[#cbb2ff] font-semibold">КИПиА:</span>
                   {mapData.puzzleClues.some((c) => c.found && c.formula) ? (
                     mapData.puzzleClues.map((c, idx) =>
                       c.found && c.formula ? (
@@ -2202,20 +2203,20 @@ export function RadarAndMap({
                         </span>
                       ) : (
                         <span key={idx} className="text-[#786f8c]">
-                          {String.fromCharCode(65 + idx)}: [не найдено]
+                          {String.fromCharCode(65 + idx)}:[?]
                         </span>
                       ),
                     )
                   ) : (
-                    <span className="text-[#9e94b5]">Осмотри таблички A–D в зале</span>
+                    <span className="text-[#9e94b5]">Осмотри таблички A–D</span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#d9c8ff]">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[#d9c8ff]">
                   <span>
                     ДАВЛ.: [{mapData.puzzleValves.map((pv) => pv.value).join('·')}]
                   </span>
                   {mapData.puzzleValves.some((pv) => pv.couplesTo && pv.couplesTo.length > 0) && (
-                    <span className="text-[#9faab5]">
+                    <span className="text-[#9faab5] hidden md:inline">
                       СВЯЗИ:{' '}
                       {mapData.puzzleValves
                         .map((pv, i) => {
@@ -2230,25 +2231,25 @@ export function RadarAndMap({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[11px] text-[#a6adb3]">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-[#fff9ee]" /> Саня</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-[#ff4136] ring-1 ring-[#fff3ef]" /> Денис + след</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 bg-[#e8ba62]" /> Цель / кассета</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 bg-[#e08a42]" /> Реле</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rotate-45 bg-[#6fe39c]" /> Деталь ЭП-13</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-full border border-[#72e0ff]" /> Клапан пара</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-3 h-1.5 bg-[#d4493b]" /> Гермодверь</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2.5 bg-[#e6ddd0]" /> Записка</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-[#72e0ff]" /> Камера</span>
-                <span className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2 border border-[#6fe39c] bg-[#10261e]" /> Пульт ТВ</span>
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[9.5px] sm:text-[11px] text-[#a6adb3]">
+              <div className="flex items-center gap-x-2.5 sm:gap-x-4 gap-y-0.5 overflow-x-auto flex-nowrap sm:flex-wrap max-w-full">
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 rounded-full bg-[#fff9ee]" /> Саня</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 rounded-full bg-[#ff4136] ring-1 ring-[#fff3ef]" /> Денис</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 bg-[#e8ba62]" /> Цель</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 bg-[#e08a42]" /> Реле</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 rotate-45 bg-[#6fe39c]" /> ЭП-13</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 rounded-full border border-[#72e0ff]" /> Пар</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2.5 h-1.5 bg-[#d4493b]" /> Дверь</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2.5 bg-[#e6ddd0]" /> Записка</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2 h-2 rounded-full bg-[#72e0ff]" /> Камера</span>
+                <span className="flex items-center gap-1 whitespace-nowrap shrink-0"><span className="inline-block w-2.5 h-2 border border-[#6fe39c] bg-[#10261e]" /> ТВ</span>
                 {mapData?.secretDoorOpen && (
-                  <span className="flex items-center gap-1.5 text-[#8ee3f2]"><span className="inline-block w-2 h-2 rounded-full border border-[#68b8c9]" /> Сектор-0</span>
+                  <span className="flex items-center gap-1 whitespace-nowrap shrink-0 text-[#8ee3f2]"><span className="inline-block w-2 h-2 rounded-full border border-[#68b8c9]" /> Сектор-0</span>
                 )}
               </div>
 
               {mapData && (
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 font-mono text-[10.5px] text-[#b4c2ca]">
+                <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[10.5px] text-[#b4c2ca]">
                   {mapData.denisVisible && denisDistM !== null && (
                     <span className={mapData.denisState === 'hunt' ? 'text-[#ff786e]' : 'text-[#e29f96]'}>
                       {mapData.denisForm === 'monster' ? 'МОНСТР' : 'ДЕНИС'}: {denisDistM} м (

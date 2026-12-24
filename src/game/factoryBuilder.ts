@@ -286,12 +286,48 @@ export function buildFactoryScene(
   const craneYellowMat = mats.craneYellow;
   const ceramicMat = mats.ceramic;
   const gaugeFaceMat = mats.gaugeFace;
+  const moltenSlagTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(128, 128, 16, 128, 128, 148);
+    grad.addColorStop(0, '#ffd46b');
+    grad.addColorStop(0.35, '#ff731a');
+    grad.addColorStop(0.7, '#c42e0c');
+    grad.addColorStop(1, '#2b0d06');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    // Dark cooled volcanic slag crust plates floating across molten metal
+    let seed = 413;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 42; i++) {
+      const px = rand() * 256;
+      const py = rand() * 256;
+      const rx = 10 + rand() * 26;
+      const ry = 6 + rand() * 18;
+      ctx.fillStyle = `rgba(${28 + Math.round(rand() * 22)}, ${10 + Math.round(rand() * 10)}, 6, ${0.42 + rand() * 0.44})`;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    signTextures.push(tex);
+    return tex;
+  })();
   const ingotGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xff5a1f,
-      emissive: new THREE.Color(0xff420e),
-      emissiveIntensity: 2.2,
-      roughness: 0.45,
+      map: moltenSlagTex,
+      color: 0xffb36b,
+      emissive: new THREE.Color(0xff5a18),
+      emissiveMap: moltenSlagTex,
+      emissiveIntensity: 2.35,
+      roughness: 0.48,
       metalness: 0.35,
     }),
   );
@@ -724,6 +760,12 @@ export function buildFactoryScene(
         Math.abs(f.wz - 30.5 * CELL_SIZE) < 0.3 &&
         Math.abs(f.wx - map.secretDisk.x) < 2.6;
 
+      // Also catch neighbor-face corner pilasters that land directly over the portrait width!
+      const isPilasterOverSector0Photo = (px: number, wz: number, nz: number) =>
+        nz < -0.5 &&
+        Math.abs(wz - 30.5 * CELL_SIZE) < 0.3 &&
+        Math.abs(px - map.secretDisk.x) < 1.35;
+
       // 5. Recessed louvered steel vent grilles on periodic interior faces
       const ventIndices: number[] = [];
       for (let i = 0; i < faces.length; i++) {
@@ -770,9 +812,16 @@ export function buildFactoryScene(
         }
 
         // Pilaster positioned at corner edge of wall segment so panels look modular & riveted
-        dummy.position.set(f.wx + sideX * (CELL_SIZE * 0.48), 0.42, f.wz + sideZ * (CELL_SIZE * 0.48));
-        dummy.rotation.set(0, f.rotY, 0);
-        dummy.scale.set(1, f.h - 0.64, 1);
+        const pilX = f.wx + sideX * (CELL_SIZE * 0.48);
+        const pilZ = f.wz + sideZ * (CELL_SIZE * 0.48);
+        if (isPilasterOverSector0Photo(pilX, f.wz, f.nz)) {
+          dummy.scale.set(0, 0, 0);
+          dummy.position.set(pilX, -10, pilZ);
+        } else {
+          dummy.position.set(pilX, 0.42, pilZ);
+          dummy.rotation.set(0, f.rotY, 0);
+          dummy.scale.set(1, f.h - 0.64, 1);
+        }
         dummy.updateMatrix();
         pilInst.setMatrixAt(i, dummy.matrix);
 
@@ -2593,7 +2642,13 @@ export function buildFactoryScene(
   // Reuse photorealistic textured PBR materials instead of flat smooth solid colors
   const asphaltMat = mats.wetAsphalt;
   const roadLineMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8d8876, roughness: 0.94 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x8d8876,
+      normalMap: mats.wetAsphalt.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: mats.wetAsphalt.roughnessMap,
+      roughness: 0.94,
+    }),
   );
   const curbMat = mats.wallConcrete;
   const fenceConcreteMat = mats.wallConcrete;
@@ -2618,10 +2673,24 @@ export function buildFactoryScene(
     }),
   );
   const redBarrierMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb0281e, roughness: 0.68 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xa62a20,
+      map: mats.wallConcrete.map,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 0.78,
+    }),
   );
   const whiteBarrierMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.68 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xc8c4ba,
+      map: mats.wallConcrete.map,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 0.78,
+    }),
   );
 
   // Rain-slick cracked asphalt approach road leading to South Gate
@@ -2802,7 +2871,16 @@ export function buildFactoryScene(
   // Exterior warm amber entrance light is pooled into animatedLights below to reduce NUM_POINT_LIGHTS in every shader.
 
   // Exterior distant night silhouette towers & aviation warning beacons beyond South Gate
-  const siloMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x090d11, roughness: 0.96 }));
+  const siloMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x161c22,
+      map: mats.wallConcrete.map,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 0.96,
+    }),
+  );
   const avBeaconMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x441010,
@@ -3124,9 +3202,39 @@ export function buildFactoryScene(
       metalness: 0.03,
     }),
   );
+  const corpseFabricTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#c8c8c8';
+    ctx.fillRect(0, 0, 128, 128);
+    let seed = 701;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    // Subtle woven cotton & oil-stained workwear mottling
+    for (let y = 0; y < 128; y += 2) {
+      ctx.fillStyle = y % 4 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect(0, y, 128, 1);
+    }
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = `rgba(40,34,26,${0.12 + rand() * 0.24})`;
+      ctx.beginPath();
+      ctx.arc(rand() * 128, rand() * 128, 6 + rand() * 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    signTextures.push(tex);
+    return tex;
+  })();
   const corpseSkinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x7c746e,
+      color: 0x867c74,
+      map: corpseFabricTex,
       normalMap: mats.wallConcrete.normalMap,
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap: mats.wallConcrete.roughnessMap,
@@ -3136,7 +3244,8 @@ export function buildFactoryScene(
   );
   const corpseSuitBlueMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2a3f50,
+      color: 0x355066,
+      map: corpseFabricTex,
       normalMap: mats.wallConcrete.normalMap,
       normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: mats.wallConcrete.roughnessMap,
@@ -3146,7 +3255,8 @@ export function buildFactoryScene(
   );
   const corpseSuitNavyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x202836,
+      color: 0x2a364a,
+      map: corpseFabricTex,
       normalMap: mats.wallConcrete.normalMap,
       normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: mats.wallConcrete.roughnessMap,
@@ -4050,7 +4160,16 @@ export function buildFactoryScene(
 
   // --- 8. GROUNDED COLLECTIBLES: FUSES (no floating halo ring!), BATTERIES, NOTES ---
   const fuseMeshes = new Map<string, THREE.Group>();
-  const fusePorcelainMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc8c0ae, roughness: 0.34, metalness: 0.05 }));
+  const fusePorcelainMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc8c0ae,
+      map: mats.ceramic.map,
+      normalMap: mats.ceramic.normalMap,
+      roughnessMap: mats.ceramic.roughnessMap,
+      roughness: 0.34,
+      metalness: 0.05,
+    }),
+  );
   for (const f of map.fuses) {
     // Stepped bolted steel fuse pedestal anchored flush to floor with conduit riser
     const pedBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.16, 1.06)), mats.wallConcrete);
@@ -4802,22 +4921,57 @@ export function buildFactoryScene(
   // --- 11. RETRO SOVIET REEL-TO-REEL / CASSETTE TAPE PLAYERS ON STEEL WORKBENCHES ---
   const tapeRigs = new Map<string, TapeRig>();
   const deckBodyMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.46, metalness: 0.65 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x353c42,
+      map: mats.steelDark.map,
+      normalMap: mats.steelDark.normalMap,
+      roughnessMap: mats.steelDark.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.65,
+    }),
   );
   const deckTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8b9298, roughness: 0.34, metalness: 0.84 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x9aa2a8,
+      normalMap: mats.chrome.normalMap,
+      roughnessMap: mats.chrome.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.84,
+    }),
   );
   const deckDarkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x111417, roughness: 0.65, metalness: 0.35 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x181c20,
+      normalMap: mats.steelDark.normalMap,
+      roughnessMap: mats.steelDark.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.35,
+    }),
   );
   const reelMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd0d6db, roughness: 0.32, metalness: 0.86 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xd0d6db,
+      normalMap: mats.chrome.normalMap,
+      roughnessMap: mats.chrome.roughnessMap,
+      roughness: 0.32,
+      metalness: 0.86,
+    }),
   );
   const tapeStripMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 0.45, metalness: 0.3 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x241c17,
+      normalMap: mats.rubber.normalMap,
+      roughness: 0.48,
+      metalness: 0.3,
+    }),
   );
   const recKeyMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xc9352b, roughness: 0.38, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xc9352b,
+      normalMap: mats.steelDark.normalMap,
+      roughness: 0.42,
+      metalness: 0.22,
+    }),
   );
   const buildSpokedReel = () => {
     const rg = new THREE.Group();
@@ -5907,8 +6061,12 @@ export function buildFactoryScene(
   // Serrated steel crush die ridges & blood-coat underside plate (flashes glistening crimson on crush!)
   const pressRamBloodMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x26292d,
-      roughness: 0.55,
+      color: 0x35393f,
+      map: mats.steelRusted.map,
+      normalMap: mats.steelRusted.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: mats.steelRusted.roughnessMap,
+      roughness: 0.58,
       metalness: 0.72,
     }),
   );
@@ -6187,16 +6345,22 @@ export function buildFactoryScene(
   );
   const goreChunkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x4b090d,
+      color: 0x520b10,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: mats.wallConcrete.roughnessMap,
       emissive: new THREE.Color(0x160102),
-      roughness: 0.22,
+      roughness: 0.24,
       metalness: 0.08,
     }),
   );
   const goreBoneMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xb6a493,
-      roughness: 0.45,
+      normalMap: mats.wallConcrete.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: mats.wallConcrete.roughnessMap,
+      roughness: 0.52,
       metalness: 0.05,
     }),
   );
@@ -7345,7 +7509,15 @@ export function buildFactoryScene(
       backPlate.position.z = 0.02;
       const matBoard = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(photoW + 0.09, photoH + 0.09, 0.03)),
-        trackMat(new THREE.MeshStandardMaterial({ color: 0xcabfaa, roughness: 0.92, metalness: 0.0 })),
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xcabfaa,
+            map: mats.notePaper.map,
+            roughnessMap: mats.notePaper.roughnessMap,
+            roughness: 0.92,
+            metalness: 0.0,
+          }),
+        ),
       );
       matBoard.position.z = 0.045;
       const photoFace = new THREE.Mesh(
@@ -7399,7 +7571,10 @@ export function buildFactoryScene(
       barGroup.rotation.y = Math.PI;
       const ironMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x26292d,
+          color: 0x383d42,
+          map: mats.steelDark.map,
+          normalMap: mats.steelDark.normalMap,
+          roughnessMap: mats.steelDark.roughnessMap,
           roughness: 0.72,
           metalness: 0.65,
           envMapIntensity: 0.28,
@@ -7540,19 +7715,67 @@ export function buildFactoryScene(
         roughness: 0.25,
       }),
     );
+    const sovietTileTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#3b423f';
+      ctx.fillRect(0, 0, 256, 256);
+      const grid = 4;
+      const step = 256 / grid;
+      let seed = 1337;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      for (let gy = 0; gy < grid; gy++) {
+        for (let gx = 0; gx < grid; gx++) {
+          const x = gx * step;
+          const y = gy * step;
+          const tint = Math.round((rand() - 0.5) * 18);
+          const r = Math.min(255, Math.max(0, 108 + tint));
+          const g = Math.min(255, Math.max(0, 122 + tint));
+          const b = Math.min(255, Math.max(0, 114 + tint));
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+          // Subtle grime along bottom edge of each Soviet glazed tile
+          const grad = ctx.createLinearGradient(0, y + 2, 0, y + step - 2);
+          grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+          grad.addColorStop(0.75, 'rgba(0,0,0,0.02)');
+          grad.addColorStop(1, 'rgba(20,26,18,0.28)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+          if (rand() > 0.72) {
+            ctx.fillStyle = 'rgba(72,56,36,0.22)';
+            ctx.fillRect(x + 6 + rand() * 30, y + 6 + rand() * 36, 4 + rand() * 12, 10 + rand() * 20);
+          }
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 2);
+      tex.anisotropy = 4;
+      signTextures.push(tex);
+      return tex;
+    })();
     const tileMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x7c8a86,
-        roughness: 0.45,
-        metalness: 0.08,
+        map: sovietTileTex,
+        color: 0xc2cbc6,
+        roughness: 0.62,
+        metalness: 0.04,
       }),
     );
     const moltenMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xe66824,
+        map: moltenSlagTex,
+        color: 0xffb36b,
         emissive: new THREE.Color(0xf05a1c),
-        emissiveIntensity: 2.8,
-        roughness: 0.32,
+        emissiveMap: moltenSlagTex,
+        emissiveIntensity: 2.9,
+        roughness: 0.38,
       }),
     );
 
@@ -7886,49 +8109,57 @@ export function buildFactoryScene(
       addGroundShadow(wx, wz, 4.6, 0.9);
       addCollider(wx, wz, 2.25, 0.4);
     }
-    // Tiled shower stall backing wall flush onto East wall (x = 22.5 * CELL_SIZE) so nothing floats!
+    // Tiled shower stalls confined to solid North-East wall segment (z = -8.2..-5.9), clear of open corridor z = -5..-4!
     {
+      const stallCenterZ = -7.05 * CELL_SIZE;
+      const stallLen = 9.0;
       const backX = 22.44 * CELL_SIZE;
-      const backTile = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 2.85, 18.4)), tileMat);
-      backTile.position.set(backX, 1.425, -5.2 * CELL_SIZE);
-      const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.75, 0.14, 18.4)), mats.wallConcrete);
-      curb.position.set(22.5 * CELL_SIZE - 1.38, 0.07, -5.2 * CELL_SIZE);
-      const rail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 16.4, 8)), chromeMat);
+      const backTile = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 2.55, stallLen)), tileMat);
+      backTile.position.set(backX, 1.275, stallCenterZ);
+      const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.45, 0.1, stallLen)), mats.wallConcrete);
+      curb.position.set(22.5 * CELL_SIZE - 1.23, 0.05, stallCenterZ);
+      const rail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, stallLen - 0.6, 8)), chromeMat);
       rail.rotation.x = Math.PI / 2;
-      rail.position.set(22.5 * CELL_SIZE - 2.52, 2.28, -5.2 * CELL_SIZE);
+      rail.position.set(22.5 * CELL_SIZE - 2.34, 2.18, stallCenterZ);
       root.add(backTile, curb, rail);
-      // Horizontal hot/cold feed pipes along East wall connecting shower risers
-      for (const py of [1.18, 1.46]) {
-        const hPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 16.0, 8)), chromeMat);
+      // Horizontal hot/cold feed pipes along solid East wall connecting shower risers
+      for (const py of [1.14, 1.42]) {
+        const hPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, stallLen - 0.8, 8)), chromeMat);
         hPipe.rotation.x = Math.PI / 2;
-        hPipe.position.set(22.36 * CELL_SIZE, py, -5.2 * CELL_SIZE);
+        hPipe.position.set(22.36 * CELL_SIZE, py, stallCenterZ);
         root.add(hPipe);
       }
+      // Subtle top cap strip finishing tiled backing wall cleanly
+      const capStrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.08, stallLen + 0.08)), mats.steelDark);
+      capStrip.position.set(backX, 2.56, stallCenterZ);
+      root.add(capStrip);
     }
-    // Shower divider walls anchored solidly into East wall face (22.5 * CELL_SIZE)
-    for (const sz of [-7.2, -5.2, -3.2]) {
-      const divX = 22.5 * CELL_SIZE - 1.34;
-      const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.68, 2.35, 0.18)), tileMat);
-      div.position.set(divX, 1.175, sz * CELL_SIZE);
-      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.72, 0.08, 0.22)), mats.steelDark);
-      trim.position.set(divX, 2.38, sz * CELL_SIZE);
-      root.add(div, trim);
-      addGroundShadow(divX, sz * CELL_SIZE, 2.8, 0.45);
-      addCollider(divX, sz * CELL_SIZE, 1.34, 0.18);
+    // Shower divider walls anchored solidly into East wall face (22.5 * CELL_SIZE), clear of corridor z = -5..-4
+    for (const sz of [-8.12, -7.05, -5.98]) {
+      const divX = 22.5 * CELL_SIZE - 1.22;
+      const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.44, 2.28, 0.16)), tileMat);
+      div.position.set(divX, 1.14, sz * CELL_SIZE);
+      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.48, 0.08, 0.2)), mats.steelDark);
+      trim.position.set(divX, 2.3, sz * CELL_SIZE);
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 2.32, 0.2)), mats.steelDark);
+      post.position.set(22.5 * CELL_SIZE - 2.42, 1.16, sz * CELL_SIZE);
+      root.add(div, trim, post);
+      addGroundShadow(divX, sz * CELL_SIZE, 2.55, 0.42);
+      addCollider(divX, sz * CELL_SIZE, 1.22, 0.16);
     }
     // Shower riser pipes, brass showerheads & floor drain grates flush on East wall
-    for (const sz of [-6.2, -4.2]) {
+    for (const sz of [-7.58, -6.52]) {
       const sx = 22.38 * CELL_SIZE;
       const wz = sz * CELL_SIZE;
-      const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 2.28, 8)), chromeMat);
-      riser.position.set(sx, 1.14, wz);
-      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 0.46, 8)), chromeMat);
+      const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 2.22, 8)), chromeMat);
+      riser.position.set(sx, 1.11, wz);
+      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.44, 8)), chromeMat);
       arm.rotation.z = Math.PI / 2;
-      arm.position.set(sx - 0.2, 2.24, wz);
-      const head = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.14, 0.16, 12)), brassMat);
-      head.position.set(sx - 0.4, 2.12, wz);
-      const drain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 12)), mats.steelDark);
-      drain.position.set(sx - 0.85, 0.145, wz);
+      arm.position.set(sx - 0.19, 2.18, wz);
+      const head = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.13, 0.15, 12)), brassMat);
+      head.position.set(sx - 0.38, 2.06, wz);
+      const drain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 12)), mats.steelDark);
+      drain.position.set(sx - 0.85, 0.11, wz);
       root.add(riser, arm, head, drain);
     }
     // Secondary locker-room dressing: worker locker banks FLUSH against North wall (-8.5)
@@ -7963,10 +8194,10 @@ export function buildFactoryScene(
       addCollider(sinkX, sinkZ, 0.42, 1.82);
     }
     {
-      const mat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 0.03, 1.4)), mats.rubber);
-      mat.position.set(20.6 * CELL_SIZE, 0.015, -6.2 * CELL_SIZE);
+      const mat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.03, 1.3)), mats.rubber);
+      mat.position.set(20.6 * CELL_SIZE, 0.015, -7.05 * CELL_SIZE);
       const bucket = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.18, 0.42, 12)), mats.steelRusted);
-      bucket.position.set(20.9 * CELL_SIZE, 0.21, -7.8 * CELL_SIZE);
+      bucket.position.set(20.9 * CELL_SIZE, 0.21, -7.95 * CELL_SIZE);
       root.add(mat, bucket);
     }
 
@@ -8021,21 +8252,120 @@ export function buildFactoryScene(
     // 6. ДИСПЕТЧЕРСКАЯ (-12..0, 24..30): foreman console
     addRoomSign(-6.0 * CELL_SIZE, 4.0, 23.55 * CELL_SIZE, 0, 'ДИСПЕТЧЕРСКАЯ', 'НАЧАЛЬНИК СМЕНЫ', '#b2a6e0');
     {
+      const makeCrtFeedMat = (variant: 0 | 1 | 2) => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 160;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#06150d';
+        ctx.fillRect(0, 0, 256, 160);
+        if (variant === 1) {
+          // Center schematic monitor
+          ctx.strokeStyle = 'rgba(92,226,148,0.25)';
+          ctx.lineWidth = 1;
+          for (let gx = 0; gx < 256; gx += 24) {
+            ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 160); ctx.stroke();
+          }
+          for (let gy = 0; gy < 160; gy += 24) {
+            ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(256, gy); ctx.stroke();
+          }
+          ctx.strokeStyle = '#6fe39c';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(14, 24, 68, 44);
+          ctx.strokeRect(98, 24, 60, 44);
+          ctx.strokeRect(174, 24, 68, 44);
+          ctx.strokeRect(48, 86, 160, 48);
+          ctx.beginPath(); ctx.moveTo(82, 46); ctx.lineTo(98, 46); ctx.moveTo(158, 46); ctx.lineTo(174, 46); ctx.moveTo(128, 68); ctx.lineTo(128, 86); ctx.stroke();
+          ctx.fillStyle = '#f0c078';
+          ctx.fillRect(114, 98, 28, 18);
+          ctx.fillStyle = '#8ef5b5';
+          ctx.font = 'bold 12px monospace';
+          ctx.fillText('ЗАВОД №13 · ПУЛЬТ ТВ', 14, 16);
+          ctx.font = '10px monospace';
+          ctx.fillText('КАМЕРЫ: 10 АКТИВ.', 14, 150);
+          ctx.fillStyle = '#f0c078';
+          ctx.fillText('[E] СМОТРЕТЬ', 166, 150);
+        } else {
+          // 2x2 quad CCTV security feeds
+          const labels = variant === 0 ? ['К-01', 'К-02', 'К-03', 'К-04'] : ['К-05', 'К-06', 'К-07', 'К-10'];
+          for (let q = 0; q < 4; q++) {
+            const qx = (q % 2) * 128;
+            const qy = Math.floor(q / 2) * 80;
+            ctx.fillStyle = q === 2 && variant === 0 ? '#0c2317' : '#081a11';
+            ctx.fillRect(qx + 3, qy + 3, 122, 74);
+            // Faux corridor perspective lines
+            ctx.strokeStyle = 'rgba(110,235,160,0.34)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(qx + 8, qy + 72); ctx.lineTo(qx + 50, qy + 36);
+            ctx.moveTo(qx + 120, qy + 72); ctx.lineTo(qx + 78, qy + 36);
+            ctx.strokeRect(qx + 48, qy + 26, 32, 22);
+            ctx.stroke();
+            ctx.fillStyle = '#8df5b4';
+            ctx.font = 'bold 10px monospace';
+            ctx.fillText(labels[q], qx + 8, qy + 15);
+            ctx.fillStyle = '#ff594d';
+            ctx.beginPath(); ctx.arc(qx + 114, qy + 12, 3, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(111,227,156,0.55)';
+            ctx.strokeRect(qx + 3, qy + 3, 122, 74);
+          }
+        }
+        // Subtle CRT scanlines
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        for (let sy = 0; sy < 160; sy += 3) {
+          ctx.fillRect(0, sy, 256, 1);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        signTextures.push(tex);
+        return trackMat(
+          new THREE.MeshStandardMaterial({
+            map: tex,
+            color: 0xffffff,
+            emissive: new THREE.Color(0x52c484),
+            emissiveMap: tex,
+            emissiveIntensity: 0.95,
+            roughness: 0.22,
+          }),
+        );
+      };
+
       const dx = -6.2 * CELL_SIZE;
       const dz = 28.4 * CELL_SIZE;
       const desk = new THREE.Group();
       desk.position.set(dx, 0, dz);
       const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.2, 0.94, 1.6)), mats.steelDark);
       body.position.y = 0.47;
-      for (const mx of [-1.4, 0.2, 1.6]) {
-        const mon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.65, 0.65)), mats.steelRusted);
-        mon.position.set(mx, 1.26, 0.15);
-        const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.68, 0.42)), monitorGlowMat);
-        scr.position.set(mx, 1.28, -0.18);
-        scr.rotation.y = Math.PI;
-        desk.add(mon, scr);
+      // Desk edge lip & sloped operator keyboard/switch panel facing -Z
+      const topLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.36, 0.08, 1.72)), mats.steelRusted);
+      topLip.position.y = 0.95;
+      const panel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 0.14, 0.46)), mats.steelDark);
+      panel.position.set(0, 1.01, -0.52);
+      panel.rotation.x = -0.32;
+      desk.add(body, topLip, panel);
+      // Small status LEDs & brass switches across operator console
+      for (let bi = -7; bi <= 7; bi++) {
+        const isLed = bi % 3 === 0;
+        const m = isLed
+          ? (bi === 0 ? mats.valveRed : monitorGlowMat)
+          : brassMat;
+        const btn = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.05, 0.1)), m);
+        btn.position.set(bi * 0.27, 1.09, -0.52);
+        desk.add(btn);
       }
-      desk.add(body);
+      // 3 framed retro CRT CCTV monitors with real CanvasTexture feeds
+      const monXs: Array<[number, 0 | 1 | 2]> = [[-1.55, 0], [0.0, 1], [1.55, 2]];
+      for (const [mx, variant] of monXs) {
+        const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.78, 0.74)), mats.steelRusted);
+        housing.position.set(mx, 1.38, 0.12);
+        const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.72, 0.08)), mats.steelDark);
+        bezel.position.set(mx, 1.38, -0.25);
+        const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.88, 0.56)), makeCrtFeedMat(variant));
+        scr.position.set(mx, 1.38, -0.295);
+        scr.rotation.y = Math.PI;
+        desk.add(housing, bezel, scr);
+      }
       root.add(desk);
       // Foreman swivel chair tucked behind desk
       const chair = new THREE.Group();
@@ -8599,13 +8929,16 @@ export function buildFactoryScene(
       louver.position.set(-0.34, 0.64, 0.315);
       const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 8)), mats.steelRusted);
       conduit.position.set(0.4, 2.95, -0.14);
-      // Front electrical panel overlay upgraded with utility_box_01 photorealistic Soviet paint texture
+      // Front electrical panel overlay seeded with lockerDoor texture, then upgraded with utility_box_01 GLTF
       const panelFaceMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x3b584d,
-          roughness: 0.72,
-          metalness: 0.45,
-          envMapIntensity: 0.62,
+          map: mats.lockerDoor.map,
+          normalMap: mats.lockerDoor.normalMap,
+          roughnessMap: mats.lockerDoor.roughnessMap,
+          color: 0x628072,
+          roughness: 0.76,
+          metalness: 0.42,
+          envMapIntensity: 0.55,
         }),
       );
       cabinetFaceMats.push(panelFaceMat);
@@ -9495,9 +9828,11 @@ export function buildFactoryScene(
 
     const stoveEmberMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x2b1008,
+        map: moltenSlagTex,
+        color: 0x6e2a14,
         emissive: new THREE.Color(0xff5b18),
-        emissiveIntensity: 3.4,
+        emissiveMap: moltenSlagTex,
+        emissiveIntensity: 3.2,
         roughness: 0.7,
         metalness: 0.1,
       }),
@@ -9852,10 +10187,10 @@ export function buildFactoryScene(
       const wp = map.cellToWorld(16.3, 27.9);
       addWatchPost(wp.x, wp.z, -2.3, true);
     }
-    addMaintenanceBay(11.1, 31.2, Math.PI / 2, true, false, 1, true);
-    addMaintenanceBay(1.1, 21.6, Math.PI / 2, false, true, -1);
+    addMaintenanceBay(10.61, 31.2, Math.PI / 2, true, false, 1, true);
+    addMaintenanceBay(0.61, 21.6, Math.PI / 2, false, true, -1);
 
-    // 3. Главный цех (Main Hall — clear central crane avenue; bays anchored along outer pillar walls)
+    // 3. Главный цех (Main Hall — clear central crane avenue; bays anchored flush to outer walls)
     addGeneratorBay(17.1, 13.4, -Math.PI / 2, 1.42);
     {
       const wp = map.cellToWorld(12.1, 13.4);
@@ -9863,13 +10198,13 @@ export function buildFactoryScene(
     }
     addCrateStorageBay(17.0, 22.0, -0.18, 1.38, true, true);
     addCrateStorageBay(12.1, 21.8, 0.22, 1.35, true, false);
-    addMaintenanceBay(22.6, 11.1, 0, false, false, 1);
-    addMaintenanceBay(24.5, 11.1, 0, true, true, -1, true);
+    addMaintenanceBay(22.6, 10.61, 0, false, false, 1);
+    addMaintenanceBay(24.5, 10.61, 0, true, true, -1, true);
 
-    // 4. Подстанция (Substation — twin backup diesel bays + breaker tool station)
+    // 4. Подстанция (Substation — twin backup diesel bays + wall-flush breaker tool station)
     addGeneratorBay(12.1, 3.3, 0.12, 1.42);
     addGeneratorBay(17.4, 5.2, -Math.PI / 2, 1.36);
-    addMaintenanceBay(13.6, 1.3, 0, true, false, 1, true);
+    addMaintenanceBay(12.2, 0.61, 0, true, false, 1, true);
     {
       const brTools = map.cellToWorld(14.3, 2.7);
       placeToolCluster(brTools.x, brTools.z, 0.35, true);
@@ -9882,13 +10217,13 @@ export function buildFactoryScene(
       placeToolCluster(pt.x, pt.z, -0.5, true);
     }
 
-    // 6. Котельная (Boiler Room)
+    // 6. Котельная (Boiler Room — maintenance bay snapped flush to solid West brick wall!)
     addGeneratorBay(2.5, 12.1, 0.35, 1.4);
     {
       const wp = map.cellToWorld(3.5, 17.6);
       addWatchPost(wp.x, wp.z, 1.1, true);
     }
-    addMaintenanceBay(1.2, 14.6, Math.PI / 2, false, true, -1);
+    addMaintenanceBay(0.61, 16.5, Math.PI / 2, false, true, -1);
     {
       const bt = map.cellToWorld(4.3, 19.2);
       placeToolCluster(bt.x, bt.z, 0.55, true);
@@ -9903,7 +10238,7 @@ export function buildFactoryScene(
       const wp = map.cellToWorld(25.5, 17.9);
       addWatchPost(wp.x, wp.z, 0.85, true);
     }
-    addMaintenanceBay(27.7, 11.7, -Math.PI / 2, true, true, 1);
+    addMaintenanceBay(28.39, 11.7, -Math.PI / 2, true, true, 1);
 
     // 8. Узел КИПиА (Puzzle Wing — wall-flush instrumentation room, no open burning barrel or floating white box!)
     addGeneratorBay(32.1, 19.3, 0.0, 1.32);
@@ -9933,6 +10268,656 @@ export function buildFactoryScene(
       placeToolCluster(prTools.x, prTools.z, -0.35, true);
     }
 
+    // --- MASSIVE TEXTURED LANDMARK MACHINERY (filling large empty hall interiors, zero tiny barrels!) ---
+    const HEAVY_MACHINE_HALF_EXTENTS: Record<'cnc' | 'mill' | 'grinder' | 'shear', [number, number]> = {
+      cnc: [2.02, 1.24],
+      mill: [1.22, 1.06],
+      grinder: [1.88, 0.86],
+      shear: [1.84, 0.92],
+    };
+    const placeHeavyMachine = (
+      kind: 'cnc' | 'mill' | 'grinder' | 'shear',
+      cx: number,
+      cz: number,
+      rotY: number,
+    ) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const [estHw, estHd] = HEAVY_MACHINE_HALF_EXTENTS[kind];
+      const checkHx = isRot ? estHd : estHw;
+      const checkHz = isRot ? estHw : estHd;
+      if (!safeClear(p.x, p.z, checkHx + 0.35, checkHz + 0.35)) return;
+      const built =
+        kind === 'cnc'
+          ? buildCncCenter(machineCtx)
+          : kind === 'mill'
+          ? buildVerticalMill(machineCtx)
+          : kind === 'grinder'
+          ? buildSurfaceGrinder(machineCtx)
+          : buildHydraulicShear(machineCtx);
+      built.group.position.set(p.x, 0, p.z);
+      built.group.rotation.y = rotY;
+      root.add(built.group);
+      freezeStaticSubtree(built.group);
+      registerCullable(built.group, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, checkHx * 2.45, checkHz * 2.45);
+      addRotCollider(p.x, p.z, built.hw, built.hd, rotY);
+    };
+
+    const addHvSwitchgearBay = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.0;
+      const hd = 0.72;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 0.24, 1.38)), mats.hazard);
+      base.position.y = 0.12;
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.9, 2.55, 1.24)), machineGreenMat);
+      body.position.y = 1.5;
+      const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.06, 0.2, 1.42)), mats.steelDark);
+      hood.position.y = 2.86;
+      g.add(base, body, hood);
+      for (const sx of [-1.25, 0, 1.25]) {
+        const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 2.15, 0.06)), mats.steelRusted);
+        door.position.set(sx, 1.5, 0.64);
+        const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 14)), gaugeFaceMat);
+        dial.rotation.x = Math.PI / 2;
+        dial.position.set(sx, 2.08, 0.68);
+        const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.28, 0.09)), chromeMat);
+        handle.position.set(sx + 0.36, 1.42, 0.69);
+        const ins = new THREE.Mesh(hvInsulatorGeo, ceramicMat);
+        ins.scale.set(0.65, 0.85, 0.65);
+        ins.position.set(sx, 2.94, -0.1);
+        g.add(door, dial, handle, ins);
+      }
+      const busbar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.09, 0.12)), copperMat);
+      busbar.position.set(0, 3.82, -0.1);
+      g.add(busbar);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, isRot ? 2.1 : 4.7, isRot ? 4.7 : 2.1);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const addHeavySteelStockRack = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.3;
+      const hd = 0.85;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      for (const lx of [-2.1, 0, 2.1]) {
+        for (const lz of [-0.65, 0.65]) {
+          const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 3.65, 0.16)), mats.steelDark);
+          post.position.set(lx, 1.825, lz);
+          g.add(post);
+        }
+      }
+      for (const sy of [0.85, 1.95, 3.05]) {
+        const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.5, 0.1, 1.48)), mats.steelRusted);
+        deck.position.y = sy;
+        g.add(deck);
+        const beam = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(4.1, 0.34, 0.62)),
+          sy < 1.5 ? mats.woodPlank : mats.steelDark,
+        );
+        beam.position.set(0, sy + 0.22, -0.2);
+        const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 4.0, 10)), mats.pipeCool);
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set(0.05, sy + 0.2, 0.38);
+        g.add(beam, pipe);
+      }
+      const hazBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.58, 0.14, 1.56)), mats.hazard);
+      hazBand.position.y = 0.07;
+      g.add(hazBand);
+      // Crossed diagonal steel X-bracing struts & upper crate cargo
+      for (const side of [-1, 1]) {
+        const brace = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 3.85, 0.06)), mats.steelDark);
+        brace.position.set(0, 1.92, side * 0.68);
+        brace.rotation.z = side * 0.88;
+        g.add(brace);
+      }
+      for (const cxOff of [-1.25, 1.15]) {
+        const crate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.62, 0.78)), mats.woodPlank);
+        crate.position.set(cxOff, 2.31, 0.05);
+        g.add(crate);
+      }
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, isRot ? 2.4 : 5.2, isRot ? 5.2 : 2.4);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const addHorizontalVesselSkid = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.45;
+      const hd = 0.95;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 0.2, 1.8)), mats.steelDark);
+      base.position.y = 0.1;
+      const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.86, 0.86, 4.1, 16)), machineGreenMat);
+      tank.rotation.z = Math.PI / 2;
+      tank.position.y = 1.48;
+      const capL = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.86, 12, 10)), mats.steelRusted);
+      capL.position.set(-2.05, 1.48, 0);
+      const capR = capL.clone();
+      capR.position.x = 2.05;
+      const band1 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.88, 0.055, 8, 16)), mats.hazard);
+      band1.rotation.y = Math.PI / 2;
+      band1.position.set(-1.15, 1.48, 0);
+      const band2 = band1.clone();
+      band2.position.x = 1.15;
+      const saddleL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.95, 1.5)), mats.steelDark);
+      saddleL.position.set(-1.25, 0.62, 0);
+      const saddleR = saddleL.clone();
+      saddleR.position.x = 1.25;
+      const wheel = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.04, 8, 14)), valveRedMat);
+      wheel.position.set(1.65, 2.38, 0.42);
+      const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 12)), gaugeFaceMat);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(-0.2, 2.48, 0.48);
+      // Bolted end manway flange + vertical pressure relief riser
+      const manway = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 12)), mats.steelDark);
+      manway.rotation.z = Math.PI / 2;
+      manway.position.set(-2.82, 1.48, 0);
+      const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.9, 8)), mats.pipeWarm);
+      riser.position.set(-0.85, 3.65, -0.15);
+      const elbow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.24, 0.24)), mats.steelDark);
+      elbow.position.set(-0.85, 2.34, -0.15);
+      g.add(base, tank, capL, capR, band1, band2, saddleL, saddleR, wheel, dial, manway, riser, elbow);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, isRot ? 2.6 : 5.4, isRot ? 5.4 : 2.6);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const createKipiaTelemetryTex = (variant: number): THREE.CanvasTexture => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 160;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#07150f';
+      ctx.fillRect(0, 0, 256, 160);
+      ctx.strokeStyle = 'rgba(72, 198, 126, 0.22)';
+      ctx.lineWidth = 1;
+      for (let gx = 16; gx < 256; gx += 24) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 22);
+        ctx.lineTo(gx, 144);
+        ctx.stroke();
+      }
+      for (let gy = 28; gy < 148; gy += 22) {
+        ctx.beginPath();
+        ctx.moveTo(10, gy);
+        ctx.lineTo(246, gy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#53e89a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let x = 12; x <= 244; x += 4) {
+        const t = x / 24 + variant * 1.4;
+        const y =
+          variant === 1
+            ? 84 + Math.sin(t * 2.1) * 24 + Math.cos(t * 5.2) * 8
+            : variant === 2
+              ? 90 - Math.abs(Math.sin(t * 1.3)) * 42 + ((x % 32) < 4 ? -12 : 0)
+              : 86 + Math.sin(t * 1.8) * 20 + Math.sin(t * 4.4) * 10;
+        if (x === 12) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#6df5aa';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(
+        variant === 0 ? 'КОНТУР-1  ДАВЛ 4.2 МПа' : variant === 1 ? 'ИЗОЛЯТОР  380В  НОРМА' : 'НАГРЕВ   184°C  [АВАР]',
+        12,
+        16,
+      );
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      for (let y = 0; y < 160; y += 4) ctx.fillRect(0, y, 256, 1);
+      ctx.strokeStyle = '#2d8254';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 252, 156);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      signTextures.push(tex);
+      return tex;
+    };
+
+    const addKipiaInstrumentIsland = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.15;
+      const hd = 0.85;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.3, 0.16, 1.65)), mats.hazard);
+      curb.position.y = 0.08;
+      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.0, 1.2, 1.32)), mats.steelDark);
+      plinth.position.y = 0.76;
+      const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.85, 0.92, 0.72)), mats.steelRusted);
+      desk.position.y = 1.78;
+      const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.02, 0.14, 0.88)), mats.steelDark);
+      top.position.y = 2.28;
+      g.add(curb, plinth, desk, top);
+      const xs = [-1.25, 0, 1.25];
+      xs.forEach((sx, idx) => {
+        const crtTex = createKipiaTelemetryTex(idx);
+        const crtMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            map: crtTex,
+            emissive: new THREE.Color(idx === 2 ? 0xffb36b : 0x52d48c),
+            emissiveMap: crtTex,
+            emissiveIntensity: 0.95,
+            roughness: 0.25,
+            metalness: 0.12,
+          }),
+        );
+        const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 0.64, 0.04)), mats.steelDark);
+        bezel.position.set(sx, 1.78, 0.365);
+        const bezelBack = bezel.clone();
+        bezelBack.position.z = -0.365;
+        const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.56)), crtMat);
+        scr.position.set(sx, 1.78, 0.39);
+        const scrBack = scr.clone();
+        scrBack.position.z = -0.39;
+        scrBack.rotation.y = Math.PI;
+        const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12)), gaugeFaceMat);
+        dial.rotation.x = Math.PI / 2;
+        dial.position.set(sx, 1.12, 0.68);
+        const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 3.8, 8)), copperMat);
+        pipe.position.set(sx * 0.72, 4.18, 0);
+        // Sloped front/back control button tray with rotary knobs
+        const tray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.14, 0.24)), mats.steelDark);
+        tray.position.set(sx, 1.38, 0.56);
+        tray.rotation.x = 0.42;
+        const knob = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 0.06, 8)), idx === 2 ? valveRedMat : chromeMat);
+        knob.position.set(sx - 0.22, 1.44, 0.58);
+        const knob2 = knob.clone();
+        knob2.position.x = sx + 0.22;
+        g.add(bezel, bezelBack, scr, scrBack, dial, pipe, tray, knob, knob2);
+      });
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, isRot ? 2.4 : 4.8, isRot ? 4.8 : 2.4);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    // 4 NEW massive textured landmark builders for truly rich hall silhouettes
+    const addArcFurnace = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.55;
+      const hd = 2.35;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.35 : hw + 0.35, isRot ? hw + 0.35 : hd + 0.35)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      // Heavy octagonal-style hazard plinth
+      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.0, 0.34, 4.6)), mats.hazard);
+      plinth.position.y = 0.17;
+      // Refractory brick/concrete smelting drum + top domed cap
+      const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.02, 2.12, 3.05, 16)), mats.wallBrick);
+      drum.position.set(-0.22, 1.85, 0);
+      const bandLo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.14, 0.08, 8, 18)), mats.steelDark);
+      bandLo.rotation.x = Math.PI / 2;
+      bandLo.position.set(-0.22, 0.85, 0);
+      const bandHi = bandLo.clone();
+      bandHi.position.y = 3.05;
+      const dome = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.55, 2.08, 0.62, 16)), mats.steelRusted);
+      dome.position.set(-0.22, 3.65, 0);
+      g.add(plinth, drum, bandLo, bandHi, dome);
+      // 4 vertical steel buckstay ribs clamping the furnace shell
+      for (let bi = 0; bi < 4; bi++) {
+        const ang = (bi * Math.PI) / 2 + Math.PI / 4;
+        const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 3.3, 0.36)), mats.steelDark);
+        rib.position.set(-0.22 + Math.cos(ang) * 2.1, 1.9, Math.sin(ang) * 2.1);
+        rib.rotation.y = -ang;
+        g.add(rib);
+      }
+      // 3 towering graphite electrode columns rising toward rafters
+      for (const ex of [-0.62, 0, 0.62]) {
+        const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 2.55, 10)), mats.rubber);
+        col.position.set(-0.22 + ex, 4.95, 0);
+        const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 10)), copperMat);
+        collar.position.set(-0.22 + ex, 4.02, 0);
+        g.add(col, collar);
+      }
+      // Glowing molten slag viewport door framed in dark steel
+      const doorFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 1.25, 0.28)), mats.steelDark);
+      doorFrame.position.set(-0.22, 1.45, 2.04);
+      const slagWindow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.12, 0.84)), ingotGlowMat);
+      slagWindow.position.set(-0.22, 1.45, 2.19);
+      // Side heavy power bus-duct cabinet
+      const busCab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 2.95, 2.1)), mats.steelRusted);
+      busCab.position.set(1.98, 1.65, -0.35);
+      const busBridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 0.28, 0.65)), copperMat);
+      busBridge.position.set(1.25, 2.95, -0.2);
+      g.add(doorFrame, slagWindow, busCab, busBridge);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 48, 34);
+      addGroundShadow(p.x, p.z, 5.8, 5.4);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const addAssemblyConveyorLine = (cx: number, cz: number, rotY: number, length = 7.2) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = length * 0.5;
+      const hd = 0.92;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      // Twin side steel frame rails + hazard bumper ends
+      for (const sz of [-0.74, 0.74]) {
+        const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(length, 0.26, 0.14)), craneYellowMat);
+        rail.position.set(0, 1.02, sz);
+        g.add(rail);
+      }
+      for (const ex of [-hw + 0.12, hw - 0.12]) {
+        const bumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.34, 1.66)), mats.hazard);
+        bumper.position.set(ex, 1.02, 0);
+        g.add(bumper);
+      }
+      // Support leg pairs along length
+      const legCount = Math.max(3, Math.round(length / 2.2));
+      for (let i = 0; i < legCount; i++) {
+        const lx = -hw + 0.55 + (i / (legCount - 1)) * (length - 1.1);
+        for (const sz of [-0.7, 0.7]) {
+          const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.96, 0.14)), mats.steelDark);
+          leg.position.set(lx, 0.48, sz);
+          g.add(leg);
+        }
+        const cross = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.1, 1.44)), mats.steelDark);
+        cross.position.set(lx, 0.32, 0);
+        g.add(cross);
+      }
+      // Steel conveyor rollers
+      const rollerCount = Math.max(8, Math.round(length * 1.6));
+      for (let i = 0; i < rollerCount; i++) {
+        const rx = -hw + 0.35 + (i / (rollerCount - 1)) * (length - 0.7);
+        const roller = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 1.38, 8)), chromeMat);
+        roller.rotation.x = Math.PI / 2;
+        roller.position.set(rx, 1.02, 0);
+        g.add(roller);
+      }
+      // Overhead sensor / inspection gantry arch straddling the midpoint
+      for (const sz of [-0.88, 0.88]) {
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 2.55, 0.18)), mats.steelDark);
+        post.position.set(0, 1.275, sz);
+        g.add(post);
+      }
+      const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.42, 1.98)), machineGreenMat);
+      header.position.set(0, 2.58, 0);
+      const warnStrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.5, 0.12, 2.02)), mats.hazard);
+      warnStrip.position.set(0, 2.34, 0);
+      g.add(header, warnStrip);
+      // Heavy industrial cargo crates / steel billets resting on rollers
+      const c1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.76, 1.04)), mats.woodPlank);
+      c1.position.set(-hw * 0.46, 1.46, 0.04);
+      const c2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 0.54, 0.92)), mats.steelRusted);
+      c2.position.set(hw * 0.44, 1.35, -0.05);
+      const billet = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 1.12, 10)), mats.pipeCool);
+      billet.rotation.z = Math.PI / 2;
+      billet.position.set(0.15, 1.28, 0);
+      g.add(c1, c2, billet);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 46, 32);
+      addGroundShadow(p.x, p.z, isRot ? 2.4 : length + 0.8, isRot ? length + 0.8 : 2.4);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const addCompressorSkid = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.45;
+      const hd = 1.22;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.3 : hw + 0.3, isRot ? hw + 0.3 : hd + 0.3)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      // Structural skid frame
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 0.24, 2.35)), mats.hazard);
+      base.position.y = 0.12;
+      const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 0.18, 2.15)), mats.steelDark);
+      deck.position.y = 0.32;
+      // Twin-stage horizontal air receiver tank behind compressor heads
+      const tank = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 3.8, 14)), machineGreenMat);
+      tank.rotation.z = Math.PI / 2;
+      tank.position.set(0, 1.18, -0.45);
+      const capL = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.62, 10, 8)), mats.steelRusted);
+      capL.position.set(-1.9, 1.18, -0.45);
+      const capR = capL.clone();
+      capR.position.x = 1.9;
+      // Electric drive motor + caged flywheel guard on front
+      const motor = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.46, 0.46, 1.25, 14)), mats.steelDark);
+      motor.rotation.z = Math.PI / 2;
+      motor.position.set(-1.25, 0.94, 0.56);
+      const flywheel = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 16)), craneYellowMat);
+      flywheel.rotation.x = Math.PI / 2;
+      flywheel.position.set(0.05, 1.08, 0.95);
+      // Twin finned vertical compressor cylinders + copper intercooler pipes
+      for (const bx of [0.65, 1.48]) {
+        const cyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 1.22, 12)), mats.steelRusted);
+        cyl.position.set(bx, 1.02, 0.52);
+        const head = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.24, 0.66)), mats.steelDark);
+        head.position.set(bx, 1.72, 0.52);
+        const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.98, 8)), copperMat);
+        pipe.rotation.x = Math.PI / 2;
+        pipe.position.set(bx, 1.62, 0.02);
+        g.add(cyl, head, pipe);
+      }
+      const gauge = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 12)), gaugeFaceMat);
+      gauge.rotation.x = Math.PI / 2;
+      gauge.position.set(0.0, 2.02, -0.02);
+      const relief = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 1.65, 8)), mats.pipeWarm);
+      relief.position.set(-1.2, 2.55, -0.45);
+      const valve = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.2, 0.036, 8, 12)), valveRedMat);
+      valve.position.set(1.6, 2.02, -0.45);
+      g.add(base, deck, tank, capL, capR, motor, flywheel, gauge, relief, valve);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 46, 32);
+      addGroundShadow(p.x, p.z, isRot ? 3.0 : 5.4, isRot ? 5.4 : 3.0);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    const addKipiaWallConsole = (cx: number, cz: number, rotY: number) => {
+      const p = map.cellToWorld(cx, cz);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.5;
+      const hw = 2.05;
+      const hd = 0.72;
+      if (!safeClear(p.x, p.z, isRot ? hd + 0.25 : hw + 0.25, isRot ? hw + 0.25 : hd + 0.25)) return;
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = rotY;
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.1, 0.2, 1.32)), mats.hazard);
+      base.position.y = 0.1;
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.96, 2.45, 1.1)), machineGreenMat);
+      body.position.y = 1.42;
+      const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.12, 0.18, 1.28)), mats.steelDark);
+      crown.position.y = 2.74;
+      g.add(base, body, crown);
+      [-1.24, 0, 1.24].forEach((sx, idx) => {
+        const crtTex = createKipiaTelemetryTex(idx);
+        const crtMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            map: crtTex,
+            emissive: new THREE.Color(idx === 2 ? 0xffb36b : 0x52d48c),
+            emissiveMap: crtTex,
+            emissiveIntensity: 0.9,
+            roughness: 0.24,
+            metalness: 0.12,
+          }),
+        );
+        const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 0.68, 0.05)), mats.steelDark);
+        bezel.position.set(sx, 1.92, 0.56);
+        const scr = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.56)), crtMat);
+        scr.position.set(sx, 1.92, 0.59);
+        const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 12)), gaugeFaceMat);
+        dial.rotation.x = Math.PI / 2;
+        dial.position.set(sx - 0.25, 1.25, 0.57);
+        const dial2 = dial.clone();
+        dial2.position.x = sx + 0.25;
+        const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 3.8, 8)), copperMat);
+        riser.position.set(sx * 0.85, 4.7, -0.15);
+        g.add(bezel, scr, dial, dial2, riser);
+      });
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 44, 30);
+      addGroundShadow(p.x, p.z, isRot ? 2.1 : 4.7, isRot ? 4.7 : 2.1);
+      addRotCollider(p.x, p.z, hw, hd, rotY);
+    };
+
+    // Non-blocking overhead double-girder bridge cranes for massive vertical hall silhouettes
+    const addOverheadBridgeCrane = (
+      cxCenter: number,
+      czCenter: number,
+      spanCells: number,
+      yBeam: number,
+      alongX: boolean,
+      trolleyOffset = 0.22,
+    ) => {
+      const p = map.cellToWorld(cxCenter, czCenter);
+      const span = spanCells * CELL_SIZE;
+      const g = new THREE.Group();
+      g.position.set(p.x, yBeam, p.z);
+      if (!alongX) g.rotation.y = Math.PI / 2;
+      // Twin massive yellow box girders spanning the entire hall width
+      for (const gz of [-0.55, 0.55]) {
+        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(span, 0.58, 0.34)), craneYellowMat);
+        beam.position.set(0, 0, gz);
+        const hazardRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(span, 0.14, 0.38)), mats.hazard);
+        hazardRail.position.set(0, -0.26, gz);
+        g.add(beam, hazardRail);
+      }
+      // End carriage trucks resting on wall brackets
+      for (const ex of [-span * 0.5 + 0.35, span * 0.5 - 0.35]) {
+        const truck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.66, 1.85)), mats.steelDark);
+        truck.position.set(ex, 0.18, 0);
+        g.add(truck);
+      }
+      // Hoist trolley crab + twin steel cables + heavy hazard hook block (high overhead, never blocks player)
+      const tx = span * trolleyOffset;
+      const crab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.48, 0.62, 1.38)), mats.steelRusted);
+      crab.position.set(tx, 0.52, 0);
+      const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.92, 12)), mats.steelDark);
+      drum.rotation.x = Math.PI / 2;
+      drum.position.set(tx, 0.18, 0);
+      const cableLen = Math.max(1.2, yBeam - 4.15);
+      for (const cz of [-0.16, 0.16]) {
+        const cable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.025, cableLen, 6)), chromeMat);
+        cable.position.set(tx, -0.15 - cableLen * 0.5, cz);
+        g.add(cable);
+      }
+      const hookBlock = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.52, 0.42)), mats.hazard);
+      hookBlock.position.set(tx, -0.15 - cableLen, 0);
+      const hookCurve = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.18, 0.045, 6, 10, Math.PI * 1.4)), mats.steelDark);
+      hookCurve.position.set(tx, -0.62 - cableLen, 0);
+      hookCurve.rotation.z = Math.PI;
+      g.add(crab, drum, hookBlock, hookCurve);
+      root.add(g);
+      freezeStaticSubtree(g);
+      registerCullable(g, p.x, p.z, 64, 46);
+    };
+
+    // Place verified massive machinery & landmark structures across EVERY large factory wing
+    addKipiaInstrumentIsland(36.2, 17.6, 0);
+    addHeavySteelStockRack(31.8, 17.6, Math.PI / 2);
+    addKipiaWallConsole(38.6, 14.6, -Math.PI / 2);
+    addAssemblyConveyorLine(33.8, 15.6, 0, 6.4);
+
+    placeHeavyMachine('cnc', -4.2, 13.0, Math.PI / 2);
+    placeHeavyMachine('shear', -6.8, 19.6, Math.PI);
+    placeHeavyMachine('mill', -5.4, 16.4, -Math.PI / 2);
+    addCompressorSkid(-9.4, 14.0, Math.PI / 2);
+    addCompressorSkid(-9.4, 18.6, Math.PI / 2);
+    addHeavySteelStockRack(-10.8, 16.4, Math.PI / 2);
+
+    addHeavySteelStockRack(-8.8, 2.4, 0);
+    placeHeavyMachine('shear', -4.2, 5.4, -Math.PI / 2);
+    addHorizontalVesselSkid(-10.8, 4.8, Math.PI / 2);
+    addAssemblyConveyorLine(-7.2, 6.2, 0, 7.2);
+
+    placeHeavyMachine('mill', 11.8, 16.8, Math.PI / 2);
+    placeHeavyMachine('grinder', 17.2, 17.2, -Math.PI / 2);
+    addAssemblyConveyorLine(14.5, 19.2, 0, 7.2);
+
+    placeHeavyMachine('cnc', 23.2, 13.2, 0);
+    placeHeavyMachine('grinder', 23.6, 19.8, Math.PI);
+    addAssemblyConveyorLine(25.0, 17.6, 0, 6.2);
+
+    addHeavySteelStockRack(22.8, 3.0, 0);
+    placeHeavyMachine('shear', 26.8, 5.8, -Math.PI / 2);
+
+    addHorizontalVesselSkid(7.4, 19.4, Math.PI / 2);
+    addCompressorSkid(3.4, 14.6, 0);
+    placeHeavyMachine('cnc', 7.6, 8.2, -Math.PI / 2);
+    addCompressorSkid(3.2, 4.6, 0);
+    placeHeavyMachine('grinder', 4.2, -6.2, 0);
+    addHeavySteelStockRack(-5.4, -3.8, 0);
+    addKipiaWallConsole(0.2, -3.8, Math.PI);
+
+    addHvSwitchgearBay(11.8, 2.2, 0);
+    addHvSwitchgearBay(17.0, 2.2, 0);
+    addCompressorSkid(14.5, 4.2, 0);
+
+    placeHeavyMachine('cnc', 44.2, 6.8, Math.PI / 2);
+    placeHeavyMachine('mill', 44.2, 17.6, Math.PI / 2);
+    addAssemblyConveyorLine(49.4, 14.4, 0, 7.2);
+    addAssemblyConveyorLine(49.4, 19.6, 0, 7.2);
+    addHeavySteelStockRack(55.2, 13.4, Math.PI / 2);
+
+    placeHeavyMachine('shear', 45.2, 24.4, 0);
+    placeHeavyMachine('cnc', 45.2, 29.8, Math.PI);
+    addArcFurnace(52.0, 26.8, -Math.PI / 2);
+    addAssemblyConveyorLine(48.0, 24.4, 0, 6.8);
+
+    placeHeavyMachine('shear', 60.8, 9.2, Math.PI);
+    placeHeavyMachine('mill', 70.2, 3.6, -Math.PI / 2);
+    addArcFurnace(62.5, 4.6, 0);
+    addArcFurnace(69.2, 8.6, Math.PI);
+    addAssemblyConveyorLine(65.8, 6.4, 0, 7.2);
+
+    placeHeavyMachine('cnc', 64.4, 19.6, Math.PI);
+    addHeavySteelStockRack(61.2, 15.6, Math.PI / 2);
+    addAssemblyConveyorLine(66.2, 15.8, 0, 7.2);
+    placeHeavyMachine('mill', 69.4, 19.4, -Math.PI / 2);
+
+    addHorizontalVesselSkid(47.4, -2.2, 0);
+    addCompressorSkid(52.8, -3.8, 0);
+    addHorizontalVesselSkid(55.6, -4.4, Math.PI / 2);
+    addKipiaWallConsole(36.0, 27.2, 0);
+
+    // Overhead double-girder bridge cranes across high-ceiling halls (non-blocking!)
+    addOverheadBridgeCrane(14.5, 16.0, 8.2, 8.2, true, -0.18);
+    addOverheadBridgeCrane(35.5, 16.2, 9.6, 5.55, true, 0.24);
+    addOverheadBridgeCrane(49.5, 16.6, 13.0, 5.55, true, -0.22);
+    addOverheadBridgeCrane(49.5, 27.0, 13.0, 5.55, true, 0.14);
+    addOverheadBridgeCrane(65.5, 6.5, 13.2, 5.55, true, -0.12);
+    addOverheadBridgeCrane(-7.5, 16.0, 9.6, 5.55, true, 0.2);
+    addOverheadBridgeCrane(65.0, 17.0, 12.2, 5.55, true, -0.26);
+
     // Wall-mounted Soviet power boxes flanking key doors, breaker, relays & maintenance bays
     const isClearOfWallFixtures = (x: number, z: number, minDist = 2.6) => {
       for (const cl of map.puzzleClues) {
@@ -9952,7 +10937,7 @@ export function buildFactoryScene(
       { x: 18.5 * CELL_SIZE - 0.04, z: 30.8 * CELL_SIZE, y: 1.55, rotY: -Math.PI / 2 },
       { x: 13.0 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.04, y: 1.62, rotY: 0 },
       { x: 16.0 * CELL_SIZE, z: 0.5 * CELL_SIZE + 0.04, y: 1.62, rotY: 0 },
-      { x: 0.5 * CELL_SIZE + 0.04, z: 12.8 * CELL_SIZE, y: 1.55, rotY: Math.PI / 2 },
+      { x: 0.5 * CELL_SIZE + 0.04, z: 18.1 * CELL_SIZE, y: 1.55, rotY: Math.PI / 2 },
       { x: 28.5 * CELL_SIZE - 0.04, z: 18.2 * CELL_SIZE, y: 1.55, rotY: -Math.PI / 2 },
       // Moved away from clue_1 plaque (30.5, 13.0) to clear wall south of doorway!
       { x: 30.5 * CELL_SIZE + 0.04, z: 18.0 * CELL_SIZE, y: 1.6, rotY: Math.PI / 2 },

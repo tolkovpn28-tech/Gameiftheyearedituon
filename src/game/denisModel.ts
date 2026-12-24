@@ -146,9 +146,12 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const reflectorMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xa89f6d,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: charTex.jacketRough,
       emissive: new THREE.Color(0x26200b),
       emissiveIntensity: 0.24,
-      roughness: 0.36,
+      roughness: 0.42,
       metalness: 0.56,
     }),
   );
@@ -207,8 +210,12 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   );
   const gumMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5c181d,
-      roughness: 0.28,
+      color: 0x6b2025,
+      map: charTex.fleshMap,
+      normalMap: charTex.fleshNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: charTex.fleshRough,
+      roughness: 0.34,
       metalness: 0.12,
     }),
   );
@@ -237,53 +244,85 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
     }),
   );
   const scarMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b1210, roughness: 0.78, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1210,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: charTex.skinRough,
+      roughness: 0.82,
+      metalness: 0.05,
+    }),
   );
   const stitchMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x161210,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.92,
+    }),
   );
   const hairMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x161110,
-      roughness: 0.78,
+      color: 0x1a1412,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.82,
       metalness: 0.12,
     }),
   );
   const boneMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xcabca0,
-      roughness: 0.56,
+      map: charTex.skinMap,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: charTex.skinRough,
+      roughness: 0.62,
       metalness: 0.06,
     }),
   );
   const steelMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x778087,
-      roughness: 0.3,
-      metalness: 0.92,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.34,
+      metalness: 0.9,
     }),
   );
   const brassMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xb68d3c,
-      roughness: 0.34,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.38,
       metalness: 0.86,
     }),
   );
   const wrenchRedMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x86231b,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
       bumpMap: charTex.jacketBump,
       bumpScale: 0.018,
-      roughness: 0.52,
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.56,
       metalness: 0.58,
     }),
   );
   const spikeMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x3b2a22,
-      roughness: 0.72,
-      metalness: 0.78,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.76,
+      metalness: 0.76,
     }),
   );
   const coreMat = tMat(
@@ -297,10 +336,14 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   );
   const veinMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x4f1717,
+      color: 0x5c1d1c,
+      map: charTex.fleshMap,
+      normalMap: charTex.fleshNormal,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: charTex.fleshRough,
       emissive: new THREE.Color(0x3a0705),
       emissiveIntensity: 0.55,
-      roughness: 0.42,
+      roughness: 0.44,
       metalness: 0.08,
     }),
   );
@@ -318,13 +361,18 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const rustRebarMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x5c301e,
-      roughness: 0.84,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.86,
       metalness: 0.68,
     }),
   );
   const socketMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x070506,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(0.8, 0.8),
       roughness: 0.96,
     }),
   );
@@ -350,7 +398,9 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const goggleGlassMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x1b2429,
-      roughness: 0.12,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.14,
       metalness: 0.78,
     }),
   );
@@ -729,9 +779,12 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
   const rustedPlateMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0x3b2a22,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(1.2, 1.2),
       bumpMap: charTex.jacketBump,
       bumpScale: 0.04,
-      roughness: 0.72,
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.78,
       metalness: 0.68,
       side: THREE.DoubleSide,
     }),
@@ -1375,7 +1428,14 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
 
   // Grimy gauze bandage wrap around right forearm/wrist gripping the Gas Wrench
   const bandageMat = tMat(
-    new THREE.MeshStandardMaterial({ color: 0x8d8374, roughness: 0.94, metalness: 0.02 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x8d8374,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: charTex.jacketRough,
+      roughness: 0.94,
+      metalness: 0.02,
+    }),
   );
   for (let bw = 0; bw < 4; bw++) {
     const wrap = new THREE.Mesh(tGeo(new THREE.TorusGeometry(0.077, 0.012, 8, 18)), bandageMat);

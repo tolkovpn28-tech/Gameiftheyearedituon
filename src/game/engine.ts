@@ -2501,6 +2501,44 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
+  private triggerPlayableChase() {
+    if (this.chaseDone) return;
+    this.chaseDone = true;
+    // Pure real-time gameplay chase inside the factory: NO cutscene, NO camera hijack, NO teleport!
+    this.denisForm = 'monster';
+    this.denis.setTransform(1);
+    this.denis.root.visible = true;
+    // Spawn Monster Denis visibly behind the player in open РМЦ corridor floor so he physically sprints after Sanya
+    const spawnX = Math.max(22.5 * this.map.cellSize, Math.min(this.playerX - 11.5, 25.4 * this.map.cellSize));
+    const spawnZ = 15.5 * this.map.cellSize;
+    this.denisX = spawnX;
+    this.denisZ = spawnZ;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.denisState = 'hunt';
+    this.denisDanger = 0.94;
+    this.denisSuspicion = 1.0;
+    this.denisPath = [];
+    this.denisAlertTimer = 18.0;
+    this.alertDenis(this.playerX, this.playerZ, true, 'breaker', 1.0);
+    // Keep chase blast door wide open with bright green beacon guiding player straight into Узел КИПиА
+    this.map.setBlastDoorOpen('door_chase_in', true);
+    this.map.rebuildNavGrid();
+    this.factory.blastDoorRigs.forEach((d) => {
+      if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0x52eb94);
+    });
+    // Adrenaline stamina surge so player can immediately sprint east on both PC and mobile
+    this.stamina = Math.max(this.stamina, 88);
+    this.camShake = Math.max(this.camShake, 0.16);
+    this.scene.fog = new THREE.FogExp2(0x1a0605, 0.029);
+    this.hemiLight.color.setHex(0x76201a);
+    this.hemiLight.intensity = 0.34 + this.getEasyAmbientBoost() * 0.45;
+    this.audio.playPowerCut();
+    this.audio.playBulbPop();
+    this.audio.playTransformRoar();
+    this.showSubtitle('Завод', CHASE_TRIGGER_LINE, true);
+    this.emitHud();
+  }
+
   public pauseGame() {
     if (this.phase !== 'playing') return;
     if (this.cctvActive) {
@@ -5144,18 +5182,17 @@ export class FactoryGameEngine {
         this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
       }
 
-      // Trigger 30s Poppy-Playtime-style scripted chase between Location 1 (РМЦ) and Location 2 (Узел КИПиА)!
+      // Trigger REAL playable chase between Location 1 (РМЦ) and Location 2 (Узел КИПиА) — ZERO cutscene, ZERO teleport!
       if (
         !this.devMode &&
         this.powerRestored &&
         !this.puzzleEntered &&
         !this.chaseDone &&
-        this.playerX > 27.6 * this.map.cellSize &&
-        this.playerZ > 13.8 * this.map.cellSize &&
-        this.playerZ < 17.2 * this.map.cellSize
+        this.playerX > 26.8 * this.map.cellSize &&
+        this.playerZ > 13.0 * this.map.cellSize &&
+        this.playerZ < 18.2 * this.map.cellSize
       ) {
-        this.startChaseSequence();
-        return;
+        this.triggerPlayableChase();
       }
 
       // Lock-in trigger when player escapes chase into Узел КИПиА (slams door shut behind Sanya!)
@@ -6275,11 +6312,11 @@ export class FactoryGameEngine {
     }
     if (this.powerRestored && !this.puzzleEntered) {
       return {
-        x: 34.0 * this.map.cellSize,
+        x: 33.2 * this.map.cellSize,
         y: 2.2,
         z: 15.5 * this.map.cellSize,
-        label: 'УЗЕЛ КИПиА (ЧЕРЕЗ РМЦ)',
-        color: '#a58bd9',
+        label: this.chaseDone ? 'БЕГИ! УЗЕЛ КИПиА' : 'УЗЕЛ КИПиА (ЧЕРЕЗ РМЦ)',
+        color: this.chaseDone ? '#52eb94' : '#a58bd9',
       };
     }
     if (this.puzzleEntered && !this.eastUnlocked) {
@@ -6377,7 +6414,9 @@ export class FactoryGameEngine {
       return 'Денис ликвидирован! Выбирай финал: Южные ворота (побег), Шахта −2 (глубина/Сектор-0) или перегрузка на пульте ЭП-13.';
     }
     if (this.powerRestored && !this.puzzleEntered) {
-      return 'Беги через РМЦ в открывшийся шлюз «Узел КИПиА».';
+      return this.chaseDone
+        ? 'БЕГИ ВПЕРЁД В УЗЕЛ КИПиА! Гермодверь закроется за тобой!'
+        : 'Беги через РМЦ в открывшийся шлюз «Узел КИПиА».';
     }
     if (this.puzzleEntered && !this.eastUnlocked) {
       if (!this.puzzleSolved) {
@@ -7594,9 +7633,12 @@ export class FactoryGameEngine {
 
     // Keep style fog density synchronized cleanly during active gameplay & menu
     if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene' && this.phase !== 'chase') {
+      const inPlayableChase = this.powerRestored && !this.puzzleEntered && this.chaseDone;
       const targetFog =
         this.devMode && this.devFullbright
           ? 0.0022
+          : inPlayableChase
+          ? 0.029
           : this.settings.visualStyle === 'retro_ps1'
           ? 0.044
           : this.settings.visualStyle === 'bodycam'

@@ -1480,7 +1480,7 @@ export function GameScreens({
   // Pause menu with uploaded PSX grunge frame, inline save confirmation & safety dialogs
   if (hud.phase === 'paused') {
     return (
-      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4 overflow-hidden">
+      <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-2 sm:p-4 overflow-hidden">
         <div className="pointer-events-none absolute inset-0 industrial-deck-bg opacity-[0.14]" aria-hidden="true" />
         <img
           src={UI_ASSETS.crtAmberBrackets}
@@ -1527,21 +1527,21 @@ export function GameScreens({
         )}
 
         {showSettings ? (
-          <div className="relative z-10 w-full flex items-center justify-center">
+          <div className="relative z-10 w-full max-h-[96dvh] overflow-y-auto flex items-center justify-center">
             {renderSettingsPanel()}
           </div>
         ) : (
           <div
-            className="relative z-10 flex flex-col w-full max-w-sm max-h-[92vh] overflow-y-auto border shadow-2xl"
+            className="relative z-10 flex flex-col w-full max-w-sm [@media(max-height:520px)]:max-w-xl max-h-[96dvh] overflow-y-auto border shadow-2xl"
             style={{
               backgroundColor: 'rgba(9, 12, 15, 0.96)',
               borderColor: uiSkin.border,
               boxShadow: `0 24px 64px rgba(0,0,0,0.88), 0 0 36px ${uiSkin.glow}`,
             }}
           >
-            {/* Textured header with uploaded metallic PSX PAUSE plate */}
+            {/* Textured header with uploaded metallic PSX PAUSE plate (shrink-0 prevents clipping!) */}
             <div
-              className="relative px-6 pt-5 pb-4 border-b overflow-hidden"
+              className="shrink-0 relative px-4 py-3 sm:px-6 sm:pt-5 sm:pb-4 border-b overflow-hidden [@media(max-height:520px)]:py-2.5"
               style={{ borderColor: uiSkin.border }}
             >
               <span
@@ -1554,20 +1554,22 @@ export function GameScreens({
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
-                className="pointer-events-none absolute right-3 top-2 h-8 object-contain opacity-25 mix-blend-screen"
+                className="pointer-events-none absolute right-3 top-2 h-6 sm:h-8 object-contain opacity-25 mix-blend-screen"
               />
               <div className="relative z-10">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <img
                     src={UI_ASSETS.signVoltage}
                     alt=""
                     aria-hidden="true"
                     referrerPolicy="no-referrer"
-                    className="w-5 h-5 object-contain opacity-90 shrink-0"
+                    className="w-4 h-4 sm:w-5 sm:h-5 object-contain opacity-90 shrink-0"
                   />
-                  <h2 className="font-display text-3xl text-[#f2eae0] tracking-wide">Пауза</h2>
+                  <h2 className="font-display text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl text-[#f2eae0] tracking-wide leading-tight">
+                    Пауза
+                  </h2>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#c2c8ce] mt-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#c2c8ce] mt-0.5">
                   <span>{hud.zoneName}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-num">{formatTime(hud.elapsedSeconds)}</span>
@@ -1588,13 +1590,13 @@ export function GameScreens({
             </div>
 
             {/* Compact uploaded CRT shift status strip */}
-            <div className="flex items-center gap-3 px-5 py-2.5 border-b border-[#e6ddd0]/10 bg-[#070a0d]/90">
+            <div className="shrink-0 flex items-center gap-2.5 px-4 sm:px-5 py-2 [@media(max-height:520px)]:py-1.5 border-b border-[#e6ddd0]/10 bg-[#070a0d]/90">
               <img
                 src={UI_ASSETS.crtAmberDossier}
                 alt=""
                 aria-hidden="true"
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 object-contain shrink-0 opacity-90"
+                className="w-7 h-7 sm:w-10 sm:h-10 [@media(max-height:520px)]:w-6 [@media(max-height:520px)]:h-6 object-contain shrink-0 opacity-90"
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-mono-num text-[#b8c0c7]">
                 <span>Предохранители {hud.fusesCollected}/{hud.fusesTotal}</span>
@@ -1607,7 +1609,7 @@ export function GameScreens({
             {savedToast && (
               <div
                 role="status"
-                className="relative px-6 py-2.5 border-b border-[#69b88a]/40 overflow-hidden"
+                className="shrink-0 relative px-4 sm:px-6 py-1.5 sm:py-2.5 border-b border-[#69b88a]/40 overflow-hidden"
               >
                 <span
                   aria-hidden="true"
@@ -1620,7 +1622,7 @@ export function GameScreens({
               </div>
             )}
 
-            <div className="p-5 sm:p-6 flex flex-col gap-2.5">
+            <div className="p-3 sm:p-5 [@media(max-height:520px)]:p-3 grid grid-cols-1 [@media(max-height:520px)]:grid-cols-2 gap-2 sm:gap-2.5">
               <PsxMenuButton skin={uiSkin} primary onClick={onResume}>
                 Продолжить
               </PsxMenuButton>
@@ -1629,8 +1631,8 @@ export function GameScreens({
                   {savedToast ? 'Смена сохранена' : 'Сохранить смену'}
                 </PsxMenuButton>
               ) : (
-                <div className="px-3 py-1.5 text-[11px] font-mono-num text-center text-[#ff9c94] border border-[#d4493b]/40 bg-[#240a08]/75">
-                  РЕЖИМ «ОДНА ЖИЗНЬ»: СОХРАНЕНИЯ ОТКЛЮЧЕНЫ
+                <div className="flex items-center justify-center px-3 py-1.5 text-[11px] font-mono-num text-center text-[#ff9c94] border border-[#d4493b]/40 bg-[#240a08]/75">
+                  ОДНА ЖИЗНЬ · БЕЗ СОХР.
                 </div>
               )}
               {hud.checkpointAvailable && (
@@ -1656,7 +1658,7 @@ export function GameScreens({
               >
                 Начать сначала
               </PsxMenuButton>
-              <div className="pt-2 mt-1 border-t border-[#e6ddd0]/10">
+              <div className="pt-1.5 mt-0.5 border-t border-[#e6ddd0]/10 [@media(max-height:520px)]:pt-0 [@media(max-height:520px)]:mt-0 [@media(max-height:520px)]:border-t-0">
                 <PsxMenuButton
                   skin={uiSkin}
                   danger

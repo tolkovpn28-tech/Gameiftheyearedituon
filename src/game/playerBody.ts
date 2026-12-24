@@ -175,9 +175,12 @@ export function createPlayerBody(): PlayerBodyRig {
   const reflectorMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xaab094,
+      normalMap: charTex.jacketNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: charTex.jacketRough,
       emissive: new THREE.Color(0x1b1c12),
       emissiveIntensity: 0.16,
-      roughness: 0.42,
+      roughness: 0.44,
       metalness: 0.48,
       envMapIntensity: 0.75,
     }),
@@ -218,7 +221,10 @@ export function createPlayerBody(): PlayerBodyRig {
   const nailMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xcab4a6,
-      roughness: 0.36,
+      normalMap: charTex.skinNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: charTex.skinRough,
+      roughness: 0.42,
       metalness: 0.06,
       envMapIntensity: 0.70,
     }),
@@ -287,7 +293,9 @@ export function createPlayerBody(): PlayerBodyRig {
   const buttonRedMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xb82b20,
-      roughness: 0.38,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.42,
       metalness: 0.18,
       envMapIntensity: 0.72,
     }),
@@ -569,8 +577,10 @@ export function createPlayerBody(): PlayerBodyRig {
   const dishReflectorMat = tMat(
     new THREE.MeshStandardMaterial({
       color: 0xdce4ea,
+      normalMap: charTex.helmetNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
       metalness: 0.94,
-      roughness: 0.14,
+      roughness: 0.16,
       side: THREE.DoubleSide,
     }),
   );

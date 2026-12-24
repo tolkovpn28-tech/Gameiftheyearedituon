@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NOTE_TEMPLATES, PUZZLE_LOCKED_IN_LINE } from './constants';
-import { createFactoryMap } from './factoryMap';
+import {
+  CHASE_CENTER_Z,
+  CHASE_DOOR_X,
+  CHASE_SHIFT,
+  CHASE_START_X,
+  createFactoryMap,
+} from './factoryMap';
 
 function canReach(
   map: ReturnType<typeof createFactoryMap>,
@@ -63,7 +69,7 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   // Verify enlarged negative-offset grid & compact puzzle_wing preserved
   assert.equal(map.minCx, -14);
   assert.equal(map.minCz, -10);
-  assert.equal(map.width, 89);
+  assert.equal(map.width, 89 + CHASE_SHIFT);
   assert.equal(map.height, 44);
   let pwMinX = Infinity, pwMaxX = -Infinity, pwMinZ = Infinity, pwMaxZ = -Infinity;
   const maxCx = map.minCx + map.width;
@@ -79,7 +85,10 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
       }
     }
   }
-  assert.deepEqual({ pwMinX, pwMaxX, pwMinZ, pwMaxZ }, { pwMinX: 31, pwMaxX: 40, pwMinZ: 11, pwMaxZ: 21 });
+  assert.deepEqual(
+    { pwMinX, pwMaxX, pwMinZ, pwMaxZ },
+    { pwMinX: 31 + CHASE_SHIFT, pwMaxX: 40 + CHASE_SHIFT, pwMinZ: 11, pwMaxZ: 21 },
+  );
 
   // Act 1: all 6 fuses & breaker reachable from spawn
   assert.equal(map.fuses.length, 6);
@@ -110,10 +119,22 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   assert.equal(secretDoor.open, false);
   assert.equal(map.isSolidWorld(secretDoor.x, secretDoor.z, 0.5), true, 'closed door_secret must block movement');
 
-  // Act 2: Узел КИПиА + Secret Sector-0 archive
+  // Act 2: Long 116m chase corridor straight from РМЦ into Узел КИПиА + Secret Sector-0 archive
   map.setBlastDoorOpen('door_chase_in', true);
   map.rebuildNavGrid();
-  const puzzleCenter = map.cellToWorld(35.5, 16.0);
+  for (let wx = CHASE_START_X; wx <= CHASE_DOOR_X + 2.0; wx += 2.0) {
+    assert.equal(
+      map.isSolidWorld(wx, CHASE_CENTER_Z, 0.45),
+      false,
+      `Chase corridor centerline blocked at x=${wx.toFixed(1)}, z=${CHASE_CENTER_Z.toFixed(1)}`,
+    );
+  }
+  assert.equal(
+    map.hasLineOfSight(CHASE_START_X, CHASE_CENTER_Z, CHASE_DOOR_X + 2.0, CHASE_CENTER_Z),
+    true,
+    'Chase corridor centerline must have clear straight LOS into Узел КИПиА',
+  );
+  const puzzleCenter = map.cellToWorld(35.5 + CHASE_SHIFT, 16.0);
   assert.equal(canReach(map, map.breaker.x, map.breaker.z, puzzleCenter.x, puzzleCenter.z), true, 'КИПиА unreachable');
   assert.equal(canReach(map, puzzleCenter.x, puzzleCenter.z, map.secretSwitch.x, map.secretSwitch.z), true, 'secretSwitch unreachable');
   assert.equal(canReach(map, puzzleCenter.x, puzzleCenter.z, map.puzzleGear.x, map.puzzleGear.z), true, 'puzzleGear unreachable');
@@ -128,9 +149,9 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   map.setBlastDoorOpen('door_to_lathe', true);
   map.rebuildNavGrid();
   const eastNewRooms: Array<[string, number, number]> = [
-    ['vent_hall', 51.0, -4.0],
-    ['foundry', 65.5, 6.5],
-    ['tool_crib', 65.0, 17.0],
+    ['vent_hall', 51.0 + CHASE_SHIFT, -4.0],
+    ['foundry', 65.5 + CHASE_SHIFT, 6.5],
+    ['tool_crib', 65.0 + CHASE_SHIFT, 17.0],
   ];
   for (const [zone, cx, cz] of eastNewRooms) {
     const pt = map.cellToWorld(cx, cz);
@@ -223,8 +244,8 @@ test('all 6 wall-mounted steam valves anchor to solid jambs, stay clear of props
     ['sv_boiler', 8.66, 23.0, Math.PI / 2],
     ['sv_rmc', 20.34, 23.0, -Math.PI / 2],
     ['sv_chase', 28.85, 14.66, 0],
-    ['sv_fitters', 46.66, 11.0, Math.PI / 2],
-    ['sv_press', 46.66, 22.0, Math.PI / 2],
+    ['sv_fitters', 46.66 + CHASE_SHIFT, 11.0, Math.PI / 2],
+    ['sv_press', 46.66 + CHASE_SHIFT, 22.0, Math.PI / 2],
   ];
   for (const [id, cx, cz, rotY] of steamValveSpecs) {
     const wx = cx * cs;

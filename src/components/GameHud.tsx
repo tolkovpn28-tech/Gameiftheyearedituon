@@ -87,7 +87,15 @@ export function GameHud({
     const isChase = hud.phase === 'chase';
     const isBossKill = hud.phase === 'boss_kill';
     const isDescent = hud.phase === 'descent_cutscene';
-    const accentColor = isBossKill ? '#69b88a' : isTransform || isChase || isDescent ? '#d4493b' : '#c49650';
+    const endingAccent =
+      hud.endingId === 'gate_escape'
+        ? '#6fe39c'
+        : hud.endingId === 'overload_heroic'
+        ? '#f0a23a'
+        : hud.endingId === 'secret_sector0'
+        ? '#68b8c9'
+        : '#d4493b';
+    const accentColor = isDescent ? endingAccent : isBossKill ? '#69b88a' : isTransform || isChase ? '#d4493b' : '#c49650';
     const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
@@ -96,6 +104,30 @@ export function GameHud({
             className="pointer-events-none fixed inset-0"
             style={{
               boxShadow: 'inset 0 0 110px rgba(180,22,16,0.52), inset 0 0 42px rgba(220,38,24,0.34)',
+            }}
+          />
+        )}
+        {isDescent && hud.endingId === 'overload_heroic' && (
+          <div
+            className="pointer-events-none fixed inset-0"
+            style={{
+              boxShadow: 'inset 0 0 120px rgba(240,146,52,0.38)',
+            }}
+          />
+        )}
+        {isDescent && hud.endingId === 'gate_escape' && (
+          <div
+            className="pointer-events-none fixed inset-0"
+            style={{
+              boxShadow: 'inset 0 0 96px rgba(111,227,156,0.22)',
+            }}
+          />
+        )}
+        {isDescent && hud.endingId === 'secret_sector0' && (
+          <div
+            className="pointer-events-none fixed inset-0"
+            style={{
+              boxShadow: 'inset 0 0 96px rgba(104,184,201,0.26)',
             }}
           />
         )}
@@ -112,7 +144,7 @@ export function GameHud({
             paddingTop: 'max(1rem, env(safe-area-inset-top))',
             paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
             paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
-            background: isTransform || isChase || isDescent
+            background: isTransform || isChase || (isDescent && hud.endingId !== 'gate_escape' && hud.endingId !== 'secret_sector0')
               ? 'linear-gradient(to bottom, rgba(16,4,4,0.92) 0%, rgba(16,4,4,0) 100%)'
               : 'linear-gradient(to bottom, rgba(5,6,8,0.9) 0%, rgba(5,6,8,0) 100%)',
           }}
@@ -123,13 +155,13 @@ export function GameHud({
           >
             {hud.cutscene.timecode}
           </span>
-          {!isTransform && !isBossKill && !isDescent && (
+          {!isTransform && !isBossKill && (
             <button
               type="button"
               onClick={onSkipCutscene}
               className="pointer-events-auto flex items-center gap-1.5 text-xs text-[#e6ddd0]/85 hover:text-white border-b border-white/25 hover:border-[#c49650] pb-0.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              {!isTouch && <KeyPrompt glyph="space" size={16} color={isChase ? '#d4493b' : '#c49650'} />}
+              {!isTouch && <KeyPrompt glyph="space" size={16} color={accentColor} />}
               <span>{isChase ? 'Пропустить погоню' : 'Пропустить'}</span>
             </button>
           )}
@@ -786,6 +818,49 @@ export function GameHud({
         {!isTouch && <div className="w-24 shrink-0" />}
 
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
+          {hud.chasePrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
+            <div
+              className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center"
+              style={{
+                bottom: isTouch
+                  ? 'max(6.2rem, calc(env(safe-area-inset-bottom) + 5.6rem))'
+                  : 'max(4.1rem, calc(env(safe-area-inset-bottom) + 3.5rem))',
+              }}
+            >
+              {hud.chasePrompt.status === 'active' ? (
+                <button
+                  type="button"
+                  onClick={onTriggerChasePrompt}
+                  className="flex flex-col items-center gap-1.5 px-6 py-2.5 border-2 border-[#f0c078] bg-[#140d09]/92 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-display tracking-wider uppercase whitespace-nowrap">
+                    {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
+                    <span>{hud.chasePrompt.label}</span>
+                  </span>
+                  <span className="w-40 sm:w-48 h-1.5 bg-white/15 overflow-hidden block">
+                    <span
+                      className="block h-full origin-left"
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, hud.chasePrompt.progress))})`,
+                        backgroundColor: hud.chasePrompt.progress < 0.35 ? '#d4493b' : '#f0c078',
+                      }}
+                    />
+                  </span>
+                </button>
+              ) : (
+                <span
+                  className={`px-4 py-1 text-xs font-mono-num tracking-widest uppercase border whitespace-nowrap ${
+                    hud.chasePrompt.status === 'hit'
+                      ? 'border-[#6fe39c] bg-[#0b1f14]/92 text-[#9df5be]'
+                      : 'border-[#d4493b] bg-[#240a08]/92 text-[#ff9f96]'
+                  }`}
+                >
+                  {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
+                </span>
+              )}
+            </div>
+          )}
+
           {hud.subtitle && (
             <div
               className="fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-white text-[12px] sm:text-[13px] leading-snug max-w-[78vw] sm:max-w-xl px-2"

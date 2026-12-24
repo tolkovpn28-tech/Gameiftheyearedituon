@@ -66,10 +66,14 @@ import {
   BOSS_KILL_DURATION,
   CUTSCENE_DURATION,
   DESCENT_DURATION,
+  GATE_ESCAPE_DURATION,
+  OVERLOAD_DURATION,
   TRANSFORM_DURATION,
   evaluateBossKillCutscene,
   evaluateDescentCutscene,
+  evaluateGateEscapeCutscene,
   evaluateIntroCutscene,
+  evaluateOverloadCutscene,
   evaluateTransformCutscene,
 } from './cutscene';
 import {
@@ -110,13 +114,22 @@ import {
 } from './gameSystems';
 import {
   CHASE_DURATION,
+  CHASE_QTE_STATIONS,
+  CHASE_SHUTTER_LOCAL_Z,
   buildChaseTunnel,
   evaluateChaseSequence,
   type ChaseTunnelRig,
 } from './chaseSequence';
 import { createPlayerBody, loadSanyaModel, type PlayerBodyRig } from './playerBody';
 import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
-import { createFactoryMap, type FactoryMapData } from './factoryMap';
+import {
+  CHASE_CENTER_Z,
+  CHASE_DOOR_X,
+  CHASE_SHIFT,
+  CHASE_START_X,
+  createFactoryMap,
+  type FactoryMapData,
+} from './factoryMap';
 import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
 import { loadFactoryModels, type ModelAssetPack } from './modelLibrary';
@@ -434,6 +447,7 @@ export class FactoryGameEngine {
   private chaseDenisOffset = 0;
   private chaseStumbleShake = 0;
   private chaseHits = 0;
+  private chaseShutterJammed = false;
   private activeNote: NoteDef | null = null;
 
   // Player state
@@ -479,7 +493,7 @@ export class FactoryGameEngine {
   private activeEndingId: EndingId = 'shaft_descent';
   private unlockedEndings: EndingId[] = [];
   private descentTime = 0;
-  private readonly descentDuration = DESCENT_DURATION;
+  private descentDuration = DESCENT_DURATION;
   private descentThumpPlayed = false;
   private lastDescentFrame: CutsceneFrame | null = null;
   private usedLockerCount = 0;
@@ -1048,11 +1062,18 @@ export class FactoryGameEngine {
     this.bindEvents();
 
     if (!this.isSoftwareGl) {
+      // Pre-compile Denis & ember shaders right at boot so skipping the intro cutscene never freezes!
+      const prevDenisVis = this.denis.root.visible;
+      const prevEmberVis = this.factory.emberParticles.visible;
+      this.denis.root.visible = true;
+      this.factory.emberParticles.visible = true;
       try {
         this.renderer.compile(this.scene, this.camera);
       } catch {
         // Ignore shader pre-warm issues
       }
+      this.denis.root.visible = prevDenisVis;
+      this.factory.emberParticles.visible = prevEmberVis;
     }
 
     this.hasSaveFlag = this.checkSavedRunExists();
@@ -1120,34 +1141,34 @@ export class FactoryGameEngine {
 
   private applyDynamicResolution(rawDt: number) {
     if (this.isSoftwareGl || (this.phase !== 'playing' && this.phase !== 'cutscene')) return;
+    // Ignore isolated spike frames so shader/gc hitches never trigger expensive FBO reallocations
+    if (rawDt > 0.25) return;
     this.drsSampleAccum += rawDt;
     this.drsSampleFrames += 1;
-    if (this.drsSampleAccum < 1.8) return;
+    // Sample long 4.5s windows to eliminate mid-gameplay renderer.setSize() freezes on PC
+    if (this.drsSampleAccum < 4.5) return;
     const avgFps = this.drsSampleFrames / this.drsSampleAccum;
     this.drsSampleAccum = 0;
     this.drsSampleFrames = 0;
 
     let nextDrs = this.drsScale;
-    if (avgFps < 32) {
+    if (avgFps < 26) {
       this.drsGoodWindows = 0;
-      nextDrs = Math.max(0.82, this.drsScale - 0.06);
-    } else if (avgFps < 40) {
-      this.drsGoodWindows = 0;
-      nextDrs = Math.max(0.88, this.drsScale - 0.04);
-    } else if (avgFps > 54) {
+      nextDrs = Math.max(0.84, this.drsScale - 0.08);
+    } else if (avgFps > 56) {
       this.drsGoodWindows += 1;
-      if (this.drsGoodWindows >= 2) {
+      if (this.drsGoodWindows >= 3) {
         this.drsGoodWindows = 0;
-        nextDrs = Math.min(1.0, this.drsScale + 0.06);
+        nextDrs = Math.min(1.0, this.drsScale + 0.08);
       }
     } else {
       this.drsGoodWindows = 0;
     }
 
-    if (Math.abs(nextDrs - this.drsScale) >= 0.04) {
+    if (Math.abs(nextDrs - this.drsScale) >= 0.06) {
       this.drsScale = nextDrs;
       const pr = this.getTargetPixelRatio();
-      if (Math.abs(pr - this.renderer.getPixelRatio()) >= 0.04) {
+      if (Math.abs(pr - this.renderer.getPixelRatio()) >= 0.06) {
         const w = this.container.clientWidth || window.innerWidth;
         const h = this.container.clientHeight || window.innerHeight;
         this.renderer.setPixelRatio(pr);
@@ -1242,7 +1263,11 @@ export class FactoryGameEngine {
     this.chaseTime = 0;
     this.chaseCuesFired.clear();
     this.lastChaseFrame = null;
-    if (this.chaseRig) this.chaseRig.root.visible = false;
+    this.chaseShutterJammed = false;
+    if (this.chaseRig) {
+      this.chaseRig.root.visible = true;
+      this.chaseRig.shutterPanel.position.y = 4.9;
+    }
     this.puzzleEntered = false;
     this.puzzleSolved = false;
     this.puzzleGearCollected = false;
@@ -2003,15 +2028,15 @@ export class FactoryGameEngine {
     } else if (this.checkpointStage === 'east') {
       // Single-try finale: always restart cleanly at Location 3 entrance with fresh East Wing state
       this.resetEastWingFinaleState();
-      const sp = this.map.cellToWorld(43.8, 15.5);
+      const sp = this.map.cellToWorld(43.8 + CHASE_SHIFT, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
       this.yaw = -Math.PI / 2;
-      this.denisX = 53.5 * this.map.cellSize;
+      this.denisX = (53.5 + CHASE_SHIFT) * this.map.cellSize;
       this.denisZ = 5.5 * this.map.cellSize;
       this.showSubtitle('Завод', 'Смена продолжена: начало Восточного крыла (один забег до финала).');
     } else if (this.checkpointStage === 'puzzle') {
-      const sp = this.map.cellToWorld(32.5, 15.5);
+      const sp = this.map.cellToWorld(32.5 + CHASE_SHIFT, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
       this.yaw = -Math.PI / 2;
@@ -2230,28 +2255,43 @@ export class FactoryGameEngine {
   }
 
   public triggerChasePrompt() {
-    if (this.phase !== 'chase' || !this.chasePrompt || this.chasePrompt.status !== 'active') return;
+    if ((this.phase !== 'chase' && this.phase !== 'playing') || !this.chasePrompt || this.chasePrompt.status !== 'active') return;
     const id = this.chasePrompt.id;
     this.chasePromptHandled.add(id);
     this.chasePrompt = { ...this.chasePrompt, status: 'hit', progress: 1 };
-    this.chasePromptResultTimer = 0.72;
+    this.chasePromptResultTimer = 0.85;
     this.chaseHits += 1;
     this.chaseDenisOffset = Math.max(-2.6, this.chaseDenisOffset - 1.35);
     this.chaseStumbleShake = 0.14;
+    if (this.phase === 'playing') {
+      // Real playable chase knockback along -X in the straight corridor
+      this.denisX = Math.max(CHASE_START_X - 2.0, this.denisX - 9.0);
+      this.denisZ = CHASE_CENTER_Z;
+      this.denisStunTimer = Math.max(this.denisStunTimer, 1.35);
+      this.denisPath = [];
+      this.camShake = Math.max(this.camShake, 0.16);
+      this.stamina = Math.min(100, this.stamina + 26);
+    }
+    const station = CHASE_QTE_STATIONS.find((s) => s.id === id);
+    const fxZ =
+      this.phase === 'playing' && station
+        ? station.fxLocalZ
+        : Math.min(118, this.camera.position.z + 2.0);
     // Procedural SFX + sparks ONLY (no voiceover!)
     if (id === 'steam') {
       this.audio.playSteamRelease();
-      this.triggerChaseSparks(0, 1.5, Math.min(118, this.camera.position.z + 2.5), 28);
+      this.triggerChaseSparks(0, 1.6, fxZ, 34);
       this.showSubtitle('Завод', 'Пар ударил в проход — Денис притормозил!', false);
     } else if (id === 'bolt') {
       this.audio.playGrateClank(true);
       this.audio.playSparkBurst(0.85);
-      this.triggerChaseSparks(0.3, 1.2, Math.max(12, this.camera.position.z - 2.0), 34);
+      this.triggerChaseSparks(0.3, 1.25, fxZ, 38);
       this.showSubtitle('Завод', 'Болт срикошетил от трубы — выиграны секунды!', false);
     } else {
+      if (this.phase === 'playing') this.chaseShutterJammed = true;
       this.audio.playDoorSlam();
       this.audio.playSparkBurst(0.95);
-      this.triggerChaseSparks(0, 1.4, Math.min(120, this.camera.position.z + 1.5), 40);
+      this.triggerChaseSparks(0, 2.2, fxZ, 44);
       this.showSubtitle('Завод', 'Затвор сбит — рывок к гермодвери!', false);
     }
     this.emitHud();
@@ -2329,11 +2369,11 @@ export class FactoryGameEngine {
 
     if (this.checkpointStage === 'east') {
       this.resetEastWingFinaleState();
-      const sp = this.map.cellToWorld(43.8, 15.5);
+      const sp = this.map.cellToWorld(43.8 + CHASE_SHIFT, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
       this.yaw = -Math.PI / 2;
-      this.denisX = 53.5 * this.map.cellSize;
+      this.denisX = (53.5 + CHASE_SHIFT) * this.map.cellSize;
       this.denisZ = 5.5 * this.map.cellSize;
       this.denisForm = 'monster';
       this.denis.setTransform(1);
@@ -2342,7 +2382,7 @@ export class FactoryGameEngine {
       this.denisState = 'patrol';
       this.showSubtitle('Завод', 'Контрольная точка: начало Восточного крыла. Финал — с одного захода!');
     } else if (this.checkpointStage === 'puzzle') {
-      const sp = this.map.cellToWorld(32.5, 15.5);
+      const sp = this.map.cellToWorld(32.5 + CHASE_SHIFT, 15.5);
       this.playerX = sp.x;
       this.playerZ = sp.z;
       this.yaw = -Math.PI / 2;
@@ -2365,6 +2405,13 @@ export class FactoryGameEngine {
       this.finishChaseSequence();
       return;
     }
+    if (this.phase === 'descent_cutscene') {
+      this.lastDescentFrame = null;
+      this.camera.fov = this.settings.fov ?? 72;
+      this.camera.updateProjectionMatrix();
+      this.triggerEscaped(this.activeEndingId);
+      return;
+    }
     if (this.phase !== 'cutscene') return;
     this.audio.unlock();
     this.audio.stopCharacterVoice();
@@ -2378,6 +2425,18 @@ export class FactoryGameEngine {
     this.factory.emberParticles.visible = true;
     this.yaw = 0;
     this.pitch = 0;
+    this.playerEyeY = PLAYER_EYE_STAND;
+    this.camera.position.set(this.playerX, this.playerEyeY, this.playerZ);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (Math.abs(this.camera.fov - (this.settings.fov ?? 72)) > 0.1) {
+      this.camera.fov = this.settings.fov ?? 72;
+      this.camera.updateProjectionMatrix();
+    }
+    // Immediately update frustum visibility for Main Hall so the first frame after skip never stalls!
+    this.cullFactoryProps(this.playerX, this.playerZ);
+    this.cullAccum = 0;
+    this.shadowRedrawAccum = 0;
     this.showSubtitle('Денчик', 'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.');
     this.requestPointerLockSafe();
     this.emitHud();
@@ -2430,7 +2489,7 @@ export class FactoryGameEngine {
 
   private finishChaseSequence() {
     if (this.chaseRig) {
-      this.chaseRig.root.visible = false;
+      this.chaseRig.root.visible = true;
     }
     this.factory.root.visible = true;
     this.lastChaseFrame = null;
@@ -2442,7 +2501,7 @@ export class FactoryGameEngine {
       if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
     });
     // Place Sanya cleanly inside Узел КИПиА doorway facing East into the sanctuary!
-    this.playerX = 32.6 * this.map.cellSize;
+    this.playerX = (32.6 + CHASE_SHIFT) * this.map.cellSize;
     this.playerZ = 15.5 * this.map.cellSize;
     this.playerEyeY = PLAYER_EYE_STAND;
     this.yaw = -Math.PI / 2;
@@ -2504,21 +2563,32 @@ export class FactoryGameEngine {
   private triggerPlayableChase() {
     if (this.chaseDone) return;
     this.chaseDone = true;
-    // Pure real-time gameplay chase inside the factory: NO cutscene, NO camera hijack, NO teleport!
+    this.chasePromptHandled.clear();
+    this.chasePrompt = null;
+    this.chasePromptResultTimer = 0;
+    this.chaseHits = 0;
+    this.chaseShutterJammed = false;
+    this.chaseStumbleShake = 0;
+    // Pure real-time gameplay chase inside the real 116m tunnel: NO cutscene, NO camera hijack, NO teleport!
+    if (this.chaseRig) {
+      this.chaseRig.root.visible = true;
+      this.chaseRig.shutterPanel.position.y = 4.9;
+    }
     this.denisForm = 'monster';
     this.denis.setTransform(1);
     this.denis.root.visible = true;
-    // Spawn Monster Denis visibly behind the player in open РМЦ corridor floor so he physically sprints after Sanya
-    const spawnX = Math.max(22.5 * this.map.cellSize, Math.min(this.playerX - 11.5, 25.4 * this.map.cellSize));
-    const spawnZ = 15.5 * this.map.cellSize;
+    // Spawn Monster Denis right behind Sanya inside the corridor entrance so the player sprints straight down the tunnel!
+    const spawnX = Math.max(CHASE_START_X - 10.5, this.playerX - 10.5);
+    const spawnZ = CHASE_CENTER_Z;
     this.denisX = spawnX;
     this.denisZ = spawnZ;
     this.denis.root.position.set(this.denisX, 0, this.denisZ);
     this.denisState = 'hunt';
-    this.denisDanger = 0.94;
+    this.denisDanger = 0.96;
     this.denisSuspicion = 1.0;
+    this.denisStunTimer = 0;
     this.denisPath = [];
-    this.denisAlertTimer = 18.0;
+    this.denisAlertTimer = 36.0;
     this.alertDenis(this.playerX, this.playerZ, true, 'breaker', 1.0);
     // Keep chase blast door wide open with bright green beacon guiding player straight into Узел КИПиА
     this.map.setBlastDoorOpen('door_chase_in', true);
@@ -2526,16 +2596,18 @@ export class FactoryGameEngine {
     this.factory.blastDoorRigs.forEach((d) => {
       if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0x52eb94);
     });
+    // Burst sparks from the torn ceiling grate directly ahead as the chase begins
+    this.triggerChaseSparks(0, 3.8, 12, 42);
     // Adrenaline stamina surge so player can immediately sprint east on both PC and mobile
-    this.stamina = Math.max(this.stamina, 88);
-    this.camShake = Math.max(this.camShake, 0.16);
-    this.scene.fog = new THREE.FogExp2(0x1a0605, 0.029);
-    this.hemiLight.color.setHex(0x76201a);
-    this.hemiLight.intensity = 0.34 + this.getEasyAmbientBoost() * 0.45;
+    this.stamina = Math.max(this.stamina, 100);
+    this.camShake = Math.max(this.camShake, 0.24);
+    this.scene.fog = new THREE.FogExp2(0x1a0605, 0.017);
+    this.hemiLight.color.setHex(0x82241d);
+    this.hemiLight.intensity = 0.36 + this.getEasyAmbientBoost() * 0.45;
     this.audio.playPowerCut();
     this.audio.playBulbPop();
     this.audio.playTransformRoar();
-    this.showSubtitle('Завод', CHASE_TRIGGER_LINE, true);
+    this.showSubtitle('Завод', 'ПОГОНЯ! Беги по туннелю к зелёному шлюзу Узла КИПиА — жми [E] на ловушках!', true);
     this.emitHud();
   }
 
@@ -2853,12 +2925,16 @@ export class FactoryGameEngine {
     }
     this.keys.add(e.code);
 
-    if (this.phase === 'chase' && e.code === 'KeyE' && !e.repeat) {
+    if (
+      (this.phase === 'chase' || (this.phase === 'playing' && this.chasePrompt?.status === 'active')) &&
+      e.code === 'KeyE' &&
+      !e.repeat
+    ) {
       this.triggerChasePrompt();
       return;
     }
 
-    if ((this.phase === 'cutscene' || this.phase === 'chase') && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
+    if ((this.phase === 'cutscene' || this.phase === 'chase' || this.phase === 'descent_cutscene') && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
       this.skipCutscene();
       return;
     }
@@ -3525,7 +3601,7 @@ export class FactoryGameEngine {
         this.hemiLight.intensity = 0.19 + this.getEasyAmbientBoost() * 0.6;
         this.hemiLight.color.setHex(0x4c3726);
         // Bring Denis straight back into the chase right behind the player!
-        const reenter = this.map.cellToWorld(32.5, 15.5);
+        const reenter = this.map.cellToWorld(32.5 + CHASE_SHIFT, 15.5);
         if (Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) > 16) {
           this.denisX = reenter.x;
           this.denisZ = reenter.z;
@@ -3799,7 +3875,7 @@ export class FactoryGameEngine {
       this.factory.pressStatusMat.emissive.setHex(0xf0a23a);
       this.factory.pressBeaconMat.emissive.setHex(0xf0a23a);
       this.showSubtitle('Завод', OVERLOAD_HEROIC_LINE, false);
-      this.triggerEscaped(resolveEndingId('overload', this.secretDiskCollected));
+      this.startEndingCutscene(resolveEndingId('overload', this.secretDiskCollected));
       return;
     }
 
@@ -4947,23 +5023,52 @@ export class FactoryGameEngine {
     return out;
   }
 
-  private startDescentCutscene() {
+  private startEndingCutscene(endingId: EndingId) {
+    this.activeEndingId = endingId;
     this.phase = 'descent_cutscene';
     this.descentTime = 0;
     this.descentThumpPlayed = false;
     this.lastDescentFrame = null;
-    this.map.setBlastDoorOpen('door_descent', false);
-    this.factory.blastDoorRigs.forEach((d) => {
-      if (d.id === 'door_descent') d.beaconMat.emissive.setHex(0xe62d22);
-    });
     this.keys.clear();
     this.isDraggingLook = false;
     this.exitPointerLockSafe();
     this.audio.stopTapeVoice();
     this.audio.stopCharacterVoice();
-    this.audio.playDoorSlam();
-    this.showSubtitle('Завод', 'Шлюз за спиной захлопывается. Остаётся только путь вниз...');
+
+    if (endingId === 'gate_escape') {
+      this.descentDuration = GATE_ESCAPE_DURATION;
+      this.scene.fog = new THREE.FogExp2(0x0c1816, 0.016);
+      this.hemiLight.color.setHex(0x88b8a6);
+      this.hemiLight.intensity = 0.52;
+      this.showSubtitle('Завод', GATE_ESCAPE_LINE, false);
+    } else if (endingId === 'overload_heroic') {
+      this.descentDuration = OVERLOAD_DURATION;
+      this.factory.pressArcGroup.visible = true;
+      this.scene.fog = new THREE.FogExp2(0x211006, 0.024);
+      this.hemiLight.color.setHex(0xf09234);
+      this.hemiLight.intensity = 0.45;
+      this.showSubtitle('Завод', OVERLOAD_HEROIC_LINE, false);
+    } else {
+      this.descentDuration = DESCENT_DURATION;
+      this.map.setBlastDoorOpen('door_descent', false);
+      this.factory.blastDoorRigs.forEach((d) => {
+        if (d.id === 'door_descent') d.beaconMat.emissive.setHex(endingId === 'secret_sector0' ? 0x68b8c9 : 0xe62d22);
+      });
+      this.audio.playDoorSlam();
+      if (endingId === 'secret_sector0') {
+        this.scene.fog = new THREE.FogExp2(0x06161c, 0.022);
+        this.hemiLight.color.setHex(0x529cb0);
+        this.hemiLight.intensity = 0.32;
+        this.showSubtitle('Завод', 'Диск №0 у тебя. Остаётся спуститься вглубь за правдой о Заводе №13...');
+      } else {
+        this.showSubtitle('Завод', 'Шлюз за спиной захлопывается. Остаётся только путь вниз...');
+      }
+    }
     this.emitHud();
+  }
+
+  private startDescentCutscene() {
+    this.startEndingCutscene(resolveEndingId('shaft', this.secretDiskCollected));
   }
 
   private triggerEscaped(endingId?: EndingId) {
@@ -5182,37 +5287,102 @@ export class FactoryGameEngine {
         this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
       }
 
-      // Trigger REAL playable chase between Location 1 (РМЦ) and Location 2 (Узел КИПиА) — ZERO cutscene, ZERO teleport!
+      // Trigger REAL playable chase the moment Sanya crosses the archway into the 116m transition tunnel
       if (
         !this.devMode &&
         this.powerRestored &&
         !this.puzzleEntered &&
         !this.chaseDone &&
-        this.playerX > 26.8 * this.map.cellSize &&
-        this.playerZ > 13.0 * this.map.cellSize &&
-        this.playerZ < 18.2 * this.map.cellSize
+        this.playerX > 27.6 * this.map.cellSize &&
+        this.playerZ > 11.5 * this.map.cellSize &&
+        this.playerZ < 21.0 * this.map.cellSize
       ) {
         this.triggerPlayableChase();
       }
 
-      // Lock-in trigger when player escapes chase into Узел КИПиА (slams door shut behind Sanya!)
+      // Live QTE encounters along the 116m playable chase tunnel (steam valve, bolt ricochet, dropping shutter!)
+      if (this.chaseDone && !this.puzzleEntered) {
+        if (this.chasePromptResultTimer > 0) {
+          this.chasePromptResultTimer -= dt;
+          if (this.chasePromptResultTimer <= 0) {
+            this.chasePrompt = null;
+          }
+        }
+        const activeStation = CHASE_QTE_STATIONS.find(
+          (st) =>
+            this.playerX >= st.triggerMinX &&
+            this.playerX <= st.triggerMaxX &&
+            !this.chasePromptHandled.has(st.id),
+        );
+        if (activeStation) {
+          const span = Math.max(1, activeStation.triggerMaxX - activeStation.triggerMinX);
+          const progress = THREE.MathUtils.clamp(1 - (this.playerX - activeStation.triggerMinX) / span, 0.02, 1);
+          const prev = this.chasePrompt;
+          this.chasePrompt = {
+            id: activeStation.id,
+            label: activeStation.label,
+            progress,
+            status: 'active',
+          };
+          if (!prev || prev.id !== activeStation.id || prev.status !== 'active') {
+            this.emitHud();
+          }
+        } else {
+          const missedStation = CHASE_QTE_STATIONS.find(
+            (st) => this.playerX > st.triggerMaxX && !this.chasePromptHandled.has(st.id),
+          );
+          if (missedStation) {
+            this.chasePromptHandled.add(missedStation.id);
+            this.chasePrompt = {
+              id: missedStation.id,
+              label: missedStation.label,
+              progress: 0,
+              status: 'miss',
+            };
+            this.chasePromptResultTimer = 0.72;
+            this.chaseStumbleShake = 0.24;
+            this.camShake = Math.max(this.camShake, 0.22);
+            // Surge Monster Denis closer (never instant-warps directly onto player!)
+            this.denisX = Math.min(this.playerX - 3.6, this.denisX + 3.8);
+            this.audio.playLockerKnock(0.95);
+            this.showSubtitle('Завод', 'Срыв! Денис сократил дистанцию!', false);
+            this.emitHud();
+          } else if (this.chasePromptResultTimer <= 0 && this.chasePrompt?.status === 'active') {
+            this.chasePrompt = null;
+          }
+        }
+        // Keep a steady subtle refill on stamina inside the sprint tunnel so the chase never feels sluggish
+        if (this.sprinting && this.playerX > CHASE_START_X && this.playerX < CHASE_DOOR_X) {
+          this.stamina = Math.min(100, this.stamina + 4.5 * dt);
+        }
+      }
+
+      // Lock-in trigger when player escapes the 116m chase tunnel into Узел КИПиА (slams door shut behind Sanya!)
       if (
         this.powerRestored &&
         !this.puzzleEntered &&
-        this.playerX > 31.8 * this.map.cellSize &&
+        this.playerX > CHASE_DOOR_X + 2.8 &&
         this.playerZ > 11.0 * this.map.cellSize &&
         this.playerZ < 21.0 * this.map.cellSize
       ) {
         this.puzzleEntered = true;
         this.checkpointStage = 'puzzle';
+        this.chasePrompt = null;
+        this.chasePromptResultTimer = 0;
         this.map.setBlastDoorOpen('door_chase_in', false);
         this.map.rebuildNavGrid();
         this.factory.blastDoorRigs.forEach((d) => {
           if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
         });
-        this.audio.playDoorSlam();
+        // Slam Monster Denis right against the outer side of the steel blast door
+        this.denisX = CHASE_DOOR_X - 2.6;
+        this.denisZ = CHASE_CENTER_Z;
+        this.denis.root.position.set(this.denisX, 0, this.denisZ);
         this.denisDanger = 0;
         this.denisState = 'patrol';
+        this.audio.playDoorSlam();
+        this.triggerChaseSparks(0, 2.0, 114.5, 36);
+        this.camShake = Math.max(this.camShake, 0.25);
         this.scene.fog = new THREE.FogExp2(0x090705, 0.022);
         this.hemiLight.intensity = 0.18 + this.getEasyAmbientBoost() * 0.6;
         this.hemiLight.color.setHex(0x463626);
@@ -5221,7 +5391,7 @@ export class FactoryGameEngine {
         this.emitHud();
       }
 
-      // South Gate escape ending (ordinary escape once Denis is defeated!)
+      // South Gate escape ending (plays real 3D exit animation before credits!)
       if (
         this.denisKilled &&
         this.gateOpen &&
@@ -5230,8 +5400,7 @@ export class FactoryGameEngine {
         this.playerZ > this.map.exitZone.minZ &&
         this.playerZ < this.map.exitZone.maxZ
       ) {
-        this.showSubtitle('Завод', GATE_ESCAPE_LINE, false);
-        this.triggerEscaped(resolveEndingId('gate', this.secretDiskCollected));
+        this.startEndingCutscene(resolveEndingId('gate', this.secretDiskCollected));
       }
 
       // Deep-descent ending trigger inside Shaft -2 tunnel (ordinary or Secret Sector-0!)
@@ -5443,10 +5612,27 @@ export class FactoryGameEngine {
     const isTouch = this.isTouchHardware;
     const inCutscene = this.phase === 'cutscene';
 
-    // Fog-matched camera.far (prevents wide-angle street->hall shots from rendering the entire factory behind opaque gloom!)
+    // Cull the embedded 116m chase tunnel rig cleanly when player is far away
+    if (this.chaseRig && this.phase !== 'chase') {
+      const inChaseVisRange =
+        cx >= CHASE_START_X - 48 &&
+        cx <= CHASE_DOOR_X + 42 &&
+        Math.abs(cz - CHASE_CENTER_Z) < 52;
+      if (this.chaseRig.root.visible !== inChaseVisRange) {
+        this.chaseRig.root.visible = inChaseVisRange;
+      }
+    }
+
+    // Fog-matched camera.far (boost inside the straight 116m chase tunnel so the glowing green exit door is visible downrange!)
     const outdoors = cz > this.map.gate.z + 1.5;
+    const inLongTunnel =
+      cx >= CHASE_START_X - 24 &&
+      cx <= CHASE_DOOR_X + 22 &&
+      Math.abs(cz - CHASE_CENTER_Z) < 16;
     const desiredFar =
-      this.devMode && this.devFullbright
+      inLongTunnel
+        ? isTouch ? 128 : 148
+        : this.devMode && this.devFullbright
         ? isTouch ? 88 : 120
         : this.phase === 'menu'
         ? isTouch ? 62 : 84
@@ -5460,6 +5646,77 @@ export class FactoryGameEngine {
     if (this.camera.far !== desiredFar) {
       this.camera.far = desiredFar;
       this.camera.updateProjectionMatrix();
+    }
+
+    // Live animation of the embedded 116m chase tunnel (strobes, steam plumes, swaying cables, sparks, shutter & exit door!)
+    if (this.chaseRig && this.chaseRig.root.visible && this.phase !== 'chase') {
+      const doorDef = this.map.blastDoors.find((d) => d.id === 'door_chase_in');
+      const targetExitY = doorDef?.open ? 4.65 : 1.92;
+      this.chaseRig.exitDoorPanel.position.y = THREE.MathUtils.damp(
+        this.chaseRig.exitDoorPanel.position.y,
+        targetExitY,
+        doorDef?.open ? 4.2 : 12.0,
+        dt,
+      );
+      this.chaseRig.exitBeaconMat.emissive.setHex(doorDef?.open ? 0x4ae88c : 0xe62d22);
+
+      // Dropping steel shutter 22m before Узел КИПиА (never softlocks: stops at 3.25 if jammed by QTE, 2.05 if missed!)
+      let targetShutterY = 4.9;
+      if (this.chaseDone && !this.puzzleEntered) {
+        const approach = THREE.MathUtils.clamp((cx - (CHASE_START_X + CHASE_SHUTTER_LOCAL_Z - 20)) / 18, 0, 1);
+        const lowY = this.chaseShutterJammed ? 3.25 : 2.05;
+        targetShutterY = THREE.MathUtils.lerp(4.9, lowY, approach);
+      } else if (this.puzzleEntered) {
+        targetShutterY = 3.55;
+      }
+      this.chaseRig.shutterPanel.position.y = THREE.MathUtils.damp(
+        this.chaseRig.shutterPanel.position.y,
+        targetShutterY,
+        this.chaseShutterJammed ? 5.0 : 8.5,
+        dt,
+      );
+
+      const alarmActive = this.chaseDone && !this.puzzleEntered;
+      for (let i = 0; i < this.chaseRig.strobeMats.length; i++) {
+        const isLast = i === this.chaseRig.strobeMats.length - 1;
+        if (!isLast) {
+          const wave = alarmActive
+            ? 0.5 + 0.5 * Math.sin(this.simTime * 10.6 - i * 0.95)
+            : 0.4 + 0.35 * Math.sin(this.simTime * 2.1 - i * 0.65);
+          this.chaseRig.strobeMats[i].emissiveIntensity = alarmActive ? 0.9 + wave * 2.4 : 0.35 + wave * 0.65;
+          if (this.chaseRig.strobeLights[i]) {
+            this.chaseRig.strobeLights[i].intensity = alarmActive ? 6 + wave * 18 : 2 + wave * 4;
+          }
+        }
+      }
+      for (const sp of this.chaseRig.steamPlumes) {
+        sp.mesh.position.x = sp.side * (0.4 + Math.sin(this.simTime * 2.2 + sp.phase) * 0.55);
+        sp.mesh.rotation.z = Math.sin(this.simTime * 0.9 + sp.phase) * 0.12;
+      }
+      for (const cb of this.chaseRig.hangingCables) {
+        cb.mesh.rotation.z = Math.sin(this.simTime * 3.1 + cb.phase) * 0.14;
+        cb.mesh.rotation.x = Math.cos(this.simTime * 2.4 + cb.phase) * 0.08;
+      }
+      const spPos = this.chaseRig.sparkPos;
+      const spVel = this.chaseRig.sparkVel;
+      const spLife = this.chaseRig.sparkLife;
+      let spDirty = false;
+      for (let i = 0; i < spLife.length; i++) {
+        if (spLife[i] > 0) {
+          spLife[i] -= dt;
+          spVel[i * 3 + 1] -= 11.5 * dt;
+          spPos[i * 3] += spVel[i * 3] * dt;
+          spPos[i * 3 + 1] = Math.max(0.04, spPos[i * 3 + 1] + spVel[i * 3 + 1] * dt);
+          spPos[i * 3 + 2] += spVel[i * 3 + 2] * dt;
+          spDirty = true;
+        } else if (spPos[i * 3 + 1] > -5) {
+          spPos[i * 3 + 1] = -20;
+          spDirty = true;
+        }
+      }
+      if (spDirty) {
+        (this.chaseRig.sparkParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      }
     }
 
     // Distance + wall-occlusion cull heavy GLTF props (stops unseen rooms drawing hundreds of thousands of tris through walls!)
@@ -6255,7 +6512,7 @@ export class FactoryGameEngine {
         project(this.map.breaker.x, this.map.breaker.z, 'breaker', 1);
       }
     } else if (!this.puzzleEntered) {
-      project(29.5 * this.map.cellSize, 15.5 * this.map.cellSize, 'puzzle_mech', 1);
+      project(CHASE_DOOR_X, CHASE_CENTER_Z, 'puzzle_mech', 1);
     } else if (!this.eastUnlocked) {
       if (!this.puzzleSolved) {
         for (const cl of this.map.puzzleClues) {
@@ -6312,10 +6569,10 @@ export class FactoryGameEngine {
     }
     if (this.powerRestored && !this.puzzleEntered) {
       return {
-        x: 33.2 * this.map.cellSize,
+        x: (33.2 + CHASE_SHIFT) * this.map.cellSize,
         y: 2.2,
         z: 15.5 * this.map.cellSize,
-        label: this.chaseDone ? 'БЕГИ! УЗЕЛ КИПиА' : 'УЗЕЛ КИПиА (ЧЕРЕЗ РМЦ)',
+        label: this.chaseDone ? 'БЕГИ! УЗЕЛ КИПиА' : 'УЗЕЛ КИПиА (ТУННЕЛЬ)',
         color: this.chaseDone ? '#52eb94' : '#a58bd9',
       };
     }
@@ -6509,7 +6766,7 @@ export class FactoryGameEngine {
       secretDoorOpen: this.secretDoorOpen,
       secretDiskCollected: this.secretDiskCollected,
       secretEnding: this.phase === 'escaped' && this.secretDiskCollected,
-      endingId: this.phase === 'escaped' ? this.activeEndingId : undefined,
+      endingId: this.phase === 'escaped' || this.phase === 'descent_cutscene' ? this.activeEndingId : undefined,
       endingsUnlocked: this.unlockedEndings.length,
       endingsTotal: ALL_ENDING_IDS.length,
       pressOverloadAvailable: this.denisKilled,
@@ -6718,7 +6975,7 @@ export class FactoryGameEngine {
       cctvDenisVisible: this.cctvDenisVisible,
       cctvScareActive: this.cctvScareTimer > 0,
       cctvCameras: this.factory.cctvCameras.map((c) => ({ id: c.id, label: c.label })),
-      chasePrompt: this.phase === 'chase' ? this.chasePrompt : null,
+      chasePrompt: this.phase === 'chase' || this.phase === 'playing' ? this.chasePrompt : null,
       readNoteIds: Array.from(this.readNoteIds),
       playedTapeIds: Array.from(this.playedTapeIds),
       unlockedEndingIds: this.unlockedEndings,
@@ -7011,7 +7268,9 @@ export class FactoryGameEngine {
         if (!isLast) {
           const wave = 0.5 + 0.5 * Math.sin(this.chaseTime * 10.6 - i * 0.95);
           this.chaseRig.strobeMats[i].emissiveIntensity = 0.85 + wave * 2.2;
-          this.chaseRig.strobeLights[i].intensity = 6 + wave * 18;
+          if (this.chaseRig.strobeLights[i]) {
+            this.chaseRig.strobeLights[i].intensity = 6 + wave * 18;
+          }
         }
       }
       for (const sp of this.chaseRig.steamPlumes) {
@@ -7361,21 +7620,42 @@ export class FactoryGameEngine {
       }
     } else if (this.phase === 'descent_cutscene') {
       this.descentTime += dt;
-      const res = evaluateDescentCutscene(this.descentTime, this.map, this.camera);
-      this.lastDescentFrame = res.frame;
-      this.flashlight.intensity = res.flashlightIntensity;
+      if (this.activeEndingId === 'gate_escape') {
+        const res = evaluateGateEscapeCutscene(this.descentTime, this.map, this.camera);
+        this.lastDescentFrame = res.frame;
+        this.flashlight.intensity = res.flashlightIntensity;
+        if (!this.descentThumpPlayed && this.descentTime >= 2.2) {
+          this.descentThumpPlayed = true;
+          this.audio.playBreathPuff(false);
+        }
+      } else if (this.activeEndingId === 'overload_heroic') {
+        const res = evaluateOverloadCutscene(this.descentTime, this.map, this.camera);
+        this.lastDescentFrame = res.frame;
+        this.flashlight.intensity = res.flashlightIntensity;
+        this.factory.pressLight.intensity = 10 + res.pulse * 24;
+        this.hemiLight.intensity = 0.25 + res.pulse * 0.55;
+        if (!this.descentThumpPlayed && this.descentTime >= 1.85) {
+          this.descentThumpPlayed = true;
+          this.audio.playElectroExecution();
+        }
+      } else {
+        const isSecret = this.activeEndingId === 'secret_sector0';
+        const res = evaluateDescentCutscene(this.descentTime, this.map, this.camera, isSecret);
+        this.lastDescentFrame = res.frame;
+        this.flashlight.intensity = res.flashlightIntensity;
+        if (!this.descentThumpPlayed && this.descentTime >= 1.55) {
+          this.descentThumpPlayed = true;
+          this.audio.playShaftThump();
+        }
+      }
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
       this.updateWorldEffects(dt);
-      if (!this.descentThumpPlayed && this.descentTime >= 1.55) {
-        this.descentThumpPlayed = true;
-        this.audio.playShaftThump();
-      }
       if (this.descentTime >= this.descentDuration) {
         this.lastDescentFrame = null;
         this.camera.fov = this.settings.fov;
         this.camera.updateProjectionMatrix();
-        this.triggerEscaped();
+        this.triggerEscaped(this.activeEndingId);
       }
     } else if (this.phase === 'jumpscare') {
       // 4-phase visceral jumpscare:
@@ -7602,15 +7882,15 @@ export class FactoryGameEngine {
       const camMoved =
         (this.camera.position.x - this.lastShadowX) ** 2 +
           (this.camera.position.z - this.lastShadowZ) ** 2 >
-          0.09 ||
-        Math.abs(this.yaw - this.lastShadowYaw) > 0.085 ||
-        Math.abs(this.pitch - this.lastShadowPitch) > 0.085;
+          0.25 ||
+        Math.abs(this.yaw - this.lastShadowYaw) > 0.11 ||
+        Math.abs(this.pitch - this.lastShadowPitch) > 0.11;
       const denisMoved =
         !this.denisKilled &&
         (this.denisX - this.lastShadowDenisX) ** 2 +
           (this.denisZ - this.lastShadowDenisZ) ** 2 >
-          0.36;
-      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved) && this.shadowRedrawAccum >= 0.065)) {
+          0.49;
+      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved) && this.shadowRedrawAccum >= 0.11)) {
         this.shadowRedrawAccum = 0;
         this.lastShadowPhase = this.phase;
         this.lastShadowX = this.camera.position.x;
@@ -7634,11 +7914,19 @@ export class FactoryGameEngine {
     // Keep style fog density synchronized cleanly during active gameplay & menu
     if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene' && this.phase !== 'chase') {
       const inPlayableChase = this.powerRestored && !this.puzzleEntered && this.chaseDone;
+      const inLongTunnel =
+        this.camera.position.x >= CHASE_START_X - 10 &&
+        this.camera.position.x <= CHASE_DOOR_X + 6 &&
+        Math.abs(this.camera.position.z - CHASE_CENTER_Z) < 12;
       const targetFog =
         this.devMode && this.devFullbright
           ? 0.0022
+          : inPlayableChase && inLongTunnel
+          ? 0.0145
           : inPlayableChase
-          ? 0.029
+          ? 0.022
+          : inLongTunnel
+          ? 0.0155
           : this.settings.visualStyle === 'retro_ps1'
           ? 0.044
           : this.settings.visualStyle === 'bodycam'

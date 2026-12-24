@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CutsceneFrame } from './types';
-import type { FactoryMapData } from './factoryMap';
+import { CHASE_SHIFT, type FactoryMapData } from './factoryMap';
 
 export const CUTSCENE_DURATION = 25.0;
 export const TRANSFORM_DURATION = 5.4;
@@ -490,12 +490,13 @@ export function evaluateDescentCutscene(
   t: number,
   map: FactoryMapData,
   camera: THREE.PerspectiveCamera,
+  isSecret = false,
 ): { frame: CutsceneFrame; flashlightIntensity: number } {
   const progress = Math.min(1, Math.max(0, t / DESCENT_DURATION));
   const zMid = 26.5 * map.cellSize;
-  const doorX = 56.2 * map.cellSize;
-  const entryX = 57.3 * map.cellSize;
-  const abyssX = 60.5 * map.cellSize;
+  const doorX = (56.2 + CHASE_SHIFT) * map.cellSize;
+  const entryX = (57.3 + CHASE_SHIFT) * map.cellSize;
+  const abyssX = (60.5 + CHASE_SHIFT) * map.cellSize;
 
   if (t < 1.55) {
     const k = t / 1.55;
@@ -505,7 +506,6 @@ export function evaluateDescentCutscene(
       1.68 + Math.sin(k * Math.PI * 2) * 0.025,
       zMid + Math.sin(k * Math.PI) * 0.12,
     );
-    // Look briefly back at the blast door closing behind you, then start turning east
     const yawBack = THREE.MathUtils.lerp(Math.PI, Math.PI * 0.28, smooth(Math.max(0, (k - 0.55) / 0.45)));
     _look.set(
       _pos.x + Math.cos(yawBack) * 6.0,
@@ -514,13 +514,15 @@ export function evaluateDescentCutscene(
     );
     camera.position.copy(_pos);
     camera.lookAt(_look);
-    camera.fov = 68;
+    camera.fov = isSecret ? 66 : 68;
     camera.updateProjectionMatrix();
     return {
       frame: {
         shotIndex: 0,
-        timecode: 'ШАХТА −2 · ГЕРМОДВЕРЬ',
-        caption: 'Позади захлопывается шлюз. Пути назад больше нет.',
+        timecode: isSecret ? 'СЕКТОР-0 · ДОСЬЕ В РУКАХ' : 'ШАХТА −2 · ГЕРМОДВЕРЬ',
+        caption: isSecret
+          ? 'Архивный диск №0 спрятан под курткой. Шлюз захлопывается за спиной.'
+          : 'Позади захлопывается шлюз. Пути назад больше нет.',
         progress,
       },
       flashlightIntensity: 115,
@@ -534,25 +536,27 @@ export function evaluateDescentCutscene(
     _pos.set(
       THREE.MathUtils.lerp(entryX + 0.35, abyssX - 0.6, ease),
       THREE.MathUtils.lerp(1.68, 1.46, ease) - stepBob,
-      zMid + Math.sin(k * Math.PI * 3) * 0.14,
+      zMid + Math.sin(k * Math.PI * 3) * (isSecret ? 0.08 : 0.14),
     );
     _look.set(
       Math.max(doorX + 6, abyssX + 3.2),
-      THREE.MathUtils.lerp(1.38, 0.35, ease),
+      THREE.MathUtils.lerp(1.38, isSecret ? 0.65 : 0.35, ease),
       zMid + Math.sin(k * Math.PI * 2) * 0.18,
     );
     camera.position.copy(_pos);
     camera.lookAt(_look);
-    camera.fov = THREE.MathUtils.lerp(68, 78, ease);
+    camera.fov = THREE.MathUtils.lerp(isSecret ? 66 : 68, isSecret ? 74 : 78, ease);
     camera.updateProjectionMatrix();
     return {
       frame: {
         shotIndex: 1,
-        timecode: 'ШАХТА −2 · СПУСК',
-        caption: 'Саня спускается в холодный красный воздух Шахты −2...',
+        timecode: isSecret ? 'СЕКТОР-0 · РАССЕКРЕЧИВАНИЕ' : 'ШАХТА −2 · СПУСК',
+        caption: isSecret
+          ? 'Спускаться туда, где начался эксперимент «Завод №13»...'
+          : 'Саня спускается в холодный красный воздух Шахты −2...',
         progress,
       },
-      flashlightIntensity: 115 * (1 - ease * 0.55),
+      flashlightIntensity: 115 * (1 - ease * 0.5),
     };
   }
 
@@ -560,24 +564,207 @@ export function evaluateDescentCutscene(
   const ease = smooth(k);
   _pos.set(
     THREE.MathUtils.lerp(abyssX - 0.6, abyssX + 0.2, ease),
-    THREE.MathUtils.lerp(1.46, 0.95, ease),
+    THREE.MathUtils.lerp(1.46, isSecret ? 1.15 : 0.95, ease),
     zMid,
   );
-  _look.set(abyssX + 2.8, THREE.MathUtils.lerp(0.35, -1.8, ease), zMid);
+  _look.set(abyssX + 2.8, THREE.MathUtils.lerp(isSecret ? 0.65 : 0.35, -1.6, ease), zMid);
   camera.position.copy(_pos);
   camera.lookAt(_look);
-  camera.fov = THREE.MathUtils.lerp(78, 84, ease);
+  camera.fov = THREE.MathUtils.lerp(isSecret ? 74 : 78, isSecret ? 80 : 84, ease);
   camera.updateProjectionMatrix();
 
   return {
     frame: {
       shotIndex: 2,
-      timecode: 'ШАХТА −2 · ГЛУБИНА',
-      caption: 'Смена не окончена. Гул снизу становится всё громче...',
+      timecode: isSecret ? 'СЕКТОР-0 · ПРАВДА' : 'ШАХТА −2 · ГЛУБИНА',
+      caption: isSecret
+        ? 'На этот раз мир узнает, что было скрыто под цехами.'
+        : 'Смена не окончена. Гул снизу становится всё громче...',
       progress,
       fade: smooth(Math.min(1, k * 1.12)),
     },
-    flashlightIntensity: Math.max(0, 52 * (1 - k * 1.2)),
+    flashlightIntensity: Math.max(0, 56 * (1 - k * 1.2)),
+  };
+}
+
+export const GATE_ESCAPE_DURATION = 5.6;
+
+/**
+ * Animated finale for South Gate Escape ending:
+ * Shot 0 (0.00–2.45s): Sprint south out through the open factory gate into the cool pre-dawn yard.
+ * Shot 1 (2.45–4.10s): Slow down on the wet road and look back over the shoulder at Завод №13.
+ * Shot 2 (4.10–5.60s): Drift back slightly as the dark silhouette fades out.
+ */
+export function evaluateGateEscapeCutscene(
+  t: number,
+  map: FactoryMapData,
+  camera: THREE.PerspectiveCamera,
+): { frame: CutsceneFrame; flashlightIntensity: number } {
+  const progress = Math.min(1, Math.max(0, t / GATE_ESCAPE_DURATION));
+  const gx = map.gate.x;
+  const gz = map.gate.z;
+
+  if (t < 2.45) {
+    const k = t / 2.45;
+    const ease = smooth(k);
+    const bob = Math.abs(Math.sin(k * Math.PI * 8)) * 0.08;
+    _pos.set(
+      gx + Math.sin(k * Math.PI * 2) * 0.22,
+      1.68 + bob,
+      THREE.MathUtils.lerp(gz - 2.4, gz + 8.5, ease),
+    );
+    _look.set(gx + Math.sin(k * Math.PI) * 0.4, 1.55, gz + 20.0);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.fov = THREE.MathUtils.lerp(72, 82, ease);
+    camera.updateProjectionMatrix();
+    return {
+      frame: {
+        shotIndex: 0,
+        timecode: 'ПРОХОДНАЯ · ВЫХОД',
+        caption: 'Ворота открыты! Холодный утренний воздух бьёт в лицо...',
+        progress,
+      },
+      flashlightIntensity: THREE.MathUtils.lerp(120, 45, ease),
+    };
+  }
+
+  if (t < 4.1) {
+    const k = (t - 2.45) / 1.65;
+    const ease = smooth(k);
+    _pos.set(
+      gx + ease * 1.4,
+      THREE.MathUtils.lerp(1.68, 1.78, ease),
+      THREE.MathUtils.lerp(gz + 8.5, gz + 11.4, ease),
+    );
+    // Smooth turn back over shoulder toward the factory silhouette
+    const lookZ = THREE.MathUtils.lerp(gz + 18, gz - 12, smooth(k));
+    const lookY = THREE.MathUtils.lerp(1.55, 5.2, smooth(k));
+    _look.set(gx, lookY, lookZ);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.fov = THREE.MathUtils.lerp(82, 64, ease);
+    camera.updateProjectionMatrix();
+    return {
+      frame: {
+        shotIndex: 1,
+        timecode: 'ЮЖНЫЕ ВОРОТА · СВОБОДА',
+        caption: 'Оглянуться в последний раз на молчащий силуэт Завода №13.',
+        progress,
+      },
+      flashlightIntensity: Math.max(0, 45 * (1 - ease)),
+    };
+  }
+
+  const k = (t - 4.1) / (GATE_ESCAPE_DURATION - 4.1);
+  const ease = smooth(k);
+  _pos.set(gx + 1.4 + ease * 0.6, 1.78, gz + 11.4 + ease * 3.8);
+  _look.set(gx, THREE.MathUtils.lerp(5.2, 6.4, ease), gz - 12);
+  camera.position.copy(_pos);
+  camera.lookAt(_look);
+  camera.fov = THREE.MathUtils.lerp(64, 58, ease);
+  camera.updateProjectionMatrix();
+  return {
+    frame: {
+      shotIndex: 2,
+      timecode: 'РАССВЕТ · 05:42',
+      caption: 'Смена закончилась. Саня выбрался живым.',
+      progress,
+      fade: smooth(Math.min(1, k * 1.15)),
+    },
+    flashlightIntensity: 0,
+  };
+}
+
+export const OVERLOAD_DURATION = 5.6;
+
+/**
+ * Animated finale for Press ЭП-13 Overload ending:
+ * Shot 0 (0.00–1.90s): Tight dramatic low-angle push on the armed Press ЭП-13 core arcing orange-red.
+ * Shot 1 (1.90–4.05s): Camera recoils backward across the press hall under violent arc-pulse tremors.
+ * Shot 2 (4.05–5.60s): Blinding amber overload surge collapsing to black.
+ */
+export function evaluateOverloadCutscene(
+  t: number,
+  map: FactoryMapData,
+  camera: THREE.PerspectiveCamera,
+): { frame: CutsceneFrame; flashlightIntensity: number; pulse: number } {
+  const progress = Math.min(1, Math.max(0, t / OVERLOAD_DURATION));
+  const px = (49.5 + CHASE_SHIFT) * map.cellSize;
+  const pz = 27.0 * map.cellSize;
+  const shakeAmt = t < 1.9 ? 0.04 + (t / 1.9) * 0.14 : 0.18 + Math.sin(t * 28) * 0.06;
+  const sx = Math.sin(t * 47.1) * shakeAmt;
+  const sy = Math.cos(t * 53.7) * shakeAmt * 0.7;
+  const pulse = 0.5 + 0.5 * Math.sin(t * (t < 2.5 ? 10 : 22));
+
+  if (t < 1.9) {
+    const k = t / 1.9;
+    const ease = smooth(k);
+    _pos.set(
+      THREE.MathUtils.lerp(px - 8.2, px - 5.2, ease) + sx,
+      THREE.MathUtils.lerp(1.55, 1.32, ease) + sy,
+      pz + THREE.MathUtils.lerp(1.8, 0.9, ease),
+    );
+    _look.set(px, THREE.MathUtils.lerp(2.1, 2.9, ease), pz);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.fov = THREE.MathUtils.lerp(70, 62, ease);
+    camera.updateProjectionMatrix();
+    return {
+      frame: {
+        shotIndex: 0,
+        timecode: 'ПРЕСС ЭП-13 · ПЕРЕГРУЗКА',
+        caption: 'Силовые шины краснеют — контур перегрузки не остановить.',
+        progress,
+      },
+      flashlightIntensity: 90,
+      pulse,
+    };
+  }
+
+  if (t < 4.05) {
+    const k = (t - 1.9) / 2.15;
+    const ease = smooth(k);
+    _pos.set(
+      THREE.MathUtils.lerp(px - 5.2, px - 14.5, ease) + sx * 1.4,
+      THREE.MathUtils.lerp(1.32, 2.25, ease) + sy * 1.4,
+      pz + Math.sin(k * Math.PI) * 1.8,
+    );
+    _look.set(px, THREE.MathUtils.lerp(2.9, 3.6, ease), pz);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.fov = THREE.MathUtils.lerp(62, 86, ease);
+    camera.updateProjectionMatrix();
+    return {
+      frame: {
+        shotIndex: 1,
+        timecode: 'КРИТИЧЕСКИЙ СБРОС · ДУГА',
+        caption: 'Зал заливает янтарной вспышкой. Пресс уходит в точку невозврата!',
+        progress,
+      },
+      flashlightIntensity: 40 + pulse * 60,
+      pulse,
+    };
+  }
+
+  const k = (t - 4.05) / (OVERLOAD_DURATION - 4.05);
+  const ease = smooth(k);
+  _pos.set(px - 14.5 - ease * 3.0 + sx * 1.8, 2.25 + sy * 1.8, pz);
+  _look.set(px, 3.6, pz);
+  camera.position.copy(_pos);
+  camera.lookAt(_look);
+  camera.fov = THREE.MathUtils.lerp(86, 94, ease);
+  camera.updateProjectionMatrix();
+  return {
+    frame: {
+      shotIndex: 2,
+      timecode: 'ОБЪЕКТ 13 · ЛИКВИДАЦИЯ',
+      caption: 'Завод №13 похоронен вместе со своей тайной.',
+      progress,
+      fade: smooth(Math.min(1, k * 1.15)),
+    },
+    flashlightIntensity: 0,
+    pulse: 1,
   };
 }
 

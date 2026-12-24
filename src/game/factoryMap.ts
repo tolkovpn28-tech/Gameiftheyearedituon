@@ -17,9 +17,15 @@ import type {
   ZoneId,
 } from './types';
 
+export const CHASE_SHIFT = 28; // +112m straight Poppy Playtime chase corridor between РМЦ (x=28) and Узел КИПиА (x=59)
+export const CHASE_START_X = 28.5 * CELL_SIZE; // 114.0m (east wall face of РМЦ)
+export const CHASE_DOOR_X = (29.5 + CHASE_SHIFT) * CELL_SIZE; // 230.0m (barred blast door into Узел КИПиА)
+export const CHASE_TUNNEL_LEN = CHASE_DOOR_X - CHASE_START_X; // 116.0m
+export const CHASE_CENTER_Z = 15.5 * CELL_SIZE; // 62.0m
+
 export const MAP_MIN_X = -14;
 export const MAP_MIN_Z = -10;
-export const MAP_W = 89; // x: -14 .. 74 (356 m wide)
+export const MAP_W = 89 + CHASE_SHIFT; // x: -14 .. 102 (468 m wide)
 export const MAP_H = 44; // z: -10 .. 33 (176 m deep; south wall stays at cz=33!)
 
 export interface PuzzleValveDef {
@@ -185,33 +191,35 @@ export function createFactoryMap(): FactoryMapData {
   carve(2, 25, 3, 27, 'corridor');
   carve(26, 25, 27, 27, 'corridor');
 
-  // --- 9. MIDDLE BUFFER SECTOR: УЗЕЛ КИПиА (Denis-free puzzle sanctuary between West & East wings!) ---
-  carve(31, 11, 40, 21, 'puzzle_wing');
-  // Single chase tunnel from РМЦ -> Узел КИПиА (door_chase_in opens on breaker, slams shut behind player!)
-  carve(28, 15, 31, 16, 'corridor');
+  const ex = (cx: number) => cx + CHASE_SHIFT;
+
+  // --- 9. LONG PLAYABLE CHASE CORRIDOR (Poppy Playtime style, 116m straight!) -> УЗЕЛ КИПиА ---
+  carve(ex(31), 11, ex(40), 21, 'puzzle_wing');
+  // Dead-straight 116m chase corridor from РМЦ (x=28) -> Узел КИПиА (door_chase_in at x=29.5+CHASE_SHIFT)
+  carve(28, 15, ex(31), 16, 'corridor');
   // Exit tunnel from Узел КИПиА -> Токарный цех (door_to_lathe opens once MP-13 gear key is inserted!)
-  carve(40, 15, 43, 16, 'corridor');
+  carve(ex(40), 15, ex(43), 16, 'corridor');
 
   // --- 9B. SECRET WING: СЕКТОР-0 · АРХИВ (hidden behind south hatch unlocked by secret switch in КИПиА!) ---
-  carve(35, 21, 36, 24, 'corridor');
-  carve(32, 24, 39, 30, 'secret_archive');
+  carve(ex(35), 21, ex(36), 24, 'corridor');
+  carve(ex(32), 24, ex(39), 30, 'secret_archive');
 
-  // --- 10. EXPANDED EAST WING (shifted +12 on X: x=43..56) ---
+  // --- 10. EXPANDED EAST WING (shifted +CHASE_SHIFT on X) ---
   // Слесарный цех (Fitters / Locksmith Workshop, NE)
-  carve(43, 2, 56, 10, 'fitters');
+  carve(ex(43), 2, ex(56), 10, 'fitters');
   // Токарный цех (Lathe / Turning Shop, E-center)
-  carve(43, 12, 56, 21, 'lathe');
+  carve(ex(43), 12, ex(56), 21, 'lathe');
   // Прессово-термический зал (HV Electro-Press Kill Chamber, SE)
-  carve(43, 23, 56, 31, 'press_hall');
+  carve(ex(43), 23, ex(56), 31, 'press_hall');
 
   // Internal heavy service galleries tying the 3 workshops into full chase loops
-  carve(47, 10, 49, 12, 'corridor');
-  carve(53, 10, 54, 12, 'corridor');
-  carve(47, 21, 49, 23, 'corridor');
-  carve(53, 21, 54, 23, 'corridor');
+  carve(ex(47), 10, ex(49), 12, 'corridor');
+  carve(ex(53), 10, ex(54), 12, 'corridor');
+  carve(ex(47), 21, ex(49), 23, 'corridor');
+  carve(ex(53), 21, ex(54), 23, 'corridor');
 
   // --- 11. DEEP DESCENT TUNNEL: ШАХТА −2 · ГЛУБИНА (opens ONLY after Denis is killed!) ---
-  carve(56, 26, 60, 27, 'descent_tunnel');
+  carve(ex(56), 26, ex(60), 27, 'descent_tunnel');
 
   // --- 12. ENLARGED WEST WING (Act 1 — 6 authentic Soviet factory rooms!) ---
   // Компрессорная (West of Boiler)
@@ -241,18 +249,18 @@ export function createFactoryMap(): FactoryMapData {
 
   // --- 13. ENLARGED EAST WING (Act 3 — 3 authentic heavy-industry rooms, Шахта −2 untouched!) ---
   // Вентиляционная и щитовая (North of Fitters)
-  carve(45, -7, 57, -1, 'vent_hall');
-  carve(47, -1, 48, 2, 'corridor');
-  carve(54, -1, 55, 2, 'corridor');
+  carve(ex(45), -7, ex(57), -1, 'vent_hall');
+  carve(ex(47), -1, ex(48), 2, 'corridor');
+  carve(ex(54), -1, ex(55), 2, 'corridor');
   // Литейный пролёт (Foundry bay East of Fitters)
-  carve(59, 2, 72, 11, 'foundry');
-  carve(56, 5, 59, 6, 'corridor');
-  carve(57, -4, 63, -3, 'corridor');
-  carve(62, -3, 63, 2, 'corridor');
+  carve(ex(59), 2, ex(72), 11, 'foundry');
+  carve(ex(56), 5, ex(59), 6, 'corridor');
+  carve(ex(57), -4, ex(63), -3, 'corridor');
+  carve(ex(62), -3, ex(63), 2, 'corridor');
   // Инструментальная кладовая (Tool crib East of Lathe, stops north of Шахта −2!)
-  carve(59, 13, 71, 21, 'tool_crib');
-  carve(56, 16, 59, 17, 'corridor');
-  carve(63, 11, 65, 13, 'corridor');
+  carve(ex(59), 13, ex(71), 21, 'tool_crib');
+  carve(ex(56), 16, ex(59), 17, 'corridor');
+  carve(ex(63), 11, ex(65), 13, 'corridor');
 
   // Keep Main Hall and Substation open so our multi-part blast furnaces & ribbed HV transformers
   // stand exposed with full silhouettes and dedicated prop colliders!
@@ -272,15 +280,29 @@ export function createFactoryMap(): FactoryMapData {
     return walls[idx(cx, cz)] === 1;
   };
 
-  const propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+  const propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
+    // Ribbed concrete side walls inside the embedded 116m Poppy Playtime chase tunnel (interior width 5.4m -> half 2.7m, keep safe 2.38m clearance)
+    {
+      minX: CHASE_START_X + 2.2,
+      maxX: CHASE_DOOR_X + 3.8,
+      minZ: CHASE_CENTER_Z - 4.2,
+      maxZ: CHASE_CENTER_Z - 2.38,
+    },
+    {
+      minX: CHASE_START_X + 2.2,
+      maxX: CHASE_DOOR_X + 3.8,
+      minZ: CHASE_CENTER_Z + 2.38,
+      maxZ: CHASE_CENTER_Z + 4.2,
+    },
+  ];
 
   // Dynamic blast doors controlling story progression across all 4 acts
   const blastDoors: BlastDoorDef[] = [
     {
       id: 'door_chase_in',
       label: 'Узел КИПиА',
-      x: 29.5 * CELL_SIZE,
-      z: 15.5 * CELL_SIZE,
+      x: CHASE_DOOR_X,
+      z: CHASE_CENTER_Z,
       width: 0.9,
       depth: 8.2,
       open: false,
@@ -289,7 +311,7 @@ export function createFactoryMap(): FactoryMapData {
     {
       id: 'door_to_lathe',
       label: 'Токарный цех',
-      x: 41.5 * CELL_SIZE,
+      x: ex(41.5) * CELL_SIZE,
       z: 15.5 * CELL_SIZE,
       width: 0.9,
       depth: 8.2,
@@ -299,7 +321,7 @@ export function createFactoryMap(): FactoryMapData {
     {
       id: 'door_descent',
       label: 'Шахта −2 · Глубина',
-      x: 56.5 * CELL_SIZE,
+      x: ex(56.5) * CELL_SIZE,
       z: 26.5 * CELL_SIZE,
       width: 0.9,
       depth: 8.2,
@@ -309,7 +331,7 @@ export function createFactoryMap(): FactoryMapData {
     {
       id: 'door_secret',
       label: 'Сектор-0 · Архив',
-      x: 35.5 * CELL_SIZE,
+      x: ex(35.5) * CELL_SIZE,
       z: 22.5 * CELL_SIZE,
       width: 8.2,
       depth: 0.9,
@@ -323,8 +345,8 @@ export function createFactoryMap(): FactoryMapData {
     { id: 'cd_locker_sub', label: 'Раздевалка', x: 14.5 * CELL_SIZE, z: -0.5 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
     { id: 'cd_boiler_south', label: 'Котельная', x: 4.5 * CELL_SIZE, z: 23.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
     { id: 'cd_rmc_south', label: 'РМЦ', x: 24.5 * CELL_SIZE, z: 23.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
-    { id: 'cd_fitters_lathe', label: 'Слесарный / Токарный', x: 53.5 * CELL_SIZE, z: 11.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
-    { id: 'cd_lathe_press', label: 'Прессовый зал', x: 53.5 * CELL_SIZE, z: 22.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_fitters_lathe', label: 'Слесарный / Токарный', x: ex(53.5) * CELL_SIZE, z: 11.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
+    { id: 'cd_lathe_press', label: 'Прессовый зал', x: ex(53.5) * CELL_SIZE, z: 22.0 * CELL_SIZE, width: 8.0, depth: 0.44, open: true, axis: 'z', slammed: false, breachProgress: 0 },
   ];
   const setCompartmentDoorOpen = (id: string, open: boolean, slammed = false) => {
     const target = compartmentDoors.find((d) => d.id === id);
@@ -918,11 +940,11 @@ export function createFactoryMap(): FactoryMapData {
     [6.6, 14.2, 'boiler'],
     [22.4, 12.2, 'rmc'],
     [25.2, 6.2, 'storage'],
-    [33.2, 20.4, 'puzzle_wing'],
-    [44.8, 19.6, 'lathe'],
-    [55.2, 28.2, 'press_hall'],
-    [33.2, 26.0, 'secret_archive'],
-    [37.8, 26.0, 'secret_archive'],
+    [ex(33.2), 20.4, 'puzzle_wing'],
+    [ex(44.8), 19.6, 'lathe'],
+    [ex(55.2), 28.2, 'press_hall'],
+    [ex(33.2), 26.0, 'secret_archive'],
+    [ex(37.8), 26.0, 'secret_archive'],
   ];
 
   const notes: NoteDef[] = NOTE_TEMPLATES.map((tpl, i) => ({
@@ -1054,59 +1076,59 @@ export function createFactoryMap(): FactoryMapData {
   ];
 
   const eastPatrolPoints: GridPoint[] = [
-    { cx: 45, cz: 6 },
-    { cx: 53, cz: 6 },
-    { cx: 50, cz: 16 },
-    { cx: 44, cz: 16 },
-    { cx: 54, cz: 16 },
-    { cx: 46, cz: 24 },
-    { cx: 53, cz: 27 },
-    { cx: 50, cz: 30 },
-    { cx: 51, cz: -4 },
-    { cx: 62, cz: 8 },
-    { cx: 65, cz: 17 },
+    { cx: ex(45), cz: 6 },
+    { cx: ex(53), cz: 6 },
+    { cx: ex(50), cz: 16 },
+    { cx: ex(44), cz: 16 },
+    { cx: ex(54), cz: 16 },
+    { cx: ex(46), cz: 24 },
+    { cx: ex(53), cz: 27 },
+    { cx: ex(50), cz: 30 },
+    { cx: ex(51), cz: -4 },
+    { cx: ex(62), cz: 8 },
+    { cx: ex(65), cz: 17 },
   ];
 
   // Add hiding lockers flush against verified solid walls inside puzzle sanctuary and East/West-Wing workshops
   lockers.push(
     {
       id: 'locker_puzzle_1',
-      ...cellToWorld(30.63, 20.2),
+      ...cellToWorld(ex(30.63), 20.2),
       rotY: Math.PI / 2,
       zone: 'puzzle_wing',
       normalX: 1,
       normalZ: 0,
-      exitX: 30.63 * CELL_SIZE + 1.5,
+      exitX: ex(30.63) * CELL_SIZE + 1.5,
       exitZ: 20.2 * CELL_SIZE,
     },
     {
       id: 'locker_fitters_1',
-      ...cellToWorld(42.63, 3.0),
+      ...cellToWorld(ex(42.63), 3.0),
       rotY: Math.PI / 2,
       zone: 'fitters',
       normalX: 1,
       normalZ: 0,
-      exitX: 42.63 * CELL_SIZE + 1.5,
+      exitX: ex(42.63) * CELL_SIZE + 1.5,
       exitZ: 3.0 * CELL_SIZE,
     },
     {
       id: 'locker_lathe_1',
-      ...cellToWorld(56.37, 13.0),
+      ...cellToWorld(ex(56.37), 13.0),
       rotY: -Math.PI / 2,
       zone: 'lathe',
       normalX: -1,
       normalZ: 0,
-      exitX: 56.37 * CELL_SIZE - 1.5,
+      exitX: ex(56.37) * CELL_SIZE - 1.5,
       exitZ: 13.0 * CELL_SIZE,
     },
     {
       id: 'locker_press_1',
-      ...cellToWorld(42.63, 30.2),
+      ...cellToWorld(ex(42.63), 30.2),
       rotY: Math.PI / 2,
       zone: 'press_hall',
       normalX: 1,
       normalZ: 0,
-      exitX: 42.63 * CELL_SIZE + 1.5,
+      exitX: ex(42.63) * CELL_SIZE + 1.5,
       exitZ: 30.2 * CELL_SIZE,
     },
     {
@@ -1161,78 +1183,78 @@ export function createFactoryMap(): FactoryMapData {
     },
     {
       id: 'locker_foundry_1',
-      ...cellToWorld(72.37, 8.6),
+      ...cellToWorld(ex(72.37), 8.6),
       rotY: -Math.PI / 2,
       zone: 'foundry',
       normalX: -1,
       normalZ: 0,
-      exitX: 72.37 * CELL_SIZE - 1.5,
+      exitX: ex(72.37) * CELL_SIZE - 1.5,
       exitZ: 8.6 * CELL_SIZE,
     },
     {
       id: 'locker_tool_1',
-      ...cellToWorld(71.37, 18.0),
+      ...cellToWorld(ex(71.37), 18.0),
       rotY: -Math.PI / 2,
       zone: 'tool_crib',
       normalX: -1,
       normalZ: 0,
-      exitX: 71.37 * CELL_SIZE - 1.5,
+      exitX: ex(71.37) * CELL_SIZE - 1.5,
       exitZ: 18.0 * CELL_SIZE,
     },
   );
 
   // Add extra batteries in Puzzle Wing, East Wing, Secret Sector & all new wings
   batteries.push(
-    { id: 'bat_puzzle', ...cellToWorld(34.5, 19.8), rotY: 0.25, zone: 'puzzle_wing', collected: false },
-    { id: 'bat_fitters', ...cellToWorld(54.5, 8.8), rotY: 0.4, zone: 'fitters', collected: false },
-    { id: 'bat_lathe', ...cellToWorld(45.2, 20.2), rotY: -0.6, zone: 'lathe', collected: false },
-    { id: 'bat_press', ...cellToWorld(55.0, 29.5), rotY: 1.1, zone: 'press_hall', collected: false },
-    { id: 'bat_secret_1', ...cellToWorld(33.0, 24.8), rotY: 0.5, zone: 'secret_archive', collected: false },
-    { id: 'bat_secret_2', ...cellToWorld(38.0, 24.8), rotY: -0.7, zone: 'secret_archive', collected: false },
+    { id: 'bat_puzzle', ...cellToWorld(ex(34.5), 19.8), rotY: 0.25, zone: 'puzzle_wing', collected: false },
+    { id: 'bat_fitters', ...cellToWorld(ex(54.5), 8.8), rotY: 0.4, zone: 'fitters', collected: false },
+    { id: 'bat_lathe', ...cellToWorld(ex(45.2), 20.2), rotY: -0.6, zone: 'lathe', collected: false },
+    { id: 'bat_press', ...cellToWorld(ex(55.0), 29.5), rotY: 1.1, zone: 'press_hall', collected: false },
+    { id: 'bat_secret_1', ...cellToWorld(ex(33.0), 24.8), rotY: 0.5, zone: 'secret_archive', collected: false },
+    { id: 'bat_secret_2', ...cellToWorld(ex(38.0), 24.8), rotY: -0.7, zone: 'secret_archive', collected: false },
     { id: 'bat_comp', ...cellToWorld(-5.5, 18.8), rotY: 0.2, zone: 'compressor', collected: false },
     { id: 'bat_garage', ...cellToWorld(-5.0, 2.2), rotY: -0.4, zone: 'garage', collected: false },
     { id: 'bat_otk', ...cellToWorld(2.5, -3.5), rotY: 0.8, zone: 'otk_lab', collected: false },
     { id: 'bat_locker', ...cellToWorld(18.5, -3.5), rotY: -0.9, zone: 'locker_room', collected: false },
     { id: 'bat_canteen', ...cellToWorld(31.2, -3.4), rotY: 0.3, zone: 'canteen', collected: false },
     { id: 'bat_dispatch', ...cellToWorld(-3.2, 28.4), rotY: 1.2, zone: 'dispatch', collected: false },
-    { id: 'bat_foundry', ...cellToWorld(69.2, 3.8), rotY: -0.5, zone: 'foundry', collected: false },
-    { id: 'bat_tool', ...cellToWorld(68.2, 15.2), rotY: 0.6, zone: 'tool_crib', collected: false },
-    { id: 'bat_vent', ...cellToWorld(51.5, -5.8), rotY: 0.1, zone: 'vent_hall', collected: false },
+    { id: 'bat_foundry', ...cellToWorld(ex(69.2), 3.8), rotY: -0.5, zone: 'foundry', collected: false },
+    { id: 'bat_tool', ...cellToWorld(ex(68.2), 15.2), rotY: 0.6, zone: 'tool_crib', collected: false },
+    { id: 'bat_vent', ...cellToWorld(ex(51.5), -5.8), rotY: 0.1, zone: 'vent_hall', collected: false },
   );
 
   // Add Puzzle Wing, East Wing & Deep Descent dim pale-yellow lighting fixtures (only 3 more flickers!)
   lights.push(
     // Узел КИПиА — warm dusty yellow fluorescent sanctuary tubes
-    { ...cellToWorld(32.2, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 6.4, flickerSeed: 19.1 },
-    { ...cellToWorld(35.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xedd89e, intensity: 10.4, distance: 16.0, flickerSpeed: 11.2, flickerSeed: 19 },
-    { ...cellToWorld(38.6, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 5.1, flickerSeed: 19.7 },
-    { ...cellToWorld(33.2, 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 14.8, flickerSpeed: 13.6, flickerSeed: 20.4 },
-    { ...cellToWorld(36.8, 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.8, distance: 14.8, flickerSpeed: 8.2, flickerSeed: 20, flicker: true },
+    { ...cellToWorld(ex(32.2), 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 6.4, flickerSeed: 19.1 },
+    { ...cellToWorld(ex(35.5), 13.5), y: 6.0, kind: 'fluorescent', color: 0xedd89e, intensity: 10.4, distance: 16.0, flickerSpeed: 11.2, flickerSeed: 19 },
+    { ...cellToWorld(ex(38.6), 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.2, distance: 15.2, flickerSpeed: 5.1, flickerSeed: 19.7 },
+    { ...cellToWorld(ex(33.2), 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 14.8, flickerSpeed: 13.6, flickerSeed: 20.4 },
+    { ...cellToWorld(ex(36.8), 18.8), y: 6.0, kind: 'fluorescent', color: 0xdecb92, intensity: 8.8, distance: 14.8, flickerSpeed: 8.2, flickerSeed: 20, flicker: true },
     // Слесарный цех — evenly spaced bright workshop tubes over workbench rows
-    { ...cellToWorld(44.5, 4.2), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 10.4, flickerSeed: 21.1 },
-    { ...cellToWorld(48.0, 5.8), y: 6.1, kind: 'fluorescent', color: 0xead8a0, intensity: 9.8, distance: 15.8, flickerSpeed: 13.8, flickerSeed: 21 },
-    { ...cellToWorld(51.5, 5.8), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 6.8, flickerSeed: 21.9 },
-    { ...cellToWorld(54.4, 5.8), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 9.4, flickerSeed: 22 },
+    { ...cellToWorld(ex(44.5), 4.2), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 10.4, flickerSeed: 21.1 },
+    { ...cellToWorld(ex(48.0), 5.8), y: 6.1, kind: 'fluorescent', color: 0xead8a0, intensity: 9.8, distance: 15.8, flickerSpeed: 13.8, flickerSeed: 21 },
+    { ...cellToWorld(ex(51.5), 5.8), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 6.8, flickerSeed: 21.9 },
+    { ...cellToWorld(ex(54.4), 5.8), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 9.4, flickerSeed: 22 },
     // Токарный цех — aligned overhead bays over the central chip aisle
-    { ...cellToWorld(44.6, 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 12.2, flickerSeed: 23.1 },
-    { ...cellToWorld(47.8, 16.4), y: 6.1, kind: 'fluorescent', color: 0xedd89e, intensity: 9.8, distance: 16.0, flickerSpeed: 7.5, flickerSeed: 23, flicker: true },
-    { ...cellToWorld(51.0, 16.4), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 14.1, flickerSeed: 23.8 },
-    { ...cellToWorld(54.2, 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 5.8, flickerSeed: 24 },
+    { ...cellToWorld(ex(44.6), 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 12.2, flickerSeed: 23.1 },
+    { ...cellToWorld(ex(47.8), 16.4), y: 6.1, kind: 'fluorescent', color: 0xedd89e, intensity: 9.8, distance: 16.0, flickerSpeed: 7.5, flickerSeed: 23, flicker: true },
+    { ...cellToWorld(ex(51.0), 16.4), y: 6.1, kind: 'fluorescent', color: 0xdecb92, intensity: 8.6, distance: 15.0, flickerSpeed: 14.1, flickerSeed: 23.8 },
+    { ...cellToWorld(ex(54.2), 16.4), y: 6.1, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.0, distance: 15.2, flickerSpeed: 5.8, flickerSeed: 24 },
     // Прессово-термический зал — dramatic perimeter bays + pulsing red warning lights
-    { ...cellToWorld(46.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 9.0, distance: 15.4, flickerSpeed: 11.6, flickerSeed: 25.3 },
-    { ...cellToWorld(50.0, 27.0), y: 6.6, kind: 'substation', color: 0xf0cc7a, intensity: 12.5, distance: 17.5, flickerSpeed: 2.4, flickerSeed: 25 },
-    { ...cellToWorld(54.0, 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 8.8, distance: 15.4, flickerSpeed: 8.6, flickerSeed: 25.9, flicker: true },
-    { ...cellToWorld(50.0, 23.8), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 9.8, flickerSeed: 26.2 },
-    { ...cellToWorld(50.0, 30.2), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 10.2, flickerSeed: 26.7 },
-    { ...cellToWorld(44.5, 24.5), y: 5.9, kind: 'emergency', color: 0xe6382c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.5, flickerSeed: 26 },
-    { ...cellToWorld(55.0, 30.0), y: 5.9, kind: 'emergency', color: 0xe63c2c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.1, flickerSeed: 27 },
+    { ...cellToWorld(ex(46.0), 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 9.0, distance: 15.4, flickerSpeed: 11.6, flickerSeed: 25.3 },
+    { ...cellToWorld(ex(50.0), 27.0), y: 6.6, kind: 'substation', color: 0xf0cc7a, intensity: 12.5, distance: 17.5, flickerSpeed: 2.4, flickerSeed: 25 },
+    { ...cellToWorld(ex(54.0), 26.8), y: 6.3, kind: 'fluorescent', color: 0xe4d094, intensity: 8.8, distance: 15.4, flickerSpeed: 8.6, flickerSeed: 25.9, flicker: true },
+    { ...cellToWorld(ex(50.0), 23.8), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 9.8, flickerSeed: 26.2 },
+    { ...cellToWorld(ex(50.0), 30.2), y: 6.2, kind: 'fluorescent', color: 0xdcc88c, intensity: 7.8, distance: 14.2, flickerSpeed: 10.2, flickerSeed: 26.7 },
+    { ...cellToWorld(ex(44.5), 24.5), y: 5.9, kind: 'emergency', color: 0xe6382c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.5, flickerSeed: 26 },
+    { ...cellToWorld(ex(55.0), 30.0), y: 5.9, kind: 'emergency', color: 0xe63c2c, intensity: 9.8, distance: 15.0, flickerSpeed: 2.1, flickerSeed: 27 },
     // Шахта −2 · Глубина — crimson abyss beacons
-    { ...cellToWorld(57.4, 26.5), y: 5.2, kind: 'emergency', color: 0xe63024, intensity: 10.2, distance: 15.0, flickerSpeed: 1.9, flickerSeed: 27.6 },
-    { ...cellToWorld(59.4, 26.5), y: 5.2, kind: 'emergency', color: 0xf2362a, intensity: 11.2, distance: 15.5, flickerSpeed: 1.6, flickerSeed: 28 },
+    { ...cellToWorld(ex(57.4), 26.5), y: 5.2, kind: 'emergency', color: 0xe63024, intensity: 10.2, distance: 15.0, flickerSpeed: 1.9, flickerSeed: 27.6 },
+    { ...cellToWorld(ex(59.4), 26.5), y: 5.2, kind: 'emergency', color: 0xf2362a, intensity: 11.2, distance: 15.5, flickerSpeed: 1.6, flickerSeed: 28 },
     // Сектор-0 · Архив — cyan-amber containment tubes
-    { ...cellToWorld(35.5, 25.0), y: 5.8, kind: 'fluorescent', color: 0xe8d094, intensity: 9.2, distance: 15.0, flickerSpeed: 7.4, flickerSeed: 29.1, flicker: true },
-    { ...cellToWorld(33.2, 28.4), y: 5.4, kind: 'substation', color: 0x74d6e8, intensity: 9.5, distance: 14.8, flickerSpeed: 2.1, flickerSeed: 29.8 },
-    { ...cellToWorld(37.8, 28.4), y: 5.4, kind: 'substation', color: 0x84c8dc, intensity: 8.8, distance: 14.5, flickerSpeed: 2.6, flickerSeed: 30.2 },
+    { ...cellToWorld(ex(35.5), 25.0), y: 5.8, kind: 'fluorescent', color: 0xe8d094, intensity: 9.2, distance: 15.0, flickerSpeed: 7.4, flickerSeed: 29.1, flicker: true },
+    { ...cellToWorld(ex(33.2), 28.4), y: 5.4, kind: 'substation', color: 0x74d6e8, intensity: 9.5, distance: 14.8, flickerSpeed: 2.1, flickerSeed: 29.8 },
+    { ...cellToWorld(ex(37.8), 28.4), y: 5.4, kind: 'substation', color: 0x84c8dc, intensity: 8.8, distance: 14.5, flickerSpeed: 2.6, flickerSeed: 30.2 },
     // Компрессорная — dusty yellow fluorescent over air receivers
     { ...cellToWorld(-8.5, 13.5), y: 6.0, kind: 'fluorescent', color: 0xe6d49c, intensity: 9.6, distance: 15.8, flickerSpeed: 8.1, flickerSeed: 31.1 },
     { ...cellToWorld(-6.0, 18.0), y: 6.0, kind: 'fluorescent', color: 0xe4d298, intensity: 9.2, distance: 15.8, flickerSpeed: 6.2, flickerSeed: 31.6, flicker: true },
@@ -1252,28 +1274,28 @@ export function createFactoryMap(): FactoryMapData {
     { ...cellToWorld(-8.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xead294, intensity: 9.4, distance: 15.2, flickerSpeed: 6.1, flickerSeed: 36.2 },
     { ...cellToWorld(-3.0, 27.0), y: 5.7, kind: 'fluorescent', color: 0xe4cc8e, intensity: 8.8, distance: 15.0, flickerSpeed: 7.4, flickerSeed: 36.7 },
     // Вентиляционная — industrial tubes
-    { ...cellToWorld(49.0, -4.0), y: 6.1, kind: 'fluorescent', color: 0xe2d6a4, intensity: 9.6, distance: 15.8, flickerSpeed: 7.9, flickerSeed: 37.1 },
-    { ...cellToWorld(54.5, -4.0), y: 6.1, kind: 'fluorescent', color: 0xdcd09e, intensity: 9.0, distance: 15.5, flickerSpeed: 6.8, flickerSeed: 37.6 },
+    { ...cellToWorld(ex(49.0), -4.0), y: 6.1, kind: 'fluorescent', color: 0xe2d6a4, intensity: 9.6, distance: 15.8, flickerSpeed: 7.9, flickerSeed: 37.1 },
+    { ...cellToWorld(ex(54.5), -4.0), y: 6.1, kind: 'fluorescent', color: 0xdcd09e, intensity: 9.0, distance: 15.5, flickerSpeed: 6.8, flickerSeed: 37.6 },
     // Литейный пролёт — deep orange furnace glow + overhead tubes
-    { ...cellToWorld(65.0, 6.2), y: 4.2, kind: 'furnace', color: 0xee6e2c, intensity: 14.0, distance: 17.8, flickerSpeed: 3.1, flickerSeed: 38.1 },
-    { ...cellToWorld(61.5, 4.2), y: 6.2, kind: 'fluorescent', color: 0xe4d094, intensity: 8.6, distance: 15.2, flickerSpeed: 8.4, flickerSeed: 38.6 },
-    { ...cellToWorld(69.5, 8.6), y: 6.2, kind: 'fluorescent', color: 0xe0cc8e, intensity: 8.4, distance: 15.0, flickerSpeed: 9.2, flickerSeed: 39.0 },
+    { ...cellToWorld(ex(65.0), 6.2), y: 4.2, kind: 'furnace', color: 0xee6e2c, intensity: 14.0, distance: 17.8, flickerSpeed: 3.1, flickerSeed: 38.1 },
+    { ...cellToWorld(ex(61.5), 4.2), y: 6.2, kind: 'fluorescent', color: 0xe4d094, intensity: 8.6, distance: 15.2, flickerSpeed: 8.4, flickerSeed: 38.6 },
+    { ...cellToWorld(ex(69.5), 8.6), y: 6.2, kind: 'fluorescent', color: 0xe0cc8e, intensity: 8.4, distance: 15.0, flickerSpeed: 9.2, flickerSeed: 39.0 },
     // Инструментальная — steady shelving aisle tubes
-    { ...cellToWorld(63.0, 17.0), y: 5.9, kind: 'fluorescent', color: 0xead8a0, intensity: 9.6, distance: 15.8, flickerSpeed: 5.2, flickerSeed: 39.4 },
-    { ...cellToWorld(68.2, 17.0), y: 5.9, kind: 'fluorescent', color: 0xe4d298, intensity: 9.0, distance: 15.4, flickerSpeed: 6.9, flickerSeed: 39.9 },
+    { ...cellToWorld(ex(63.0), 17.0), y: 5.9, kind: 'fluorescent', color: 0xead8a0, intensity: 9.6, distance: 15.8, flickerSpeed: 5.2, flickerSeed: 39.4 },
+    { ...cellToWorld(ex(68.2), 17.0), y: 5.9, kind: 'fluorescent', color: 0xe4d298, intensity: 9.0, distance: 15.4, flickerSpeed: 6.9, flickerSeed: 39.9 },
   );
 
   steamVents.push(
-    { ...cellToWorld(35.5, 11.4), y: 3.6, dirX: 0, dirY: -0.2, dirZ: 1 },
-    { ...cellToWorld(45.0, 2.6), y: 3.1, dirX: 0, dirY: -0.25, dirZ: 1 },
-    { ...cellToWorld(55.4, 17.5), y: 2.8, dirX: -1, dirY: -0.1, dirZ: 0 },
-    { ...cellToWorld(53.5, 23.6), y: 3.2, dirX: -0.3, dirY: -0.2, dirZ: 1 },
+    { ...cellToWorld(ex(35.5), 11.4), y: 3.6, dirX: 0, dirY: -0.2, dirZ: 1 },
+    { ...cellToWorld(ex(45.0), 2.6), y: 3.1, dirX: 0, dirY: -0.25, dirZ: 1 },
+    { ...cellToWorld(ex(55.4), 17.5), y: 2.8, dirX: -1, dirY: -0.1, dirZ: 0 },
+    { ...cellToWorld(ex(53.5), 23.6), y: 3.2, dirX: -0.3, dirY: -0.2, dirZ: 1 },
   );
 
   sparkBoxes.push(
-    { x: 50.5 * CELL_SIZE, z: 1.5 * CELL_SIZE + 0.14, y: 2.2, rotY: 0 },
-    { x: 56.5 * CELL_SIZE - 0.14, z: 19.5 * CELL_SIZE, y: 2.1, rotY: -Math.PI / 2 },
-    { x: 45.0 * CELL_SIZE, z: 31.5 * CELL_SIZE - 0.14, y: 2.1, rotY: Math.PI },
+    { x: ex(50.5) * CELL_SIZE, z: 1.5 * CELL_SIZE + 0.14, y: 2.2, rotY: 0 },
+    { x: ex(56.5) * CELL_SIZE - 0.14, z: 19.5 * CELL_SIZE, y: 2.1, rotY: -Math.PI / 2 },
+    { x: ex(45.0) * CELL_SIZE, z: 31.5 * CELL_SIZE - 0.14, y: 2.1, rotY: Math.PI },
   );
 
   // Puzzle Wing interactive 4-valve COUPLED hydraulic manifold (scale 1..5 АТМ, target [4, 5, 2, 3]).
@@ -1281,10 +1303,10 @@ export function createFactoryMap(): FactoryMapData {
   //   V1 -> I +1, II +1, IV +1 | V2 -> II +1, III +1 | V3 -> I +1, III +1, IV +1 | V4 -> II +1, IV +1
   // Unique click solution from [1,1,1,1]: V1×1, V2×4, V3×2, V4×4 (11 clicks total).
   const puzzleValves: PuzzleValveDef[] = [
-    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(32.3, 12.1), rotY: 0, value: 1, target: 4, couplesTo: [0, 1, 3] },
-    { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(34.1, 12.1), rotY: 0, value: 1, target: 5, couplesTo: [1, 2] },
-    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(35.9, 12.1), rotY: 0, value: 1, target: 2, couplesTo: [0, 2, 3] },
-    { id: 'valve_4', label: 'Вентиль IV', ...cellToWorld(37.7, 12.1), rotY: 0, value: 1, target: 3, couplesTo: [1, 3] },
+    { id: 'valve_1', label: 'Вентиль I', ...cellToWorld(ex(32.3), 12.1), rotY: 0, value: 1, target: 4, couplesTo: [0, 1, 3] },
+    { id: 'valve_2', label: 'Вентиль II', ...cellToWorld(ex(34.1), 12.1), rotY: 0, value: 1, target: 5, couplesTo: [1, 2] },
+    { id: 'valve_3', label: 'Вентиль III', ...cellToWorld(ex(35.9), 12.1), rotY: 0, value: 1, target: 2, couplesTo: [0, 2, 3] },
+    { id: 'valve_4', label: 'Вентиль IV', ...cellToWorld(ex(37.7), 12.1), rotY: 0, value: 1, target: 3, couplesTo: [1, 3] },
   ];
   // Pure linear system over Z/R with UNIQUE solution (I=4, II=5, III=2, IV=3):
   //   I + II = 9 | II − IV = 2 | I + III = 6 | III + IV = 5
@@ -1295,7 +1317,7 @@ export function createFactoryMap(): FactoryMapData {
       valveRoman: 'I+II',
       value: 4,
       formula: 'I + II = 9 АТМ',
-      x: 30.5 * CELL_SIZE + 0.24,
+      x: ex(30.5) * CELL_SIZE + 0.24,
       z: 13.0 * CELL_SIZE,
       rotY: Math.PI / 2,
       found: false,
@@ -1306,7 +1328,7 @@ export function createFactoryMap(): FactoryMapData {
       valveRoman: 'II−IV',
       value: 5,
       formula: 'II − IV = 2 АТМ',
-      x: 33.0 * CELL_SIZE,
+      x: ex(33.0) * CELL_SIZE,
       z: 21.5 * CELL_SIZE - 0.24,
       rotY: Math.PI,
       found: false,
@@ -1317,7 +1339,7 @@ export function createFactoryMap(): FactoryMapData {
       valveRoman: 'I+III',
       value: 2,
       formula: 'I + III = 6 АТМ',
-      x: 38.0 * CELL_SIZE,
+      x: ex(38.0) * CELL_SIZE,
       z: 21.5 * CELL_SIZE - 0.24,
       rotY: Math.PI,
       found: false,
@@ -1328,24 +1350,24 @@ export function createFactoryMap(): FactoryMapData {
       valveRoman: 'III+IV',
       value: 3,
       formula: 'III + IV = 5 АТМ',
-      x: 40.5 * CELL_SIZE - 0.24,
+      x: ex(40.5) * CELL_SIZE - 0.24,
       z: 20.0 * CELL_SIZE,
       rotY: -Math.PI / 2,
       found: false,
     },
   ];
-  const puzzleReset = { ...cellToWorld(31.2, 12.2), rotY: 0 };
-  const puzzleConfirm = { ...cellToWorld(38.9, 13.7), rotY: -Math.PI / 2 };
-  const puzzleGear = { ...cellToWorld(39.4, 12.2), collected: false };
-  const puzzleMechanism = cellToWorld(39.8, 18.0);
+  const puzzleReset = { ...cellToWorld(ex(31.2), 12.2), rotY: 0 };
+  const puzzleConfirm = { ...cellToWorld(ex(38.9), 13.7), rotY: -Math.PI / 2 };
+  const puzzleGear = { ...cellToWorld(ex(39.4), 12.2), collected: false };
+  const puzzleMechanism = cellToWorld(ex(39.8), 18.0);
   // Secret Sector-0 switch tucked in SE corner of Узел КИПиА (clear of clue_3 at 37.8,21.5 and clue_4 at 40.5,20.2)
   const secretSwitch = {
-    x: 39.4 * CELL_SIZE,
+    x: ex(39.4) * CELL_SIZE,
     z: 21.5 * CELL_SIZE - 0.36,
     rotY: Math.PI,
     activated: false,
   };
-  const secretDisk = { ...cellToWorld(35.5, 28.8), collected: false };
+  const secretDisk = { ...cellToWorld(ex(35.5), 28.8), collected: false };
 
   // 3 East Wing Thermal Breakers / Relays that must be reset BEFORE collecting press parts!
   const relays: WorkshopRelayDef[] = [
@@ -1355,7 +1377,7 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Тепловое реле Р-С (Слесарный цех)',
       zoneName: 'Слесарный цех',
       zone: 'fitters',
-      x: 45.0 * CELL_SIZE,
+      x: ex(45.0) * CELL_SIZE,
       z: 1.5 * CELL_SIZE + 0.52,
       rotY: 0,
       active: false,
@@ -1366,7 +1388,7 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Тепловое реле Р-Т (Токарный цех)',
       zoneName: 'Токарный цех',
       zone: 'lathe',
-      x: 51.0 * CELL_SIZE,
+      x: ex(51.0) * CELL_SIZE,
       z: 11.5 * CELL_SIZE + 0.52,
       rotY: 0,
       active: false,
@@ -1377,7 +1399,7 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Тепловое реле Р-П (Прессовый зал)',
       zoneName: 'Прессово-термический зал',
       zone: 'press_hall',
-      x: 51.0 * CELL_SIZE,
+      x: ex(51.0) * CELL_SIZE,
       z: 31.5 * CELL_SIZE - 0.52,
       rotY: Math.PI,
       active: false,
@@ -1392,7 +1414,7 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Конденсатор К-400 (Слесарный цех)',
       zoneName: 'Слесарный цех',
       zone: 'fitters',
-      ...cellToWorld(54.2, 4.0),
+      ...cellToWorld(ex(54.2), 4.0),
       rotY: -0.6,
       collected: false,
     },
@@ -1402,7 +1424,7 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Вал-электрод (Токарный цех)',
       zoneName: 'Токарный цех',
       zone: 'lathe',
-      ...cellToWorld(53.8, 19.6),
+      ...cellToWorld(ex(53.8), 19.6),
       rotY: 0.35,
       collected: false,
     },
@@ -1412,16 +1434,16 @@ export function createFactoryMap(): FactoryMapData {
       label: 'Клапан перегрузки (Прессовый зал)',
       zoneName: 'Прессово-термический зал',
       zone: 'press_hall',
-      ...cellToWorld(54.8, 24.4),
+      ...cellToWorld(ex(54.8), 24.4),
       rotY: -1.1,
       collected: false,
     },
   ];
 
   // Centerpiece HV Electro-Press «ЭП-13» & control console (clean unobstructed sightline!)
-  const pressPos = cellToWorld(50.0, 27.0);
-  const pressConsolePos = cellToWorld(45.2, 27.0);
-  const descentTarget = cellToWorld(59.4, 26.5);
+  const pressPos = cellToWorld(ex(50.0), 27.0);
+  const pressConsolePos = cellToWorld(ex(45.2), 27.0);
+  const descentTarget = cellToWorld(ex(59.4), 26.5);
 
   return {
     width: MAP_W,
@@ -1445,8 +1467,8 @@ export function createFactoryMap(): FactoryMapData {
     },
     descentTarget,
     descentZone: {
-      minX: 57.6 * CELL_SIZE,
-      maxX: 60.8 * CELL_SIZE,
+      minX: ex(57.6) * CELL_SIZE,
+      maxX: ex(60.8) * CELL_SIZE,
       minZ: 25.0 * CELL_SIZE,
       maxZ: 28.4 * CELL_SIZE,
     },
@@ -1495,7 +1517,7 @@ export function createFactoryMap(): FactoryMapData {
         id: 'tape_4',
         ...TAPE_TEMPLATES[3],
         zone: 'puzzle_wing',
-        ...cellToWorld(37.8, 19.5),
+        ...cellToWorld(ex(37.8), 19.5),
         rotY: -Math.PI * 0.75,
         played: false,
       },
@@ -1503,7 +1525,7 @@ export function createFactoryMap(): FactoryMapData {
         id: 'tape_5',
         ...TAPE_TEMPLATES[4],
         zone: 'fitters',
-        ...cellToWorld(50.2, 4.2),
+        ...cellToWorld(ex(50.2), 4.2),
         rotY: 0.15,
         played: false,
       },
@@ -1511,7 +1533,7 @@ export function createFactoryMap(): FactoryMapData {
         id: 'tape_6',
         ...TAPE_TEMPLATES[5],
         zone: 'press_hall',
-        ...cellToWorld(55.2, 26.5),
+        ...cellToWorld(ex(55.2), 26.5),
         rotY: -Math.PI / 2,
         played: false,
       },
@@ -1536,23 +1558,23 @@ export function createFactoryMap(): FactoryMapData {
       // РМЦ (near repair benches & utility cabinet)
       { id: 'bolt_rmc_1', ...cellToWorld(26.4, 12.6), rotY: -0.55, zone: 'rmc', collected: false, count: 2 },
       // Узел КИПиА (near valves & safe crates)
-      { id: 'bolt_puzzle_1', ...cellToWorld(34.6, 19.6), rotY: 0.2, zone: 'puzzle_wing', collected: false, count: 2 },
+      { id: 'bolt_puzzle_1', ...cellToWorld(ex(34.6), 19.6), rotY: 0.2, zone: 'puzzle_wing', collected: false, count: 2 },
       // Слесарный цех (near fitter benches & racks)
-      { id: 'bolt_fitters_1', ...cellToWorld(46.2, 7.6), rotY: 1.1, zone: 'fitters', collected: false, count: 2 },
+      { id: 'bolt_fitters_1', ...cellToWorld(ex(46.2), 7.6), rotY: 1.1, zone: 'fitters', collected: false, count: 2 },
       // Токарный цех (near lathes & tool cart)
-      { id: 'bolt_lathe_1', ...cellToWorld(48.8, 14.0), rotY: -0.3, zone: 'lathe', collected: false, count: 2 },
+      { id: 'bolt_lathe_1', ...cellToWorld(ex(48.8), 14.0), rotY: -0.3, zone: 'lathe', collected: false, count: 2 },
       // Прессово-термический зал (beside console & press crates for boss distraction)
-      { id: 'bolt_press_1', ...cellToWorld(49.2, 25.0), rotY: 0.65, zone: 'press_hall', collected: false, count: 2 },
-      { id: 'bolt_press_2', ...cellToWorld(53.4, 28.9), rotY: -0.9, zone: 'press_hall', collected: false, count: 2 },
+      { id: 'bolt_press_1', ...cellToWorld(ex(49.2), 25.0), rotY: 0.65, zone: 'press_hall', collected: false, count: 2 },
+      { id: 'bolt_press_2', ...cellToWorld(ex(53.4), 28.9), rotY: -0.9, zone: 'press_hall', collected: false, count: 2 },
       // Сектор-0 · Архив (bonus stash)
-      { id: 'bolt_secret_1', ...cellToWorld(36.9, 27.6), rotY: 0.3, zone: 'secret_archive', collected: false, count: 3 },
+      { id: 'bolt_secret_1', ...cellToWorld(ex(36.9), 27.6), rotY: 0.3, zone: 'secret_archive', collected: false, count: 3 },
       // New West & East Wing bolt pickups
       { id: 'bolt_comp_1', ...cellToWorld(-6.0, 13.0), rotY: 0.4, zone: 'compressor', collected: false, count: 2 },
       { id: 'bolt_garage_1', ...cellToWorld(-4.6, 6.8), rotY: -0.5, zone: 'garage', collected: false, count: 2 },
       { id: 'bolt_otk_1', ...cellToWorld(-4.8, -6.2), rotY: 0.9, zone: 'otk_lab', collected: false, count: 2 },
       { id: 'bolt_canteen_1', ...cellToWorld(28.0, -3.5), rotY: 0.2, zone: 'canteen', collected: false, count: 1 },
-      { id: 'bolt_foundry_1', ...cellToWorld(61.5, 9.2), rotY: -0.8, zone: 'foundry', collected: false, count: 2 },
-      { id: 'bolt_tool_1', ...cellToWorld(64.8, 19.6), rotY: 0.5, zone: 'tool_crib', collected: false, count: 2 },
+      { id: 'bolt_foundry_1', ...cellToWorld(ex(61.5), 9.2), rotY: -0.8, zone: 'foundry', collected: false, count: 2 },
+      { id: 'bolt_tool_1', ...cellToWorld(ex(64.8), 19.6), rotY: 0.5, zone: 'tool_crib', collected: false, count: 2 },
     ],
     notes,
     lights,

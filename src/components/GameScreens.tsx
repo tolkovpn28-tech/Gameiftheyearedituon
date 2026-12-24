@@ -1873,22 +1873,36 @@ export function GameScreens({
             100% { transform: translateY(-100%); }
           }
           @keyframes factoryArcPulse {
-            0%, 100% { opacity: 0.14; }
-            45% { opacity: 0.42; }
-            52% { opacity: 0.18; }
+            0%, 100% { opacity: 0.14; transform: scale(0.96); }
+            45% { opacity: 0.48; transform: scale(1.04); }
+            52% { opacity: 0.18; transform: scale(0.98); }
           }
           @keyframes factoryScanMove {
             0% { transform: translateY(-100%); }
             100% { transform: translateY(100vh); }
           }
+          @keyframes factoryDawnDrift {
+            0%, 100% { opacity: 0.65; transform: translateX(-3%) scale(1.0); }
+            50% { opacity: 1; transform: translateX(3%) scale(1.06); }
+          }
+          @keyframes factoryDepthDrop {
+            0% { transform: translateY(0%); }
+            100% { transform: translateY(-28%); }
+          }
           .factory-credits-track {
             animation: factoryCreditsRoll 28s linear forwards;
           }
           .ending-arc-pulse {
-            animation: factoryArcPulse 2.4s ease-in-out infinite;
+            animation: factoryArcPulse 2.1s ease-in-out infinite;
           }
           .ending-scan-beam {
-            animation: factoryScanMove 6.5s linear infinite;
+            animation: factoryScanMove 5.8s linear infinite;
+          }
+          .ending-dawn-rays {
+            animation: factoryDawnDrift 8s ease-in-out infinite;
+          }
+          .ending-depth-drop {
+            animation: factoryDepthDrop 12s linear infinite;
           }
         `}</style>
 
@@ -1896,10 +1910,10 @@ export function GameScreens({
         {isGate && (
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-0"
+            className="pointer-events-none fixed inset-0 z-0 ending-dawn-rays"
             style={{
               background:
-                'radial-gradient(ellipse 75% 42% at 50% 108%, rgba(111,227,156,0.22) 0%, rgba(111,227,156,0) 70%), repeating-linear-gradient(108deg, transparent 0px, transparent 36px, rgba(160,235,190,0.04) 37px)',
+                'radial-gradient(ellipse 80% 48% at 50% 106%, rgba(111,227,156,0.28) 0%, rgba(111,227,156,0) 70%), repeating-linear-gradient(108deg, transparent 0px, transparent 34px, rgba(160,235,190,0.06) 36px)',
             }}
           />
         )}
@@ -1908,10 +1922,10 @@ export function GameScreens({
             <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 crt-scanlines opacity-35" />
             <div
               aria-hidden="true"
-              className="pointer-events-none fixed inset-x-0 top-0 h-20 z-0 ending-scan-beam"
+              className="pointer-events-none fixed inset-x-0 top-0 h-24 z-0 ending-scan-beam"
               style={{
                 background:
-                  'linear-gradient(to bottom, transparent 0%, rgba(104,184,201,0.16) 50%, transparent 100%)',
+                  'linear-gradient(to bottom, transparent 0%, rgba(104,184,201,0.22) 50%, transparent 100%)',
               }}
             />
           </>
@@ -1922,26 +1936,30 @@ export function GameScreens({
             className="pointer-events-none fixed inset-0 z-0 ending-arc-pulse"
             style={{
               background:
-                'radial-gradient(circle at 50% 58%, rgba(240,162,58,0.42) 0%, rgba(212,73,59,0.2) 34%, transparent 68%)',
+                'radial-gradient(circle at 50% 58%, rgba(240,162,58,0.46) 0%, rgba(212,73,59,0.24) 34%, transparent 68%)',
             }}
           />
         )}
         {!isGate && !isSecret && !isOverload && (
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-0 flex items-center justify-between px-4 sm:px-10 opacity-30 font-mono-num text-[10px] text-[#d4493b]"
+            className="pointer-events-none fixed inset-0 z-0 flex items-center justify-between px-4 sm:px-10 opacity-35 font-mono-num text-[10px] text-[#d4493b]"
           >
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-6 ending-depth-drop">
               <span>−12 м</span>
               <span>−24 м</span>
               <span>−36 м</span>
-              <span>−42 м</span>
+              <span>−48 м</span>
+              <span>−60 м</span>
+              <span>−72 м</span>
             </div>
-            <div className="flex flex-col gap-6 items-end">
+            <div className="flex flex-col gap-6 items-end ending-depth-drop">
               <span>ШАХТА −2</span>
               <span>ОЗОН 4°C</span>
               <span>СВЯЗЬ НЕТ</span>
               <span>ГЛУБИНА</span>
+              <span>СМЕНА 13</span>
+              <span>ДНО</span>
             </div>
           </div>
         )}

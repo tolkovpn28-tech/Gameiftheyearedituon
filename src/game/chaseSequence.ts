@@ -3,13 +3,29 @@ import type { FactoryMaterialLibrary } from './materials';
 import { createWallSignTexture } from './signTextures';
 import type { CutsceneFrame } from './types';
 
+import { CHASE_CENTER_Z, CHASE_START_X, CHASE_TUNNEL_LEN } from './factoryMap';
+
 export const CHASE_DURATION = 30.0;
-export const CHASE_ORIGIN_X = -220;
-const TUNNEL_LEN = 136;
+export const CHASE_ORIGIN_X = CHASE_START_X;
+export const CHASE_EXIT_DOOR_LOCAL_Z = CHASE_TUNNEL_LEN; // 116.0m -> exact match to door_chase_in.x (230.0m)!
+export const CHASE_SHUTTER_LOCAL_Z = 94; // Dramatic dropping shutter 22m before Узел КИПиА!
+const TUNNEL_LEN = CHASE_TUNNEL_LEN + 4.0; // 120.0m (connects flush into Узел КИПиА vestibule at x=234m!)
 const TUNNEL_W = 5.4;
 const TUNNEL_H = 4.6;
-const EXIT_DOOR_Z = 122;
-const SHUTTER_Z = 56;
+const EXIT_DOOR_Z = CHASE_EXIT_DOOR_LOCAL_Z;
+const SHUTTER_Z = CHASE_SHUTTER_LOCAL_Z;
+
+export const CHASE_QTE_STATIONS: Array<{
+  id: 'steam' | 'bolt' | 'shutter';
+  label: string;
+  triggerMinX: number;
+  triggerMaxX: number;
+  fxLocalZ: number;
+}> = [
+  { id: 'steam', label: 'Сбросить пар', triggerMinX: CHASE_START_X + 26, triggerMaxX: CHASE_START_X + 46, fxLocalZ: 36 },
+  { id: 'bolt', label: 'Бросить болт', triggerMinX: CHASE_START_X + 56, triggerMaxX: CHASE_START_X + 76, fxLocalZ: 66 },
+  { id: 'shutter', label: 'Сбить затвор', triggerMinX: CHASE_START_X + 82, triggerMaxX: CHASE_START_X + 101, fxLocalZ: SHUTTER_Z },
+];
 
 export interface ChaseTunnelRig {
   root: THREE.Group;
@@ -83,8 +99,11 @@ function formatChaseTimecode(t: number): string {
 
 export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   const root = new THREE.Group();
-  root.position.set(CHASE_ORIGIN_X, 0, 0);
-  root.visible = false;
+  // Embedded physically in the real factory corridor between РМЦ (x=114m) and Узел КИПиА (x=230m).
+  // Rotating +PI/2 around Y maps local +Z directly to world +X (straight east sprint!).
+  root.position.set(CHASE_START_X, 0, CHASE_CENTER_Z);
+  root.rotation.y = Math.PI / 2;
+  root.visible = true;
 
   const geometries: THREE.BufferGeometry[] = [];
   const localMaterials: THREE.Material[] = [];
@@ -98,47 +117,62 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     return m;
   };
 
-  // Floor slab + recessed hazard edge curbing + center walkway grate (distinct Y offsets -> zero z-fighting!)
+  // Floor slab raised slightly above y=0 factory floor to avoid z-fighting + center diamond walkway + hazard curbing
   const floorGeo = trackGeo(new THREE.PlaneGeometry(TUNNEL_W + 0.8, TUNNEL_LEN));
   const floor = new THREE.Mesh(floorGeo, mats.floor);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, 0, TUNNEL_LEN * 0.5);
+  floor.position.set(0, 0.015, TUNNEL_LEN * 0.5);
   root.add(floor);
 
-  const grateGeo = trackGeo(new THREE.BoxGeometry(2.05, 0.04, TUNNEL_LEN - 4));
+  const grateGeo = trackGeo(new THREE.BoxGeometry(2.05, 0.04, TUNNEL_LEN - 2));
   const grate = new THREE.Mesh(grateGeo, mats.diamondPlate);
-  grate.position.set(0, 0.02, TUNNEL_LEN * 0.5);
+  grate.position.set(0, 0.032, TUNNEL_LEN * 0.5);
   root.add(grate);
 
   const curbGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.14, TUNNEL_LEN));
   for (const sx of [-1, 1]) {
     const curb = new THREE.Mesh(curbGeo, mats.hazard);
-    curb.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.07, TUNNEL_LEN * 0.5);
+    curb.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.08, TUNNEL_LEN * 0.5);
     root.add(curb);
   }
 
-  // Side concrete walls & heavy industrial ceiling
-  const wallGeo = trackGeo(new THREE.BoxGeometry(0.4, TUNNEL_H, TUNNEL_LEN));
+  // Side concrete walls & heavy industrial ceiling (outer flanges bridge neatly to 8m carved corridor width)
+  const wallGeo = trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, TUNNEL_LEN));
   for (const sx of [-1, 1]) {
     const wall = new THREE.Mesh(wallGeo, sx < 0 ? mats.wallConcrete : mats.wallTeal);
-    wall.position.set(sx * (TUNNEL_W * 0.5 + 0.2), TUNNEL_H * 0.5, TUNNEL_LEN * 0.5);
+    wall.position.set(sx * (TUNNEL_W * 0.5 + 0.7), TUNNEL_H * 0.5, TUNNEL_LEN * 0.5);
     root.add(wall);
   }
 
-  const ceilGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 0.8, 0.4, TUNNEL_LEN));
+  const ceilGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.8, 0.45, TUNNEL_LEN));
   const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
-  ceil.position.set(0, TUNNEL_H + 0.2, TUNNEL_LEN * 0.5);
+  ceil.position.set(0, TUNNEL_H + 0.22, TUNNEL_LEN * 0.5);
   root.add(ceil);
 
-  // Back wall closing off tunnel start
-  const capGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 0.8, TUNNEL_H + 0.4, 0.5));
-  const startCap = new THREE.Mesh(capGeo, mats.wallConcrete);
-  startCap.position.set(0, TUNNEL_H * 0.5, -0.25);
-  root.add(startCap);
-
-  const endCap = new THREE.Mesh(capGeo, mats.wallConcrete);
-  endCap.position.set(0, TUNNEL_H * 0.5, TUNNEL_LEN + 0.25);
-  root.add(endCap);
+  // Entry overhead steel header framing the transition from РМЦ straight into the long chase tunnel
+  const entryHeader = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.6, 1.8, 0.55)),
+    mats.steelDark,
+  );
+  entryHeader.position.set(0, TUNNEL_H + 0.85, 0.2);
+  root.add(entryHeader);
+  const entrySignTex = createWallSignTexture('ТУННЕЛЬ ПЕРЕХОДА', '#f0a040', 'УЗЕЛ КИПиА · 116 м →', 'none');
+  signTextures.push(entrySignTex);
+  const entrySign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(3.2, 0.7)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: entrySignTex,
+        emissive: 0x6a3b14,
+        emissiveMap: entrySignTex,
+        emissiveIntensity: 0.72,
+        roughness: 0.55,
+      }),
+    ),
+  );
+  entrySign.position.set(0, TUNNEL_H - 0.35, -0.05);
+  entrySign.rotation.y = Math.PI;
+  root.add(entrySign);
 
   // Steel rib arches + overhead pipes + cable trays every 4.5m for roaring parallax speed sense!
   const ribCount = Math.floor(TUNNEL_LEN / 4.5);
@@ -198,22 +232,44 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   brokenGrateR.rotation.z = -1.05;
   root.add(brokenGrateR);
 
-  // Red emergency cage strobes & pooled point lights down the gallery
+  // Red emergency cage strobes + additive floor glow pools (zero permanent PointLights -> zero global shader bloat!)
   const strobeMats: THREE.MeshStandardMaterial[] = [];
   const strobeLights: THREE.PointLight[] = [];
   const cageGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.22, 0.62));
   const bulbGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.12, 0.5));
-  for (let z = 9; z <= EXIT_DOOR_Z + 8; z += 13.5) {
+  const poolGeo = trackGeo(new THREE.PlaneGeometry(4.8, 6.4));
+  const redPoolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: mats.softParticleTex,
+      color: 0xff2b1f,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const greenPoolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: mats.softParticleTex,
+      color: 0x4de088,
+      transparent: true,
+      opacity: 0.26,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const stripGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.18, 2.4));
+  for (let z = 9; z <= EXIT_DOOR_Z + 3; z += 11.5) {
     const cage = new THREE.Mesh(cageGeo, mats.steelDark);
     cage.position.set(0, TUNNEL_H - 0.22, z);
     root.add(cage);
 
-    const isRefuge = z > EXIT_DOOR_Z;
+    const isRefuge = z >= EXIT_DOOR_Z - 2;
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
         color: isRefuge ? 0x628068 : 0x5c1814,
         emissive: isRefuge ? 0x4de088 : 0xff2218,
-        emissiveIntensity: isRefuge ? 1.6 : 2.1,
+        emissiveIntensity: isRefuge ? 2.1 : 2.5,
         roughness: 0.35,
       }),
     );
@@ -222,10 +278,16 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     root.add(bulb);
     strobeMats.push(mat);
 
-    const pl = new THREE.PointLight(isRefuge ? 0x6ae89e : 0xff2b1f, isRefuge ? 14 : 18, 22, 1.6);
-    pl.position.set(0, TUNNEL_H - 0.65, z);
-    root.add(pl);
-    strobeLights.push(pl);
+    // Side emergency glow strips + floor additive light wash for crisp Poppy Playtime contrast
+    for (const sx of [-1, 1]) {
+      const strip = new THREE.Mesh(stripGeo, mat);
+      strip.position.set(sx * (TUNNEL_W * 0.5 - 0.05), 1.35, z);
+      root.add(strip);
+    }
+    const pool = new THREE.Mesh(poolGeo, isRefuge ? greenPoolMat : redPoolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(0, 0.055, z);
+    root.add(pool);
   }
 
   // Floor puddle strips reflecting emergency strobe light
@@ -286,9 +348,9 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
 
   // Distance countdown signs to the blast door so the sprint feels urgent and readable
   const distSigns: Array<[number, string, string, string]> = [
-    [32, '← ШЛЮЗ 90 м', '#ff9d3b', 'БЕГИ'],
-    [68, 'ШЛЮЗ 54 м →', '#ff6430', 'АВАРИЙНЫЙ ВЫХОД'],
-    [96, '← ШЛЮЗ 26 м', '#ff3b28', 'УСКОРЬСЯ'],
+    [28, 'ШЛЮЗ 88 м →', '#ff9d3b', 'БЕГИ'],
+    [60, 'ШЛЮЗ 56 м →', '#ff6430', 'АВАРИЙНЫЙ ВЫХОД'],
+    [88, 'ШЛЮЗ 28 м →', '#ff3b28', 'УСКОРЬСЯ'],
   ];
   for (const [sz, title, color, sub] of distSigns) {
     const tex = createWallSignTexture(title, color, sub, 'none');
@@ -308,9 +370,9 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     root.add(sign);
   }
 
-  // Maintenance shutter #1 at z=56 (Sanya slides underneath!)
+  // Maintenance shutter #1 near exit (drops dynamically as Sanya sprints past!)
   const shutterPanel = new THREE.Group();
-  shutterPanel.position.set(0, 3.6, SHUTTER_Z);
+  shutterPanel.position.set(0, 4.9, SHUTTER_Z);
   const shSlab = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.1, 2.8, 0.32)),
     mats.steelRusted,
@@ -426,11 +488,11 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   );
   const steamGeo = trackGeo(new THREE.PlaneGeometry(3.4, 2.8));
   [
-    { z: 42, side: -1 },
-    { z: 54, side: 1 },
-    { z: 78, side: 1 },
-    { z: 102, side: -1 },
-    { z: 118, side: 1 },
+    { z: 36, side: -1 },
+    { z: 52, side: 1 },
+    { z: 74, side: 1 },
+    { z: 92, side: -1 },
+    { z: 110, side: 1 },
   ].forEach((sp, idx) => {
     for (let k = 0; k < 3; k++) {
       const m = new THREE.Mesh(steamGeo, steamMat);

@@ -88,7 +88,7 @@ export function PWAInstallButton() {
           onClick={() => setShowGuide(false)}
         >
           <div
-            className="w-full max-w-md p-6 border border-[#c99d57]/40 text-[#ece7dc] flex flex-col gap-3"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 border border-[#c99d57]/40 text-[#ece7dc] flex flex-col gap-3"
             style={{ backgroundColor: 'rgba(10, 14, 18, 0.96)', borderRadius: '2px' }}
             onClick={(e) => e.stopPropagation()}
           >

@@ -246,7 +246,7 @@ export function GameScreens({
 
     return (
       <div
-        className="relative flex flex-col w-full max-w-lg max-h-[86vh] border shadow-2xl overflow-hidden"
+        className="relative flex flex-col w-full max-w-lg max-h-[90dvh] border shadow-2xl overflow-hidden"
         style={{
           backgroundColor: 'rgba(9, 12, 15, 0.97)',
           borderColor: uiSkin.border,
@@ -871,7 +871,7 @@ export function GameScreens({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden"
+        className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col border shadow-2xl overflow-hidden"
         style={{
           backgroundColor: 'rgba(8, 12, 10, 0.97)',
           borderColor: 'rgba(126, 224, 122, 0.34)',
@@ -1005,7 +1005,7 @@ export function GameScreens({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-3xl max-h-[88vh] flex flex-col border shadow-2xl overflow-hidden"
+          className="relative w-full max-w-3xl max-h-[92dvh] flex flex-col border shadow-2xl overflow-hidden"
           style={{
             backgroundColor: 'rgba(8, 12, 14, 0.98)',
             borderColor: 'rgba(104, 184, 201, 0.38)',
@@ -1249,8 +1249,8 @@ export function GameScreens({
             {renderSettingsPanel()}
           </div>
         ) : (
-          <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,380px)] h-full max-h-[580px] w-full max-w-md py-2 sm:py-4 my-auto">
-            <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c]">
+          <div className="relative z-10 flex flex-col justify-between min-h-[min(100%,380px)] h-full max-h-[580px] [@media(max-height:520px)]:min-h-0 [@media(max-height:520px)]:h-auto [@media(max-height:520px)]:max-w-3xl [@media(max-height:520px)]:gap-2.5 w-full max-w-md py-2 sm:py-4 [@media(max-height:520px)]:py-1 my-auto">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8f969c] [@media(max-height:520px)]:text-[11px]">
               <img
                 src={UI_ASSETS.signRadiation}
                 alt=""
@@ -1277,37 +1277,40 @@ export function GameScreens({
               <span>Ночная смена</span>
             </div>
 
-            <div className="flex flex-col gap-4 my-auto">
-              <div className="flex flex-col gap-1">
-                <h1
-                  className="font-display leading-[0.95] text-[#eee6da] tracking-tight"
-                  style={{
-                    fontSize: 'clamp(2.6rem, min(7vw, 12vh), 5.1rem)',
-                    textWrap: 'balance',
-                    textShadow: '0 4px 24px rgba(0,0,0,0.72)',
-                  }}
-                >
-                  Завод №13
-                </h1>
-                <p
-                  className="font-display text-lg sm:text-2xl tracking-wide"
-                  style={{ color: uiSkin.accent }}
-                >
-                  Денис: Последняя смена
+            <div className="flex flex-col [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-cols-[minmax(0,1fr)_minmax(0,260px)] [@media(max-height:520px)]:items-center gap-4 [@media(max-height:520px)]:gap-6 my-auto">
+              <div className="flex flex-col gap-3 [@media(max-height:520px)]:gap-2">
+                <div className="flex flex-col gap-1">
+                  <h1
+                    className="font-display leading-[0.95] text-[#eee6da] tracking-tight"
+                    style={{
+                      fontSize: 'clamp(2.3rem, min(7vw, 12vh), 5.1rem)',
+                      textWrap: 'balance',
+                      textShadow: '0 4px 24px rgba(0,0,0,0.72)',
+                    }}
+                  >
+                    Завод №13
+                  </h1>
+                  <p
+                    className="font-display text-lg sm:text-2xl [@media(max-height:520px)]:text-lg tracking-wide"
+                    style={{ color: uiSkin.accent }}
+                  >
+                    Денис: Последняя смена
+                  </p>
+                  <div
+                    className="w-24 h-[1px] mt-1.5"
+                    style={{ backgroundColor: `${uiSkin.accent}a6` }}
+                  />
+                </div>
+
+                <p className="text-sm [@media(max-height:520px)]:text-xs text-[#aeb4b9] leading-relaxed max-w-sm">
+                  Связь с ночной бригадой оборвалась. Проходная заперта изнутри —
+                  дойди до конца смены и узнай, что скрывает Шахта −2.
                 </p>
-                <div
-                  className="w-24 h-[1px] mt-2"
-                  style={{ backgroundColor: `${uiSkin.accent}a6` }}
-                />
               </div>
 
-              <p className="text-sm text-[#aeb4b9] leading-relaxed max-w-sm">
-                Связь с ночной бригадой оборвалась. Проходная заперта изнутри —
-                дойди до конца смены и узнай, что скрывает Шахта −2.
-              </p>
-
-              {/* Stacked PSX horror menu buttons backed by active SkinXX banner */}
-              <nav aria-label="Главное меню" className="flex flex-col gap-2 pt-1 max-w-[280px]">
+              <div className="flex flex-col gap-3 [@media(max-height:520px)]:gap-2">
+                {/* Stacked PSX horror menu buttons backed by active SkinXX banner */}
+                <nav aria-label="Главное меню" className="flex flex-col gap-2 [@media(max-height:520px)]:gap-1.5 pt-1 [@media(max-height:520px)]:pt-0 max-w-[280px] [@media(max-height:520px)]:max-w-none">
                 {hud.hasSave && !activeChallenges.ironman && (
                   <PsxMenuButton
                     skin={uiSkin}
@@ -1400,9 +1403,10 @@ export function GameScreens({
                   </span>
                 )}
               </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 text-xs text-[#8f969c] border-t border-[#e6ddd0]/12">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-4 [@media(max-height:520px)]:pt-2 text-xs [@media(max-height:520px)]:text-[11px] text-[#8f969c] border-t border-[#e6ddd0]/12">
               <span className="font-mono-num">Записки {hud.notesRead}/{hud.notesTotal}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num" style={{ color: uiSkin.accent }}>
@@ -1432,7 +1436,7 @@ export function GameScreens({
 
         {/* Interactive corner CRT monitors opening shift briefing & settings */}
         {!showSettings && !showBriefing && (
-          <div className="hidden lg:flex items-end gap-5 fixed bottom-6 right-8 z-10">
+          <div className="hidden lg:flex [@media(max-height:520px)]:!hidden items-end gap-5 fixed bottom-6 right-8 z-10">
             <button
               type="button"
               onClick={() => {

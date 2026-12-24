@@ -172,7 +172,7 @@ export function GameHud({
         )}
 
         <div
-          className="relative z-10 h-[12vh] min-h-[48px] w-full flex items-start justify-between"
+          className="relative z-10 h-[12dvh] min-h-[48px] w-full flex items-start justify-between"
           style={{
             paddingTop: 'max(1rem, env(safe-area-inset-top))',
             paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
@@ -201,7 +201,7 @@ export function GameHud({
         </div>
 
         <div
-          className="relative z-10 h-[18vh] min-h-[76px] w-full flex flex-col items-center justify-end gap-3 px-6 sm:px-12 pb-5 sm:pb-7"
+          className="relative z-10 h-[18dvh] min-h-[76px] w-full flex flex-col items-center justify-end gap-3 px-6 sm:px-12 pb-5 sm:pb-7"
           style={{
             background: isTransform
               ? 'linear-gradient(to top, rgba(16,4,4,0.94) 0%, rgba(16,4,4,0) 100%)'
@@ -475,7 +475,7 @@ export function GameHud({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45"
+              className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[88dvh] overflow-y-auto border border-[#8f7f62]/45"
             >
               <div className="border border-[#1c1814]/15 p-4 sm:p-5">
                 <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">
@@ -1275,7 +1275,7 @@ export function GameHud({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45"
+            className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[88dvh] overflow-y-auto border border-[#8f7f62]/45"
           >
             <div className="border border-[#1c1814]/15 p-4 sm:p-5">
               <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">

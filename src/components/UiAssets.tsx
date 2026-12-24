@@ -352,27 +352,34 @@ export function CrtLoadingMonitor({ ready, progress, phaseText }: CrtLoadingMoni
   const filledCount = ready ? totalSegments : Math.max(1, Math.round((pct / 100) * totalSegments));
 
   return (
-    <div className="relative w-[min(92vw,520px)] aspect-square select-none">
-      {/* Uploaded olive-beige CRT monitor chassis */}
+    <div
+      className="relative shrink-0 aspect-square select-none"
+      style={{
+        width: 'min(92vw, 88dvh, 520px)',
+        containerType: 'inline-size',
+      }}
+    >
+      {/* Uploaded olive-beige CRT monitor chassis (trimmed 550×550 centered square) */}
       <img
         src={UI_ASSETS.crtLoadingBar}
         alt="Терминал загрузки Завод №13"
         referrerPolicy="no-referrer"
-        className="w-full h-full object-contain pointer-events-none drop-shadow-[0_28px_60px_rgba(0,0,0,0.88)]"
+        className="block w-full h-full pointer-events-none drop-shadow-[0_28px_60px_rgba(0,0,0,0.88)]"
       />
 
-      {/* Inner curved CRT glass aperture: live Russian terminal screen */}
+      {/* Inner curved CRT glass aperture: aligned to exact symmetrical bounds of trimmed screen__4__17ba9cec.png */}
       <div
-        className="absolute flex flex-col items-center justify-between px-5 sm:px-8 py-5 sm:py-7 overflow-hidden crt-scanlines"
+        className="absolute flex flex-col items-center justify-between overflow-hidden crt-scanlines"
         style={{
-          top: '13.5%',
-          left: '12.5%',
-          right: '12.5%',
-          bottom: '20.5%',
-          borderRadius: '14px',
+          top: '11.1%',
+          left: '7.8%',
+          right: '7.8%',
+          bottom: '17.5%',
+          padding: '5.6% 6.5%',
+          borderRadius: '5.5% / 7.5%',
           background:
-            'radial-gradient(ellipse at 50% 42%, rgba(16, 44, 18, 0.96) 0%, rgba(7, 20, 8, 0.98) 70%, rgba(3, 9, 4, 0.99) 100%)',
-          boxShadow: 'inset 0 0 36px rgba(0, 0, 0, 0.86), inset 0 0 10px rgba(98, 224, 98, 0.16)',
+            'radial-gradient(ellipse at 50% 42%, rgb(15, 42, 17) 0%, rgb(6, 19, 7) 72%, rgb(2, 8, 3) 100%)',
+          boxShadow: 'inset 0 0 28px rgba(0, 0, 0, 0.92), inset 0 0 10px rgba(98, 224, 98, 0.14)',
         }}
       >
         {/* GPU-composited phosphor scan sweep (stays smooth even during WebGL shader compile) */}
@@ -388,35 +395,55 @@ export function CrtLoadingMonitor({ ready, progress, phaseText }: CrtLoadingMoni
         )}
 
         {/* Top CRT line */}
-        <div className="relative z-10 w-full flex items-center justify-between text-[10px] sm:text-[11px] font-mono-num text-[#7fd97a]/80 tracking-wider">
+        <div
+          className="relative z-10 w-full flex items-center justify-between gap-1.5 font-mono-num text-[#7fd97a]/80 tracking-[0.04em] whitespace-nowrap"
+          style={{ fontSize: 'clamp(7px, 2.0cqw, 11px)' }}
+        >
           <span>ТЕРМИНАЛ КИПиА-04</span>
           <span>24.10.2007 · 03:17</span>
         </div>
 
         {/* Center title + segmented phosphor progress bar */}
-        <div className="relative z-10 w-full flex flex-col items-center gap-3 sm:gap-4 my-auto">
+        <div
+          className="relative z-10 w-full flex flex-col items-center my-auto"
+          style={{ gap: 'clamp(8px, 3cqw, 16px)' }}
+        >
           <div className="text-center">
             <h1
-              className="font-display text-3xl sm:text-4xl tracking-tight text-[#d8f6d2] leading-none"
-              style={{ textShadow: '0 0 16px rgba(102, 232, 92, 0.45)' }}
+              className="font-display tracking-tight text-[#d8f6d2] leading-none"
+              style={{
+                fontSize: 'clamp(22px, 7.2cqw, 40px)',
+                textShadow: '0 0 16px rgba(102, 232, 92, 0.45)',
+              }}
             >
               Завод №13
             </h1>
-            <p className="text-[11px] sm:text-xs font-mono-num text-[#8be683]/85 tracking-[0.18em] mt-1.5">
+            <p
+              className="font-mono-num text-[#8be683]/85 tracking-[0.16em]"
+              style={{
+                fontSize: 'clamp(7.5px, 2.2cqw, 12px)',
+                marginTop: 'clamp(3px, 1.1cqw, 6px)',
+              }}
+            >
               ДЕНИС: ПОСЛЕДНЯЯ СМЕНА
             </p>
           </div>
 
           <div
-            className="relative w-full max-w-[310px] p-1.5 border border-[#74df6c]/75 overflow-hidden"
+            className="relative w-full max-w-[84%] border border-[#74df6c]/75 overflow-hidden"
             style={{
-              backgroundColor: 'rgba(4, 16, 6, 0.88)',
+              padding: 'clamp(3px, 1cqw, 6px)',
+              backgroundColor: 'rgb(4, 15, 6)',
               boxShadow: '0 0 14px rgba(102, 232, 92, 0.25), inset 0 0 10px rgba(102, 232, 92, 0.12)',
             }}
           >
             <div
-              className="grid gap-1 h-4 sm:h-5"
-              style={{ gridTemplateColumns: `repeat(${totalSegments}, minmax(0, 1fr))` }}
+              className="grid"
+              style={{
+                gridTemplateColumns: `repeat(${totalSegments}, minmax(0, 1fr))`,
+                gap: 'clamp(2px, 0.7cqw, 4px)',
+                height: 'clamp(11px, 3.6cqw, 20px)',
+              }}
             >
               {Array.from({ length: totalSegments }).map((_, idx) => {
                 const filled = idx < filledCount;
@@ -444,14 +471,20 @@ export function CrtLoadingMonitor({ ready, progress, phaseText }: CrtLoadingMoni
             )}
           </div>
 
-          <div className="w-full max-w-[310px] flex items-center justify-between gap-2 text-[11px] font-mono-num text-[#98ee8f]/90">
+          <div
+            className="w-full max-w-[84%] flex items-center justify-between gap-2 font-mono-num text-[#98ee8f]/90"
+            style={{ fontSize: 'clamp(8px, 2.1cqw, 11px)' }}
+          >
             <span className="truncate">{ready ? 'Готово к смене' : phaseText}</span>
             <span className="shrink-0">{pct}%</span>
           </div>
         </div>
 
         {/* Bottom CRT line */}
-        <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-mono-num text-[#7fd97a]/55">
+        <div
+          className="relative z-10 w-full flex items-center justify-between gap-2 font-mono-num text-[#7fd97a]/55 whitespace-nowrap"
+          style={{ fontSize: 'clamp(7px, 1.9cqw, 10px)' }}
+        >
           <span>НОЧНАЯ СМЕНА</span>
           <span>КОРПУС 1–3</span>
         </div>

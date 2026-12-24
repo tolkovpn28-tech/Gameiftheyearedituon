@@ -711,6 +711,7 @@ export class FactoryGameEngine {
 
   // Loop management
   private frameId = 0;
+  private activeFenceSync: WebGLSync | null = null;
   private lastTickMs = 0;
   private disposed = false;
   private powerOnLineTimer: number | null = null;
@@ -1936,7 +1937,7 @@ export class FactoryGameEngine {
         if (this.prologueElevatorUnlocked) {
           this.prologueMap.setDoorOpen('elevator_door', true);
         }
-        const clueSet = new Set(pData.cluesFound ?? []);
+        const clueSet = new Set(Array.isArray(pData.cluesFound) ? pData.cluesFound.filter((id): id is string => typeof id === 'string') : []);
         this.prologueMap.clues.forEach((c) => {
           if (clueSet.has(c.id)) {
             c.found = true;
@@ -1945,12 +1946,12 @@ export class FactoryGameEngine {
           }
         });
         this.prologueScene.refreshClueSheets();
-        const noteSet = new Set(pData.notesRead ?? []);
+        const noteSet = new Set(Array.isArray(pData.notesRead) ? pData.notesRead.filter((id): id is string => typeof id === 'string') : []);
         this.prologueNoteReadIds = noteSet;
         this.prologueMap.notes.forEach((n) => {
           if (noteSet.has(n.id)) n.read = true;
         });
-        const batSet = new Set(pData.batteriesCollected ?? []);
+        const batSet = new Set(Array.isArray(pData.batteriesCollected) ? pData.batteriesCollected.filter((id): id is string => typeof id === 'string') : []);
         this.prologueMap.batteries.forEach((b) => {
           if (batSet.has(b.id)) {
             b.collected = true;
@@ -1958,7 +1959,7 @@ export class FactoryGameEngine {
             if (bm) bm.visible = false;
           }
         });
-        const tapeSet = new Set(pData.tapesPlayed ?? []);
+        const tapeSet = new Set(Array.isArray(pData.tapesPlayed) ? pData.tapesPlayed.filter((id): id is string => typeof id === 'string') : []);
         this.prologueTapesPlayed = 0;
         this.prologueMap.tapes.forEach((t) => {
           if (tapeSet.has(t.id)) {
@@ -1972,13 +1973,15 @@ export class FactoryGameEngine {
           }
         });
         this.enterPrologueGameplay(true);
-        if (typeof pData.playerX === 'number' && typeof pData.playerZ === 'number') {
-          this.playerX = pData.playerX;
-          this.playerZ = pData.playerZ;
+        if (typeof pData.playerX === 'number' && Number.isFinite(pData.playerX) && typeof pData.playerZ === 'number' && Number.isFinite(pData.playerZ)) {
+          const safePos = this.prologueMap.resolveSolidOverlap(pData.playerX, pData.playerZ, PLAYER_RADIUS);
+          this.playerX = safePos.x;
+          this.playerZ = safePos.z;
         }
-        if (typeof pData.yaw === 'number') this.yaw = pData.yaw;
-        if (typeof pData.battery === 'number') this.battery = THREE.MathUtils.clamp(pData.battery, 10, 100);
+        if (typeof pData.yaw === 'number' && Number.isFinite(pData.yaw)) this.yaw = pData.yaw;
+        if (typeof pData.battery === 'number' && Number.isFinite(pData.battery)) this.battery = THREE.MathUtils.clamp(pData.battery, 10, 100);
         this.camera.position.set(this.playerX, this.prologueMap.origin.y + this.playerEyeY, this.playerZ);
+        this.camera.rotation.order = 'YXZ';
         this.camera.rotation.set(this.pitch, this.yaw, 0);
         this.showSubtitle('Завод', 'Загружено сохранение: Пролог (Проходная Завода №13).');
         this.emitHud();
@@ -2017,7 +2020,10 @@ export class FactoryGameEngine {
           ? 'puzzle'
           : 'west';
 
-    const fuseSet = new Set(data.fusesCollected ?? []);
+    const toStrSet = (v: unknown) =>
+      new Set(Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : []);
+
+    const fuseSet = toStrSet(data.fusesCollected);
     this.fusesCollected = 0;
     this.map.fuses.forEach((f) => {
       if (fuseSet.has(f.id)) {
@@ -2033,7 +2039,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const batSet = new Set(data.batteriesCollected ?? []);
+    const batSet = toStrSet(data.batteriesCollected);
     this.map.batteries.forEach((b) => {
       if (batSet.has(b.id)) {
         b.collected = true;
@@ -2042,7 +2048,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const boltSet = new Set(data.boltsCollected ?? []);
+    const boltSet = toStrSet(data.boltsCollected);
     this.map.bolts.forEach((bp) => {
       if (boltSet.has(bp.id)) {
         bp.collected = true;
@@ -2051,7 +2057,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const tapeSet = new Set(data.tapesPlayed ?? []);
+    const tapeSet = toStrSet(data.tapesPlayed);
     this.tapesPlayed = 0;
     this.map.tapes.forEach((tp) => {
       if (tapeSet.has(tp.id)) {
@@ -2065,7 +2071,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const clueSet = new Set(data.cluesFound ?? []);
+    const clueSet = toStrSet(data.cluesFound);
     this.cluesFound = 0;
     this.map.puzzleClues.forEach((cl) => {
       if (clueSet.has(cl.id)) {
@@ -2076,7 +2082,12 @@ export class FactoryGameEngine {
       }
     });
 
-    const valveMap = new Map((data.valveValues ?? []).map((v) => [v.id, v.value]));
+    const rawValves = Array.isArray(data.valveValues) ? data.valveValues : [];
+    const valveMap = new Map(
+      rawValves
+        .filter((v): v is { id: string; value: number } => Boolean(v) && typeof v === 'object' && typeof v.id === 'string' && typeof v.value === 'number' && Number.isFinite(v.value))
+        .map((v) => [v.id, v.value]),
+    );
     this.map.puzzleValves.forEach((v) => {
       const val = valveMap.get(v.id);
       if (typeof val === 'number' && val >= 1 && val <= 5) {
@@ -2126,13 +2137,13 @@ export class FactoryGameEngine {
       this.map.secretDisk.collected = true;
       this.factory.secretDiskMesh.visible = false;
     }
-    if (data.usedLockerCounts && typeof data.usedLockerCounts === 'object') {
+    if (data.usedLockerCounts && typeof data.usedLockerCounts === 'object' && !Array.isArray(data.usedLockerCounts)) {
       this.usedLockerCounts = { ...data.usedLockerCounts };
     }
-    if (data.denisHabits && typeof data.denisHabits === 'object') {
+    if (data.denisHabits && typeof data.denisHabits === 'object' && !Array.isArray(data.denisHabits)) {
       this.denisHabits = { ...createHabitTracker(), ...data.denisHabits };
     }
-    const closedDoorSet = new Set(data.closedCompartmentDoors ?? []);
+    const closedDoorSet = toStrSet(data.closedCompartmentDoors);
     this.map.compartmentDoors.forEach((cd) => {
       const shouldBeOpen = !closedDoorSet.has(cd.id);
       this.map.setCompartmentDoorOpen(cd.id, shouldBeOpen, false);
@@ -2152,7 +2163,7 @@ export class FactoryGameEngine {
       d.beaconMat.emissive.setHex(def?.open ? 0x52eb94 : 0xe62d22);
     });
 
-    const relaySet = new Set(data.relaysActive ?? []);
+    const relaySet = toStrSet(data.relaysActive);
     this.relaysActive = 0;
     this.map.relays.forEach((rel) => {
       if (relaySet.has(rel.id)) {
@@ -2166,7 +2177,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const tpSet = new Set(data.trapPartsCollected ?? []);
+    const tpSet = toStrSet(data.trapPartsCollected);
     this.trapPartsCollected = 0;
     this.map.trapParts.forEach((tp) => {
       if (tpSet.has(tp.id)) {
@@ -3899,6 +3910,10 @@ export class FactoryGameEngine {
 
   private onContextLost = (e: Event) => {
     e.preventDefault();
+    this.onWindowBlur();
+    if (this.phase === 'playing' || this.phase === 'prologue') {
+      this.pauseGame();
+    }
   };
 
   private applyLookDelta(dx: number, dy: number) {
@@ -6257,16 +6272,16 @@ export class FactoryGameEngine {
     this.camShake = THREE.MathUtils.damp(this.camShake, 0, 10, dt);
     this.footDip = THREE.MathUtils.damp(this.footDip, 0, 14, dt);
     this.actionKickPitch = THREE.MathUtils.damp(this.actionKickPitch, 0, 11, dt);
-    this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 9.5, dt);
-    this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 9.5, dt);
+    this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 8.2, dt);
+    this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 8.2, dt);
 
-    // Softened, grounded strafe banking & subtle step tilt (scaled by headBob setting)
+    // Grounded strafe banking & subtle step tilt (scaled by headBob setting)
     const bobScale = THREE.MathUtils.clamp(this.settings.headBob ?? 0.55, 0, 1.5);
     const targetRoll = this.hidingLocker
       ? 0
-      : (-this.strafeInput * (this.sprinting ? 0.015 : 0.009) +
-        Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.004 : 0.0015) * (this.noiseLevel > 0.1 ? 1 : 0)) * bobScale;
-    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 9, dt);
+      : (-this.strafeInput * (this.sprinting ? 0.024 : 0.015) +
+        Math.cos(this.headBobPhase * 0.5) * (this.sprinting ? 0.0055 : 0.002) * (this.noiseLevel > 0.1 ? 1 : 0)) * bobScale;
+    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 8.5, dt);
 
     // Calm organic figure-8 head bob (toned down so movement feels weighty without wobbling)
     const exhaust = this.stamina < 35 ? (35 - this.stamina) / 35 : 0;
@@ -6280,15 +6295,16 @@ export class FactoryGameEngine {
     const shakeX = totalShake > 0.001 ? (Math.random() - 0.5) * totalShake : 0;
     const shakeY = totalShake > 0.001 ? (Math.random() - 0.5) * totalShake : 0;
 
-    // Smooth steady handheld flashlight lag (no shaking/tremor when Denis approaches)
+    // Weighty handheld flashlight inertia on turns, sprints, and strafes
+    const strafeFlashLag = this.hidingLocker ? 0 : -this.strafeInput * (this.sprinting ? 0.08 : 0.042);
     this.flashlight.position.set(
-      0.24 + bobSwayX * 0.8 + this.flashLagX * 0.14,
-      -0.22 + bobY * 0.45 + this.flashLagY * 0.14,
+      0.24 + bobSwayX * 0.95 + (this.flashLagX + strafeFlashLag) * 0.16,
+      -0.22 + bobY * 0.52 + this.flashLagY * 0.15,
       -0.64,
     );
     this.flashlight.target.position.set(
-      this.flashLagX * 6.5,
-      -0.06 + this.flashLagY * 5.2,
+      (this.flashLagX + strafeFlashLag * 1.4) * 7.2,
+      -0.06 + this.flashLagY * 5.6,
       -10,
     );
     this.flashlightBeamCone.position.copy(this.flashlight.position);
@@ -7523,6 +7539,25 @@ export class FactoryGameEngine {
     const zoneId = isPrologue
       ? this.prologueMap.getZoneAt(this.playerX, this.playerZ)
       : this.map.getZoneAt(this.playerX, this.playerZ);
+    // Zone-aware acoustic reverb morphing (zero overhead when zone category unchanged)
+    if (this.hidingLocker) {
+      this.audio.setAcousticSpace('locker');
+    } else if (
+      zoneId === 'main_hall' || zoneId === 'boiler' || zoneId === 'rmc' ||
+      zoneId === 'storage' || zoneId === 'garage' || zoneId === 'foundry' ||
+      zoneId === 'vent_hall' || zoneId === 'press_hall'
+    ) {
+      this.audio.setAcousticSpace('hall');
+    } else if (
+      zoneId === 'corridor' || zoneId === 'tool_crib' || zoneId === 'locker_room' ||
+      zoneId === 'otk_lab' || zoneId === 'dispatch' || zoneId === 'secret_archive' ||
+      zoneId === 'descent_tunnel' || zoneId === 'prologue_guard' || zoneId === 'prologue_archive' ||
+      zoneId === 'prologue_dispatch' || zoneId === 'prologue_elevator' || zoneId === 'prologue_vestibule'
+    ) {
+      this.audio.setAcousticSpace('tight');
+    } else {
+      this.audio.setAcousticSpace('room');
+    }
     const denisDist = isPrologue ? 99 : Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
     const interact =
       this.phase === 'prologue' && !this.activeNote && !this.prologueKeypadOpen
@@ -7861,11 +7896,19 @@ export class FactoryGameEngine {
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (gl && typeof gl.fenceSync === 'function') {
+      if (this.activeFenceSync) {
+        gl.deleteSync(this.activeFenceSync);
+        this.activeFenceSync = null;
+      }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      this.activeFenceSync = sync;
       gl.flush();
       const poll = () => {
         if (this.disposed) {
-          if (sync) gl.deleteSync(sync);
+          if (this.activeFenceSync) {
+            gl.deleteSync(this.activeFenceSync);
+            this.activeFenceSync = null;
+          }
           return;
         }
         const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
@@ -7873,6 +7916,7 @@ export class FactoryGameEngine {
           this.frameId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
+          if (this.activeFenceSync === sync) this.activeFenceSync = null;
           this.frameId = window.setTimeout(cb, 80);
         }
       };
@@ -7996,6 +8040,7 @@ export class FactoryGameEngine {
         const strafe = Math.max(-1, Math.min(1, keyStrafe + this.touchMoveX));
         const mag = Math.hypot(fwd, strafe);
         const moving = Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08;
+        this.strafeInput = moving ? strafe / Math.max(1, mag) : 0;
 
         const wantSprint =
           (this.settings.sprintMode === 'toggle'
@@ -8068,6 +8113,7 @@ export class FactoryGameEngine {
         this.audio.stopPlayerFootsteps();
         this.footstepTimer = Math.max(this.footstepTimer, 0.2);
         this.playerMoveSpeed = 0;
+        this.strafeInput = 0;
       }
 
       const targetEyeY = this.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
@@ -8086,17 +8132,24 @@ export class FactoryGameEngine {
       const sx = allowShake > 0 ? Math.sin(this.simTime * 52) * allowShake * 0.45 : 0;
       const sy = allowShake > 0 ? Math.cos(this.simTime * 47) * allowShake * 0.45 : 0;
 
+      const targetRoll = (
+        -this.strafeInput * (this.sprinting ? 0.022 : 0.014) +
+        (this.playerMoveSpeed > 0.1 ? Math.cos(this.simTime * (this.sprinting ? 5.75 : 3.9)) * (this.sprinting ? 0.0045 : 0.002) : 0)
+      ) * bobScale;
+      this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 8.5, dt);
+
       this.camera.position.set(
         this.playerX + sx,
         this.prologueMap.origin.y + this.playerEyeY + bob - this.footDip * 0.38 * bobScale + sy,
         this.playerZ,
       );
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      this.camera.rotation.set(this.pitch, this.yaw, this.camRoll);
 
-      // Smooth handheld flashlight sway + low-battery flicker
-      this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 9.5, dt);
-      this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 9.5, dt);
+      // Weighty handheld flashlight inertia on turns/strafes + low-battery flicker
+      this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 8.2, dt);
+      this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 8.2, dt);
+      const strafeFlashLag = -this.strafeInput * (this.sprinting ? 0.075 : 0.04);
       const lowFlicker =
         this.flashlightOn && this.battery < 18
           ? Math.sin(this.simTime * 32) > -0.35
@@ -8114,13 +8167,13 @@ export class FactoryGameEngine {
         this.flashlightBounce.intensity = 0.04;
       }
       this.flashlight.position.set(
-        0.24 + swayX * 0.9 + this.flashLagX * 0.14,
-        -0.22 + bob * 0.45 + this.flashLagY * 0.14,
+        0.24 + swayX * 0.95 + (this.flashLagX + strafeFlashLag) * 0.16,
+        -0.22 + bob * 0.52 + this.flashLagY * 0.15,
         -0.64,
       );
       this.flashlight.target.position.set(
-        this.flashLagX * 6.0,
-        -0.06 + this.flashLagY * 5.0,
+        (this.flashLagX + strafeFlashLag * 1.4) * 6.8,
+        -0.06 + this.flashLagY * 5.4,
         -10,
       );
       this.flashlightBeamCone.position.copy(this.flashlight.position);
@@ -9234,6 +9287,13 @@ export class FactoryGameEngine {
     this.clearPowerOnTimer();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
+    if (this.activeFenceSync) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      if (gl && typeof gl.deleteSync === 'function') {
+        gl.deleteSync(this.activeFenceSync);
+      }
+      this.activeFenceSync = null;
+    }
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -9252,9 +9312,11 @@ export class FactoryGameEngine {
     this.boltSparkMat?.dispose();
     this.ringGeo?.dispose();
     for (const r of this.noiseRings) r.mat.dispose();
+    this.noiseRings = [];
     for (const r of this.noiseRingPool) r.mat.dispose();
     this.noiseRingPool = [];
     for (const bp of this.bootprints) this.scene.remove(bp);
+    this.bootprints = [];
     this.bootprintTex?.dispose();
     this.bootprintGeo?.dispose();
     this.bootprintMat?.dispose();

@@ -238,11 +238,13 @@ export class HorrorAudioEngine {
   private scareBus: GainNode | null = null;
   private scareGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
+  private reverbFilter: BiquadFilterNode | null = null;
   private reverbGain: GainNode | null = null;
   private voiceReverbNode: ConvolverNode | null = null;
   private voiceReverbGain: GainNode | null = null;
   private voiceEchoIn: GainNode | null = null;
   private voiceEchoOut: GainNode | null = null;
+  private currentAcousticSpace: 'locker' | 'tight' | 'room' | 'hall' | null = null;
   private droneGain: GainNode | null = null;
   private rumbleGain: GainNode | null = null;
   private menuPadGain: GainNode | null = null;
@@ -250,6 +252,7 @@ export class HorrorAudioEngine {
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private preloadTimers: number[] = [];
 
   private buffers = new Map<AudioKey, AudioBuffer>();
   private loading = new Map<AudioKey, Promise<AudioBuffer | null>>();
@@ -405,12 +408,16 @@ export class HorrorAudioEngine {
       this.scareBus.gain.value = 1.0;
       this.scareBus.connect(this.scareGain);
 
-      // Huge damp concrete Soviet factory-hall convolution reverb (for SFX)
+      // Huge damp concrete Soviet factory-hall convolution reverb (for SFX, shaped dynamically per zone)
       this.reverbNode = ctx.createConvolver();
       this.reverbNode.buffer = this.createImpulseResponse(ctx, 2.5, 2.7, false);
+      this.reverbFilter = ctx.createBiquadFilter();
+      this.reverbFilter.type = 'lowpass';
+      this.reverbFilter.frequency.value = 4200;
       this.reverbGain = ctx.createGain();
       this.reverbGain.gain.value = 0.42;
-      this.reverbNode.connect(this.reverbGain);
+      this.reverbNode.connect(this.reverbFilter);
+      this.reverbFilter.connect(this.reverbGain);
       this.reverbGain.connect(this.masterGain);
 
       // Subtle industrial steel-hall acoustics for VOICES (natural space, zero muddy wash!)
@@ -640,7 +647,8 @@ export class HorrorAudioEngine {
         const slice = rest.slice(start, start + batchSize);
         Promise.all(slice.map((key) => this.loadBuffer(key))).finally(() => {
           if (!this.disposed && start + batchSize < rest.length) {
-            window.setTimeout(() => loadBatch(start + batchSize), 80);
+            const tid = window.setTimeout(() => loadBatch(start + batchSize), 80);
+            this.preloadTimers.push(tid);
           }
         });
       };
@@ -654,7 +662,8 @@ export class HorrorAudioEngine {
       } else if (this.menuDesired) {
         this.startMenuMusic();
       }
-      window.setTimeout(startRest, 120);
+      const tid = window.setTimeout(startRest, 120);
+      this.preloadTimers.push(tid);
     });
   }
 
@@ -938,6 +947,25 @@ export class HorrorAudioEngine {
 
   public setHeartbeatEnabled(enabled: boolean) {
     this.heartbeatEnabled = enabled;
+  }
+
+  public setAcousticSpace(space: 'locker' | 'tight' | 'room' | 'hall') {
+    if (this.currentAcousticSpace === space) return;
+    this.currentAcousticSpace = space;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const cfg =
+      space === 'locker'
+        ? { sfx: 0.09, voice: 0.06, echo: 0.02, lp: 920 }
+        : space === 'tight'
+        ? { sfx: 0.22, voice: 0.18, echo: 0.08, lp: 2600 }
+        : space === 'room'
+        ? { sfx: 0.36, voice: 0.29, echo: 0.16, lp: 3900 }
+        : { sfx: 0.58, voice: 0.46, echo: 0.28, lp: 6200 };
+    this.reverbGain?.gain.setTargetAtTime(cfg.sfx, now, 0.26);
+    this.voiceReverbGain?.gain.setTargetAtTime(cfg.voice, now, 0.26);
+    this.voiceEchoOut?.gain.setTargetAtTime(cfg.echo, now, 0.26);
+    this.reverbFilter?.frequency.setTargetAtTime(cfg.lp, now, 0.24);
   }
 
   public setVoiceEnabled(enabled: boolean) {
@@ -3347,6 +3375,36 @@ export class HorrorAudioEngine {
       }
       this.menuBusGain = null;
     }
+    for (const tid of this.preloadTimers) {
+      window.clearTimeout(tid);
+    }
+    this.preloadTimers = [];
+    for (const n of [
+      this.reverbNode,
+      this.reverbFilter,
+      this.reverbGain,
+      this.voiceReverbNode,
+      this.voiceReverbGain,
+      this.voiceEchoIn,
+      this.voiceEchoOut,
+      this.masterGain,
+    ]) {
+      try {
+        n?.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.reverbNode = null;
+    this.reverbFilter = null;
+    this.reverbGain = null;
+    this.voiceReverbNode = null;
+    this.voiceReverbGain = null;
+    this.voiceEchoIn = null;
+    this.voiceEchoOut = null;
+    this.masterGain = null;
+    this.noiseBuffer = null;
+    this.currentAcousticSpace = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }

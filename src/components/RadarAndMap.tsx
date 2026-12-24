@@ -2093,7 +2093,7 @@ export function RadarAndMap({
             ref={canvasRef}
             width={156}
             height={156}
-            className="block w-[92px] h-[92px] sm:w-[136px] sm:h-[136px]"
+            className="block w-[92px] h-[92px] sm:w-[136px] sm:h-[136px] [@media(max-height:520px)]:w-[86px] [@media(max-height:520px)]:h-[86px]"
           />
         </button>
       </div>

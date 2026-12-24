@@ -24,6 +24,7 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -232,3 +233,14 @@ input[type="range"].steel-slider::-moz-range-thumb {
     animation: none !important;
   }
 }
+
+/* Hide decorative corner plates on narrow portrait or short landscape phones so they never collide with the CRT bezel */
+.loader-corner-plates {
+  display: flex;
+}
+@media (max-width: 639px), (max-height: 520px) {
+  .loader-corner-plates {
+    display: none;
+  }
+}
+

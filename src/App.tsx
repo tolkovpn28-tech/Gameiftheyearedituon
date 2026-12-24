@@ -312,7 +312,7 @@ export default function App() {
 
   if (initError) {
     return (
-      <div className="relative flex flex-col items-center justify-center w-screen h-screen bg-[#06090c] text-[#ece7dc] p-6 overflow-hidden">
+      <div className="relative flex flex-col items-center justify-center w-screen h-screen supports-[height:100dvh]:h-[100dvh] bg-[#06090c] text-[#ece7dc] p-6 overflow-hidden">
         <div className="pointer-events-none absolute inset-0 industrial-deck-bg opacity-[0.14]" aria-hidden="true" />
         <div className="pointer-events-none absolute inset-0 horror-vignette" aria-hidden="true" />
         <div
@@ -353,7 +353,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#06090c]">
+    <div className="relative w-screen h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-[#06090c]">
       {/* Dedicated isolated WebGL canvas container */}
       <div ref={mountRef} className="w-full h-full" />
 
@@ -491,12 +491,12 @@ export default function App() {
             }}
           />
 
-          <div className="relative z-10 flex flex-col items-center justify-center crt-flicker">
+          <div className="relative z-10 shrink-0 flex flex-col items-center justify-center crt-flicker">
             <CrtLoadingMonitor ready={engineReady} progress={loadProgress} phaseText={loadPhase} />
           </div>
 
-          {/* Quiet industrial plates in bottom corners */}
-          <div className="pointer-events-none fixed bottom-4 left-5 right-5 z-10 hidden sm:flex items-center justify-between opacity-55">
+          {/* Quiet industrial plates in bottom corners (hidden on narrow or short landscape viewports) */}
+          <div className="pointer-events-none fixed bottom-4 left-5 right-5 z-10 loader-corner-plates items-center justify-between opacity-55">
             <div className="flex items-center gap-2.5 text-[11px] font-mono-num text-[#8f969c]">
               <img
                 src={UI_ASSETS.signRadiation}

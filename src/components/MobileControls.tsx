@@ -93,6 +93,9 @@ export function MobileControls({
       setJoyActive(false);
       setJoyCenter(null);
       onMove(0, 0);
+      if (!hud.hiding || !isActivePlayPhase || hud.activeNote || hud.mapExpanded || hud.cctvActive || isKeypadOpen) {
+        onHoldBreath(false);
+      }
       if (hud.hiding || !isActivePlayPhase) {
         setSprintLocked(false);
         onSprint(false);
@@ -101,7 +104,7 @@ export function MobileControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActivePlayPhase, hud.hiding, hud.activeNote, hud.mapExpanded, hud.cctvActive, isKeypadOpen]);
 
-  // Safety reset if browser loses focus / phone switches apps mid-drag
+  // Safety reset if browser loses focus / phone switches apps mid-drag or unmounts
   useEffect(() => {
     const clearAllTouches = () => {
       joyTouchId.current = null;
@@ -109,13 +112,19 @@ export function MobileControls({
       setKnob({ x: 0, y: 0 });
       setJoyActive(false);
       setJoyCenter(null);
+      setSprintLocked(false);
       onMove(0, 0);
+      onSprint(false);
+      onHoldBreath(false);
     };
     window.addEventListener('blur', clearAllTouches);
     document.addEventListener('visibilitychange', clearAllTouches);
     return () => {
       window.removeEventListener('blur', clearAllTouches);
       document.removeEventListener('visibilitychange', clearAllTouches);
+      onMove(0, 0);
+      onSprint(false);
+      onHoldBreath(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

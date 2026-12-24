@@ -112,6 +112,12 @@ export interface ProloguePropPlacement {
   collidable?: boolean;
   colliderHalfX?: number;
   colliderHalfZ?: number;
+  /** Attach vertically on top of another prop's actual GLTF Box3 max.y */
+  mountOnParentId?: string;
+  /** Push a center-pivoted wall prop outward along its rotY normal by half-depth so back hugs wall */
+  wallFlush?: boolean;
+  /** Lay small tools flat on the floor/surface before grounding */
+  layFlat?: boolean;
 }
 
 export interface PrologueAabb {
@@ -344,7 +350,7 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
   const elevCenter = cellToWorld(11.5, 9.0);
   const elevMin = cellToWorld(10.6, 8.0);
   const elevMax = cellToWorld(12.4, 10.1);
-  const keypadPos = cellToWorld(13.25, 10.58);
+  const keypadPos = cellToWorld(13.25, 10.5);
   const elevLeverPos = cellToWorld(12.25, 9.1);
   const genPos = cellToWorld(3.4, 13.8);
   const fuelPos = cellToWorld(3.4, 5.2);
@@ -457,17 +463,29 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     return { x: w.x, y, z: w.z, color, intensity, distance, kind, flicker, seed };
   };
 
+  const ceilY = PROLOGUE_WALL_HEIGHT - 0.14;
   const lights: PrologueLightDef[] = [
-    pLight(11.5, 19.1, 3.6, 0xffaa4f, 16, 15, 'stove', true, 1.1),
-    pLight(11.5, 14.0, 4.1, 0xaec8c2, 13, 20, 'fluorescent', true, 2.3),
-    pLight(11.5, 11.2, 3.8, 0xffb156, 14, 15, 'sodium', false, 3.7),
-    pLight(11.5, 9.0, 3.7, 0xff9b3a, 16, 12, 'elevator', true, 4.9),
-    pLight(19.0, 17.0, 3.8, 0x7de0a8, 12, 16, 'crt', false, 5.2),
-    pLight(19.0, 8.2, 4.0, 0x9ebcd4, 12, 19, 'fluorescent', true, 6.4),
-    pLight(4.0, 14.0, 4.0, 0xff7044, 14, 18, 'emergency', true, 7.8),
-    pLight(4.2, 6.2, 3.9, 0xd4b678, 11, 16, 'sodium', false, 8.1),
-    pLight(11.5, 5.5, 3.9, 0x9db4c8, 10, 16, 'fluorescent', true, 9.2),
-    pLight(11.5, 2.2, 3.7, 0x72d8b4, 14, 16, 'crt', false, 10.5),
+    // Primary room lighting (bright, high-contrast Soviet industrial palette — clearly readable!)
+    pLight(11.5, 19.1, ceilY, 0xffb35c, 34, 22, 'stove', true, 1.1),
+    pLight(11.5, 18.6, ceilY, 0xd8d2c4, 22, 20, 'fluorescent', false, 1.7),
+    pLight(11.5, 14.2, ceilY, 0xc8e0da, 34, 28, 'fluorescent', true, 2.3),
+    pLight(11.5, 11.4, ceilY, 0xffbe68, 36, 24, 'sodium', false, 3.7),
+    pLight(11.5, 9.0, 3.72, 0xff9b3a, 24, 16, 'elevator', true, 4.9),
+    pLight(19.2, 17.2, ceilY, 0x92ebb8, 28, 22, 'crt', false, 5.2),
+    pLight(19.2, 8.2, ceilY, 0xb8d4ea, 30, 26, 'fluorescent', true, 6.4),
+    pLight(4.0, 14.0, ceilY, 0xff8a5c, 32, 24, 'emergency', true, 7.8),
+    pLight(4.2, 6.4, ceilY, 0xe8c888, 28, 22, 'sodium', false, 8.1),
+    pLight(11.5, 5.5, ceilY, 0xb8cde0, 24, 22, 'fluorescent', true, 9.2),
+    pLight(11.5, 2.2, ceilY, 0x8ae8c8, 30, 22, 'crt', false, 10.5),
+    // Corridor fill fixtures so no passage drops into pitch black
+    pLight(16.0, 16.0, ceilY, 0xffc278, 18, 16, 'sodium', false, 11.1),
+    pLight(15.5, 18.0, ceilY, 0xc2d8cc, 16, 15, 'fluorescent', false, 11.4),
+    pLight(16.0, 12.0, ceilY, 0xbcd4e6, 18, 16, 'fluorescent', false, 11.7),
+    pLight(19.0, 13.5, ceilY, 0xa8c8dc, 16, 16, 'fluorescent', false, 12.1),
+    pLight(7.0, 13.5, ceilY, 0xff9868, 18, 16, 'emergency', false, 12.4),
+    pLight(4.5, 10.0, ceilY, 0xe8c27a, 16, 15, 'sodium', false, 12.7),
+    pLight(7.8, 5.5, ceilY, 0xb6cde0, 16, 16, 'fluorescent', false, 13.1),
+    pLight(15.2, 5.5, ceilY, 0xb6cde0, 16, 16, 'fluorescent', false, 13.4),
   ];
 
   // Rich GLTF props using assets already in the repository!
@@ -483,69 +501,94 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     return { id, model, x: w.x, z: w.z, rotY, ...opts };
   };
 
+  // Note: room inner wall faces sit at carved boundary ±0.5 in cell coords:
+  //   Vestibule (10..13, 17..20): W=9.5, E=13.5, S=20.5
+  //   Lobby     (8..15, 11..16):  W=7.5, E=15.5, N=10.5
+  //   Guard     (17..21, 15..19): E=21.5, S=19.5
+  //   Archive   (17..21, 5..12):  W=16.5, E=21.5, N=4.5
+  //   Generator (2..6, 11..17):   W=1.5, N=10.5, S=17.5
+  //   Workshop  (2..6, 4..9):     W=1.5, N=3.5
+  //   Dispatch  (9..14, 1..3):    W=8.5, E=14.5, N=0.5
   const props: ProloguePropPlacement[] = [
-    // Vestibule — warm burning barrel stove, road barrier, trash cans, street lamp outside look
+    // Vestibule — warm burning barrel stove, road barrier, trash can, crate, wall sconces bolted flush to real walls!
     propAt('p_stove', 'barrel_stove', 10.2, 19.3, 0.35, { scale: 1.0, collidable: true, colliderHalfX: 0.45, colliderHalfZ: 0.45 }),
     propAt('p_v_barrier', 'concrete_road_barrier', 12.6, 19.8, 0.12, { scale: 0.72, collidable: true, colliderHalfX: 0.85, colliderHalfZ: 0.32 }),
     propAt('p_v_trash', 'trash_can_rust', 13.0, 17.5, -0.5, { scale: 0.9, collidable: true, colliderHalfX: 0.32, colliderHalfZ: 0.32 }),
     propAt('p_v_crate', 'wooden_crate', 10.3, 17.4, 0.1, { scale: 0.78, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.42 }),
-    propAt('p_v_lamp', 'industrial_wall_lamp', 11.5, 16.95, Math.PI, { y: 3.1, scale: 1.1 }),
+    propAt('p_v_lamp_w', 'industrial_wall_lamp', 9.5, 18.6, Math.PI * 0.5, { y: 2.75, scale: 1.35 }),
+    propAt('p_v_lamp_e', 'industrial_wall_lamp', 13.5, 19.2, -Math.PI * 0.5, { y: 2.75, scale: 1.35 }),
 
-    // Lobby — security cameras, fire alarm, tool cart, worn racks, crates, barrels
-    propAt('p_l_cam1', 'security_camera', 8.15, 11.35, Math.PI * 0.25, { y: 3.65, scale: 1.15 }),
-    propAt('p_l_alarm', 'fire_alarm', 14.95, 11.6, -Math.PI * 0.5, { y: 1.55, scale: 1.15 }),
-    propAt('p_l_rack1', 'worn_metal_rack', 8.4, 15.6, Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.95 }),
-    propAt('p_l_crate1', 'wooden_crate', 14.7, 15.6, 0.35, { scale: 0.85, collidable: true, colliderHalfX: 0.45, colliderHalfZ: 0.45 }),
-    propAt('p_l_barrel1', 'barrel', 9.0, 11.5, 0.2, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
+    // Lobby — security camera, fire alarm, wall sconces bolted flush to real north/side walls!
+    propAt('p_l_cam1', 'security_camera', 8.5, 10.5, 0.36, { y: 3.45, scale: 1.3 }),
+    propAt('p_l_alarm', 'fire_alarm', 14.3, 10.5, 0, { y: 1.5, scale: 1.5 }),
+    propAt('p_l_lamp_e', 'industrial_wall_lamp', 15.5, 14.2, -Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_l_lamp_w', 'industrial_wall_lamp', 7.5, 12.0, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_l_rack1', 'worn_metal_rack', 8.1, 15.5, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.95 }),
+    propAt('p_l_crate1', 'wooden_crate', 14.8, 15.5, 0.2, { scale: 0.88, collidable: true, colliderHalfX: 0.45, colliderHalfZ: 0.45 }),
+    propAt('p_l_barrel1', 'barrel', 9.0, 11.4, 0.2, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
     propAt('p_l_barrel2', 'barrel', 9.5, 11.8, 1.4, { scale: 0.92, collidable: true, colliderHalfX: 0.35, colliderHalfZ: 0.35 }),
     propAt('p_l_cart', 'tool_cart', 14.6, 13.7, -Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.65 }),
     propAt('p_l_trash', 'trash_can', 14.9, 10.9, 0.2, { scale: 0.88, collidable: true, colliderHalfX: 0.3, colliderHalfZ: 0.3 }),
 
-    // Guard Room — CRT monitor, power box, utility box, toolbox, jerrycan
-    propAt('p_g_crt', 'crt_monitor', 20.6, 16.5, -Math.PI * 0.5, { y: 0.94, scale: 1.15 }),
-    propAt('p_g_pbox', 'power_box', 21.1, 18.8, -Math.PI * 0.5, { y: 1.15, scale: 1.0 }),
-    propAt('p_g_crate', 'wooden_crate', 20.5, 16.5, 0, { scale: 0.96, collidable: true, colliderHalfX: 0.5, colliderHalfZ: 0.5 }),
+    // Guard Room — CRT monitor dynamically stacked on crate, power box & sconce bolted flush to east wall
+    propAt('p_g_crate', 'wooden_crate', 20.6, 16.5, 0, { scale: 1.0, collidable: true, colliderHalfX: 0.5, colliderHalfZ: 0.5 }),
+    propAt('p_g_crt', 'crt_monitor', 20.6, 16.5, -Math.PI * 0.5, { scale: 1.08, mountOnParentId: 'p_g_crate' }),
+    propAt('p_g_pbox', 'power_box', 21.5, 18.2, -Math.PI * 0.5, { y: 1.35, scale: 1.05, wallFlush: true }),
+    propAt('p_g_lamp', 'industrial_wall_lamp', 21.5, 16.5, -Math.PI * 0.5, { y: 2.9, scale: 1.35 }),
     propAt('p_g_tbox', 'metal_toolbox', 18.6, 15.6, 0.3, { scale: 1.0 }),
     propAt('p_g_trash', 'trash_can', 17.5, 19.0, 0.5, { scale: 0.9, collidable: true, colliderHalfX: 0.3, colliderHalfZ: 0.3 }),
     propAt('p_g_jcan', 'jerrycan_green', 20.7, 19.1, -0.8, { scale: 1.05 }),
 
-    // Archive — shelving racks, CRT terminal, stacked crates, hammer
-    propAt('p_a_rack1', 'worn_metal_rack', 20.8, 7.6, -Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
-    propAt('p_a_rack2', 'worn_metal_rack', 20.8, 10.2, -Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
-    propAt('p_a_rack3', 'worn_metal_rack', 17.3, 7.8, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
-    propAt('p_a_crate1', 'wooden_crate', 19.8, 5.2, 0.08, { scale: 0.85, collidable: true, colliderHalfX: 0.45, colliderHalfZ: 0.45 }),
-    propAt('p_a_crt', 'crt_monitor', 19.8, 5.2, -0.35, { y: 0.86, scale: 1.08 }),
+    // Archive — shelving racks, CRT dynamically stacked on crate, barrels
+    propAt('p_a_rack1', 'worn_metal_rack', 20.9, 7.6, -Math.PI * 0.5, { scale: 1.02, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
+    propAt('p_a_rack2', 'worn_metal_rack', 20.9, 10.2, -Math.PI * 0.5, { scale: 1.02, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
+    propAt('p_a_rack3', 'worn_metal_rack', 17.1, 7.8, Math.PI * 0.5, { scale: 1.02, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
+    propAt('p_a_crate1', 'wooden_crate', 19.8, 5.2, 0.08, { scale: 0.9, collidable: true, colliderHalfX: 0.45, colliderHalfZ: 0.45 }),
+    propAt('p_a_crt', 'crt_monitor', 19.8, 5.2, -0.35, { scale: 1.05, mountOnParentId: 'p_a_crate1' }),
     propAt('p_a_trash', 'trash_can_rust', 17.4, 11.4, 0.9, { scale: 0.92, collidable: true, colliderHalfX: 0.32, colliderHalfZ: 0.32 }),
     propAt('p_a_bar', 'barrel', 20.7, 5.3, 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
 
-    // Generator Room — hero portable_generator, power boxes, utility boxes, pipe wrench, barrels
+    // Generator Room — hero portable_generator, wall-flush power box/lamp/alarm, flat grounded pipe wrench
     propAt('p_gen_hero', 'portable_generator', 3.4, 13.8, Math.PI * 0.5, { scale: 1.32, collidable: true, colliderHalfX: 0.72, colliderHalfZ: 0.52 }),
-    propAt('p_gen_pbox', 'power_box', 2.2, 12.2, Math.PI * 0.5, { y: 1.2, scale: 1.1 }),
-    propAt('p_gen_ubox1', 'utility_box_1', 2.25, 16.0, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.6 }),
-    propAt('p_gen_ubox2', 'utility_box_2', 5.8, 17.1, Math.PI, { scale: 1.0, collidable: true, colliderHalfX: 0.6, colliderHalfZ: 0.42 }),
-    propAt('p_gen_wrench', 'pipe_wrench', 4.3, 14.4, 0.9, { scale: 1.15 }),
-    propAt('p_gen_bar1', 'barrel', 2.5, 11.3, 0.1, { scale: 0.96, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
-    propAt('p_gen_bar2', 'barrel', 2.6, 17.0, 2.2, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
-    propAt('p_gen_alarm', 'fire_alarm', 6.3, 11.15, 0, { y: 1.5, scale: 1.1 }),
+    propAt('p_gen_pbox', 'power_box', 1.5, 12.6, Math.PI * 0.5, { y: 1.35, scale: 1.1, wallFlush: true }),
+    propAt('p_gen_lamp', 'industrial_wall_lamp', 1.5, 14.5, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_gen_ubox1', 'utility_box_1', 2.05, 16.0, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.6 }),
+    propAt('p_gen_ubox2', 'utility_box_2', 5.8, 17.0, Math.PI, { scale: 1.0, collidable: true, colliderHalfX: 0.6, colliderHalfZ: 0.42 }),
+    propAt('p_gen_wrench', 'pipe_wrench', 4.3, 14.4, 0.9, { scale: 1.15, layFlat: true }),
+    propAt('p_gen_bar1', 'barrel', 2.2, 11.2, 0.1, { scale: 0.96, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
+    propAt('p_gen_bar2', 'barrel', 2.2, 17.0, 2.2, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
+    propAt('p_gen_alarm', 'fire_alarm', 6.0, 10.5, 0, { y: 1.5, scale: 1.5 }),
 
-    // Workshop — tool cart, crowbar, sledgehammer, hammer, crates, metal racks, spare cans
-    propAt('p_w_rack1', 'worn_metal_rack', 2.35, 6.6, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
+    // Workshop — tool cart, flat grounded tools, hammer seated on cart top!
+    propAt('p_w_rack1', 'worn_metal_rack', 2.1, 6.6, Math.PI * 0.5, { scale: 1.02, collidable: true, colliderHalfX: 0.44, colliderHalfZ: 1.05 }),
     propAt('p_w_cart', 'tool_cart', 6.0, 6.6, -Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.65 }),
     propAt('p_w_tbox', 'metal_toolbox', 2.8, 4.4, 0.4, { scale: 1.1 }),
-    propAt('p_w_crow', 'crowbar', 4.8, 4.5, -0.5, { scale: 1.25 }),
-    propAt('p_w_sledge', 'sledgehammer', 5.8, 8.6, 0.9, { scale: 1.15 }),
-    propAt('p_w_hammer', 'cross_pein_hammer', 6.0, 6.6, 0.3, { y: 0.9, scale: 1.2 }),
-    propAt('p_w_crate1', 'wooden_crate', 2.6, 8.5, 0.25, { scale: 0.9, collidable: true, colliderHalfX: 0.46, colliderHalfZ: 0.46 }),
+    propAt('p_w_crow', 'crowbar', 4.8, 4.5, -0.5, { scale: 1.2, layFlat: true }),
+    propAt('p_w_sledge', 'sledgehammer', 5.8, 8.6, 0.9, { scale: 1.12, layFlat: true }),
+    propAt('p_w_hammer', 'cross_pein_hammer', 6.0, 6.6, 0.3, { scale: 1.2, layFlat: true, mountOnParentId: 'p_w_cart' }),
+    propAt('p_w_crate1', 'wooden_crate', 2.4, 8.5, 0.25, { scale: 0.9, collidable: true, colliderHalfX: 0.46, colliderHalfZ: 0.46 }),
     propAt('p_w_jcan_bg', 'jerrycan_green', 2.5, 4.8, 1.1, { scale: 1.0 }),
 
-    // Upper Dispatch Room — twin CRT monitors, utility cabinet, camera, fire alarm
-    propAt('p_d_crate1', 'wooden_crate', 10.2, 1.3, 0, { scale: 0.95, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
-    propAt('p_d_crt1', 'crt_monitor', 10.2, 1.3, 0.15, { y: 0.95, scale: 1.15 }),
-    propAt('p_d_crate2', 'wooden_crate', 13.0, 1.3, 0, { scale: 0.95, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
-    propAt('p_d_crt2', 'crt_monitor', 13.0, 1.3, -0.2, { y: 0.95, scale: 1.15 }),
-    propAt('p_d_ubox', 'utility_box_1', 9.3, 2.9, Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.4, colliderHalfZ: 0.55 }),
-    propAt('p_d_cam', 'security_camera', 14.3, 3.0, -Math.PI * 0.75, { y: 3.45, scale: 1.1 }),
-    propAt('p_d_alarm', 'fire_alarm', 14.3, 1.2, -Math.PI * 0.5, { y: 1.5, scale: 1.1 }),
+    // Upper Dispatch Room — twin crates with CRTs seated dynamically on top, camera & alarm bolted flush to east wall
+    propAt('p_d_crate1', 'wooden_crate', 10.2, 1.3, 0, { scale: 0.98, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
+    propAt('p_d_crt1', 'crt_monitor', 10.2, 1.3, 0.15, { scale: 1.08, mountOnParentId: 'p_d_crate1' }),
+    propAt('p_d_crate2', 'wooden_crate', 13.0, 1.3, 0, { scale: 0.98, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
+    propAt('p_d_crt2', 'crt_monitor', 13.0, 1.3, -0.2, { scale: 1.08, mountOnParentId: 'p_d_crate2' }),
+    propAt('p_d_ubox', 'utility_box_1', 9.0, 2.9, Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.4, colliderHalfZ: 0.55 }),
+    propAt('p_d_cam', 'security_camera', 14.5, 2.8, -Math.PI * 0.5 - 0.35, { y: 3.35, scale: 1.3 }),
+    propAt('p_d_alarm', 'fire_alarm', 14.5, 1.3, -Math.PI * 0.5, { y: 1.5, scale: 1.5 }),
+
+    // Extra wall-mounted sconces & grounded storytelling props across Archive, Workshop, Lobby & North Gallery
+    propAt('p_a_lamp_e', 'industrial_wall_lamp', 21.5, 9.0, -Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_a_lamp_n', 'industrial_wall_lamp', 18.8, 4.5, 0, { y: 2.95, scale: 1.35 }),
+    propAt('p_w_lamp_w', 'industrial_wall_lamp', 1.5, 5.6, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_w_lamp_n', 'industrial_wall_lamp', 4.6, 3.5, 0, { y: 2.95, scale: 1.35 }),
+    propAt('p_ng_lamp_w', 'industrial_wall_lamp', 9.0, 4.5, 0, { y: 2.95, scale: 1.3 }),
+    propAt('p_ng_lamp_e', 'industrial_wall_lamp', 14.0, 4.5, 0, { y: 2.95, scale: 1.3 }),
+    propAt('p_l_barrier', 'concrete_road_barrier', 10.0, 15.8, 0.14, { scale: 0.68, collidable: true, colliderHalfX: 0.78, colliderHalfZ: 0.32 }),
+    propAt('p_l_jcan', 'jerrycan_green', 14.9, 15.0, -0.5, { scale: 1.0 }),
+    propAt('p_w_bar', 'barrel', 2.2, 4.3, 0.7, { scale: 0.94, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
+    propAt('p_d_lamp_w', 'industrial_wall_lamp', 8.5, 2.0, Math.PI * 0.5, { y: 2.95, scale: 1.3 }),
   ];
 
   // Build static prop AABB colliders

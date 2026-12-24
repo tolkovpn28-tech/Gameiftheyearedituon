@@ -1140,6 +1140,33 @@ export class FactoryGameEngine {
         : this.settings.visualStyle === 'bodycam'
         ? 0.70
         : 1.0;
+    // Dedicated atmospheric industrial lighting for the upper Prologue vestibule complex
+    // (kept clearly readable even before Sanya grabs the flashlight, brightening further when generator runs!)
+    if (
+      this.phase === 'prologue' ||
+      this.phase === 'prologue_cutscene' ||
+      this.phase === 'elevator_drop_cutscene'
+    ) {
+      const genBoost = this.prologueGeneratorStarted ? 0.24 : 0;
+      const easyBoost = this.getEasyAmbientBoost() * 0.45;
+      this.hemiLight.color.setHex(this.prologueGeneratorStarted ? 0xb4cad6 : 0x8ea4b2);
+      this.hemiLight.groundColor.setHex(this.prologueGeneratorStarted ? 0x4e463b : 0x3b342b);
+      this.hemiLight.intensity = (0.72 + genBoost + easyBoost) * styleMult;
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(0x111820);
+        const targetPrologueFog =
+          this.settings.visualStyle === 'retro_ps1'
+            ? 0.022
+            : this.settings.visualStyle === 'bodycam'
+            ? 0.017
+            : 0.010;
+        if (Math.abs(this.scene.fog.density - targetPrologueFog) > 0.0005) {
+          this.scene.fog.density = targetPrologueFog;
+        }
+      }
+      return;
+    }
+
     this.hemiLight.color.setHex(this.puzzleEntered && !this.eastUnlocked ? 0x463626 : 0x3f3020);
     this.hemiLight.groundColor.setHex(0x120d09);
     if (this.puzzleEntered && !this.eastUnlocked) {
@@ -1151,6 +1178,7 @@ export class FactoryGameEngine {
     }
     // Match atmospheric fog density smoothly to selected visual style
     if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform') {
+      this.scene.fog.color.setHex(0x090705);
       const targetFog =
         this.settings.visualStyle === 'retro_ps1'
           ? 0.044
@@ -2250,6 +2278,7 @@ export class FactoryGameEngine {
       this.prologueScene.setOuterDoorClose(0);
       this.prologueScene.setDropState(0, 0, 0, 0);
       this.factory.setTrenchBreak(0);
+      this.applyStageHemiIntensity();
     } else {
       this.enterPrologueGameplay();
     }
@@ -2350,8 +2379,9 @@ export class FactoryGameEngine {
     this.camera.fov = this.settings.fov ?? 72;
     this.camera.updateProjectionMatrix();
     if (!fromSave) {
-      this.showSubtitle('Завод', 'Темно... Забери фонарь на ящике у печки справа и осмотри проходную.');
+      this.showSubtitle('Завод', 'Темно... Забери фонарь на верстаке у печки справа и осмотри проходную.');
     }
+    this.applyStageHemiIntensity();
     this.requestPointerLockSafe();
     this.emitHud();
   }
@@ -2420,6 +2450,7 @@ export class FactoryGameEngine {
     this.cullFactoryProps(this.playerX, this.playerZ);
     this.cullAccum = 0;
     this.shadowRedrawAccum = 0;
+    this.applyStageHemiIntensity();
     this.showSubtitle('Денчик', 'Ох, Саня... Знал бы ты, что с прошлым слесарем тут случилось.');
     this.requestPointerLockSafe();
     this.emitHud();
@@ -2697,6 +2728,7 @@ export class FactoryGameEngine {
         this.audio.playGeneratorStart();
         this.audio.playMagUnlock();
         this.camShake = Math.max(this.camShake, 0.09);
+        this.applyStageHemiIntensity();
         this.savePrologueProgress();
         this.showSubtitle('Завод', 'Генератор запущен! Питание на «КП-13» подано, магнитный замок Диспетчерской (север) открыт!');
       }
@@ -3357,7 +3389,15 @@ export class FactoryGameEngine {
   }
 
   public addTouchLook(dx: number, dy: number) {
-    if (this.phase !== 'playing' || this.activeNote || this.mapExpanded || this.cctvActive) return;
+    if (
+      (this.phase !== 'playing' && this.phase !== 'prologue') ||
+      this.activeNote ||
+      this.mapExpanded ||
+      this.cctvActive ||
+      this.prologueKeypadOpen
+    ) {
+      return;
+    }
     const sens = 0.0062 * this.settings.sensitivity;
     this.applyLookDelta(dx * sens, dy * sens);
   }
@@ -7886,25 +7926,33 @@ export class FactoryGameEngine {
       // Update player movement inside Prologue
       const locked = Boolean(this.activeNote) || this.prologueKeypadOpen;
       if (!locked) {
-        let moveX = this.touchMoveX;
-        let moveZ = this.touchMoveZ;
-        if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ -= 1;
-        if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ += 1;
-        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
-        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
-        const mag = Math.hypot(moveX, moveZ);
-        if (mag > 0.01) {
-          moveX /= Math.max(1, mag);
-          moveZ /= Math.max(1, mag);
-        }
+        // Use the EXACT same forward/strafe convention & basis vectors as Main Hall ('playing')
+        // so keyboard AND mobile joystick (up = +touchMoveZ) always move in the true camera direction!
+        const keyFwd =
+          (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+          (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+        const keyStrafe =
+          (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+          (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+        const fwd = Math.max(-1, Math.min(1, keyFwd + this.touchMoveZ));
+        const strafe = Math.max(-1, Math.min(1, keyStrafe + this.touchMoveX));
+        const mag = Math.hypot(fwd, strafe);
+        const moving = Math.abs(fwd) > 0.08 || Math.abs(strafe) > 0.08;
 
         const wantSprint =
-          (this.settings.sprintMode === 'toggle' ? this.sprintToggled : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ||
-          this.touchSprint;
+          (this.settings.sprintMode === 'toggle'
+            ? this.sprintToggled || this.touchSprint
+            : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) &&
+          moving &&
+          !this.crouching &&
+          this.stamina > 2;
         if (this.settings.crouchMode === 'hold') {
           this.crouching = this.keys.has('KeyC');
         }
-        this.sprinting = !this.crouching && wantSprint && mag > 0.1 && this.stamina > 2;
+        this.sprinting = wantSprint;
+        if (!moving || this.crouching || this.stamina <= 2) {
+          this.sprintToggled = false;
+        }
         if (this.sprinting) {
           this.stamina = Math.max(0, this.stamina - STAMINA_DRAIN_PER_SEC * dt * 0.75);
         } else {
@@ -7912,26 +7960,41 @@ export class FactoryGameEngine {
         }
         const speed = this.crouching ? CROUCH_SPEED : this.sprinting ? SPRINT_SPEED * 0.92 : WALK_SPEED;
 
-        const sinY = Math.sin(this.yaw);
-        const cosY = Math.cos(this.yaw);
-        const wx = (moveX * cosY + moveZ * sinY) * speed * dt;
-        const wz = (-moveX * sinY + moveZ * cosY) * speed * dt;
+        _vecForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        _vecRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+        _vecMove.set(0, 0, 0);
+        _vecMove.addScaledVector(_vecForward, fwd);
+        _vecMove.addScaledVector(_vecRight, strafe);
 
-        const nextX = this.playerX + wx;
-        if (!this.prologueMap.isSolidWorld(nextX, this.playerZ, PLAYER_RADIUS)) {
-          this.playerX = nextX;
+        if (_vecMove.lengthSq() > 0.001) {
+          const startX = this.playerX;
+          const startZ = this.playerZ;
+          _vecMove.normalize();
+          const inputMag = Math.min(1, mag);
+          const totalDist = speed * inputMag * dt;
+          const steps = Math.max(1, Math.ceil(totalDist / 0.16));
+          const stepDx = (_vecMove.x * totalDist) / steps;
+          const stepDz = (_vecMove.z * totalDist) / steps;
+          for (let s = 0; s < steps; s++) {
+            const nx = this.playerX + stepDx;
+            if (!this.prologueMap.isSolidWorld(nx, this.playerZ, PLAYER_RADIUS)) {
+              this.playerX = nx;
+            }
+            const nz = this.playerZ + stepDz;
+            if (!this.prologueMap.isSolidWorld(this.playerX, nz, PLAYER_RADIUS)) {
+              this.playerZ = nz;
+            }
+            const fixed = this.prologueMap.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+            this.playerX = fixed.x;
+            this.playerZ = fixed.z;
+          }
+          const moved = Math.hypot(this.playerX - startX, this.playerZ - startZ);
+          this.playerMoveSpeed = dt > 0.0001 ? moved / dt : 0;
+        } else {
+          this.playerMoveSpeed = 0;
         }
-        const nextZ = this.playerZ + wz;
-        if (!this.prologueMap.isSolidWorld(this.playerX, nextZ, PLAYER_RADIUS)) {
-          this.playerZ = nextZ;
-        }
-        const fixed = this.prologueMap.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
-        this.playerX = fixed.x;
-        this.playerZ = fixed.z;
 
-        const moving = mag > 0.12;
-        this.playerMoveSpeed = moving ? speed : 0;
-        if (moving) {
+        if (moving && this.playerMoveSpeed > 0.25) {
           this.footstepTimer -= dt;
           if (this.footstepTimer <= 0) {
             this.footstepTimer = this.sprinting ? 0.34 : this.crouching ? 0.68 : 0.48;

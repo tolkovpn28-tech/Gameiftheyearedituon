@@ -101,6 +101,25 @@ export function MobileControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActivePlayPhase, hud.hiding, hud.activeNote, hud.mapExpanded, hud.cctvActive, isKeypadOpen]);
 
+  // Safety reset if browser loses focus / phone switches apps mid-drag
+  useEffect(() => {
+    const clearAllTouches = () => {
+      joyTouchId.current = null;
+      lookTouchId.current = null;
+      setKnob({ x: 0, y: 0 });
+      setJoyActive(false);
+      setJoyCenter(null);
+      onMove(0, 0);
+    };
+    window.addEventListener('blur', clearAllTouches);
+    document.addEventListener('visibilitychange', clearAllTouches);
+    return () => {
+      window.removeEventListener('blur', clearAllTouches);
+      document.removeEventListener('visibilitychange', clearAllTouches);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Clear local sprint lock if the engine stopped sprinting due to exhausted stamina
   useEffect(() => {
     if (sprintLocked && !hud.sprinting && hud.stamina <= 6) {
@@ -138,17 +157,25 @@ export function MobileControls({
   const handleJoyStart = (e: React.TouchEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (joyTouchId.current !== null) return;
-    const t = e.changedTouches[0];
+    let picked: React.Touch | null = null;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const cand = e.changedTouches[i];
+      if (cand.identifier !== lookTouchId.current) {
+        picked = cand;
+        break;
+      }
+    }
+    if (!picked) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     // Clamp floating joystick center inside safe visible margins
-    const cx = Math.max(76, Math.min(vw * 0.36, t.clientX));
-    const cy = Math.max(vh * 0.48, Math.min(vh - 76, t.clientY));
-    joyTouchId.current = t.identifier;
+    const cx = Math.max(76, Math.min(vw * 0.34, picked.clientX));
+    const cy = Math.max(vh * 0.48, Math.min(vh - 76, picked.clientY));
+    joyTouchId.current = picked.identifier;
     joyOrigin.current = { x: cx, y: cy };
     setJoyCenter({ x: cx, y: cy });
     setJoyActive(true);
-    applyJoystickVector(t.clientX - cx, t.clientY - cy);
+    applyJoystickVector(picked.clientX - cx, picked.clientY - cy);
   };
 
   const handleJoyMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -176,9 +203,17 @@ export function MobileControls({
 
   const handleLookStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (lookTouchId.current !== null) return;
-    const t = e.changedTouches[0];
-    lookTouchId.current = t.identifier;
-    lookLast.current = { x: t.clientX, y: t.clientY };
+    let picked: React.Touch | null = null;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const cand = e.changedTouches[i];
+      if (cand.identifier !== joyTouchId.current) {
+        picked = cand;
+        break;
+      }
+    }
+    if (!picked) return;
+    lookTouchId.current = picked.identifier;
+    lookLast.current = { x: picked.clientX, y: picked.clientY };
   };
 
   const handleLookMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -233,9 +268,9 @@ export function MobileControls({
       className="pointer-events-none fixed inset-0 z-25 touch-none select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Generous right-side swipe-to-look area */}
+      {/* Generous right-side swipe-to-look area (zero overlap with joystick zone!) */}
       <div
-        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[32%] touch-none"
+        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[38%] touch-none"
         onTouchStart={handleLookStart}
         onTouchMove={handleLookMove}
         onTouchEnd={handleLookEnd}
@@ -245,7 +280,7 @@ export function MobileControls({
       {/* Forgiving dynamic left-thumb floating joystick zone */}
       {!hud.hiding && (
         <div
-          className="pointer-events-auto absolute left-0 bottom-0 w-[40%] h-[58%] touch-none"
+          className="pointer-events-auto absolute left-0 bottom-0 w-[38%] h-[62%] touch-none"
           onTouchStart={handleJoyStart}
           onTouchMove={handleJoyMove}
           onTouchEnd={handleJoyEnd}

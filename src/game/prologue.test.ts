@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPrologueMap, generateShiftPin } from './prologueMap.ts';
+import { createPrologueMap, generateShiftPin, PROLOGUE_WALL_HEIGHT } from './prologueMap.ts';
 
 test('generateShiftPin produces valid non-trivial 4-digit codes', () => {
   const seen = new Set<string>();
@@ -48,7 +48,8 @@ test('spawn, interactive objects, clues, notes, batteries, and tapes sit in walk
   checkPoint('flashlightPickup', map.flashlightPickup.x, map.flashlightPickup.z, 0.25);
   checkPoint('radarPickup', map.radarPickup.x, map.radarPickup.z, 0.25);
   checkPoint('elevatorLever', map.elevatorLever.x, map.elevatorLever.z, 0.25);
-  checkPoint('keypad', map.keypad.x, map.keypad.z, 0.25);
+  // Keypad is bolted flush onto the north wall face; verify standing spot right in front of it is unobstructed
+  checkPoint('keypad front stand', map.keypad.x, map.keypad.z + 0.65, 0.35);
 
   for (const clue of map.clues) checkPoint(clue.id, clue.x, clue.z, 0.25);
   for (const note of map.notes) checkPoint(note.id, note.x, note.z, 0.25);
@@ -79,7 +80,7 @@ test('progression doors gate dispatch and elevator cleanly via BFS reachability'
   assert.equal(canReach(map.flashlightPickup.x, map.flashlightPickup.z), true, 'flashlightPickup (vestibule) must be reachable initially');
   assert.equal(canReach(map.radarPickup.x, map.radarPickup.z), true, 'radarPickup (guard) must be reachable initially');
   assert.equal(canReach(map.generator.x, map.generator.z), true, 'generator must be reachable initially');
-  assert.equal(canReach(map.keypad.x, map.keypad.z), true, 'keypad must be reachable initially');
+  assert.equal(canReach(map.keypad.x, map.keypad.z + 0.65), true, 'keypad standing spot must be reachable initially');
   for (const bat of map.batteries) assert.equal(canReach(bat.x, bat.z), true, `${bat.id} must be reachable`);
   for (const tape of map.tapes) assert.equal(canReach(tape.x, tape.z), true, `${tape.id} must be reachable`);
   for (const note of map.notes) assert.equal(canReach(note.x, note.z), true, `${note.id} must be reachable`);
@@ -210,3 +211,31 @@ test('all 4 clue rooms and workshop contain distinct zone labels and valid world
   assert.equal(map.getZoneAt(map.elevatorLever.x, map.elevatorLever.z), 'prologue_elevator');
 });
 
+test('wall-mounted props, keypad, ceiling lights, and parent attachments are flush and grounded', () => {
+  const map = createPrologueMap('5183');
+  const wallModels = new Set(['industrial_wall_lamp', 'fire_alarm', 'security_camera', 'power_box']);
+  const ids = new Set(map.props.map((p) => p.id));
+
+  for (const p of map.props) {
+    if (p.mountOnParentId) {
+      assert.equal(ids.has(p.mountOnParentId), true, `${p.id} references missing parent ${p.mountOnParentId}`);
+    }
+    if (!wallModels.has(p.model)) continue;
+    const fx = Math.sin(p.rotY);
+    const fz = Math.cos(p.rotY);
+    assert.equal(map.isSolidWorld(p.x - fx * 0.25, p.z - fz * 0.25, 0.05), true, `${p.id} back must touch solid wall`);
+    assert.equal(map.isSolidWorld(p.x + fx * 0.55, p.z + fz * 0.55, 0.05), false, `${p.id} front must face open air`);
+  }
+
+  // Keypad flush against north wall facing south
+  const kp = map.keypad;
+  assert.equal(map.isSolidWorld(kp.x - Math.sin(kp.rotY) * 0.25, kp.z - Math.cos(kp.rotY) * 0.25, 0.05), true, 'keypad back must touch solid wall');
+  assert.equal(map.isSolidWorld(kp.x + Math.sin(kp.rotY) * 0.55, kp.z + Math.cos(kp.rotY) * 0.55, 0.05), false, 'keypad front must face open lobby');
+
+  // Ceiling lights anchored cleanly near wall height
+  for (const l of map.lights) {
+    if (l.kind === 'elevator' || l.kind === 'stove') continue;
+    const gap = PROLOGUE_WALL_HEIGHT - l.y;
+    assert.equal(gap >= 0 && gap <= 0.25, true, `Light ${l.kind} floats ${gap.toFixed(2)}m below ceiling`);
+  }
+});

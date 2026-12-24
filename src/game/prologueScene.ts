@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import type { FactoryMaterialLibrary } from './materials';
 import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
 import { PROLOGUE_WALL_HEIGHT, type PrologueMapData } from './prologueMap';
+import {
+  attachPrologueDeskClutter,
+  buildPrologueArchitecturalDetails,
+  buildVintageCassetteDeck,
+  createPrologueClueSheetTexture,
+  createPrologueNoteSheetTexture,
+} from './prologueDetails';
 import { createWallSignTexture } from './signTextures';
 
 export interface PrologueDoorRig {
@@ -55,6 +62,7 @@ export interface BuiltPrologueScene {
     elapsedSec?: number,
     floorLabel?: string,
   ) => void;
+  refreshClueSheets: () => void;
   dispose: () => void;
 }
 
@@ -94,6 +102,7 @@ function makeCrtScreenTexture(title: string, lines: string[], accent = '#5ee8a2'
 function makePaperClueGroup(
   mats: FactoryMaterialLibrary,
   isPinClue: boolean,
+  customSheetMat?: THREE.Material,
 ): THREE.Group {
   const g = new THREE.Group();
 
@@ -108,10 +117,11 @@ function makePaperClueGroup(
   board.position.y = 0.015;
   g.add(board);
 
-  // Archival paper sheet
+  // Archival paper sheet (uses crisp per-clue/note CanvasTexture when provided)
   const sheetGeo = new THREE.BoxGeometry(0.36, 0.012, 0.48);
-  const sheet = new THREE.Mesh(sheetGeo, mats.notePaper);
+  const sheet = new THREE.Mesh(sheetGeo, customSheetMat ?? mats.notePaper);
   sheet.position.y = 0.032;
+  sheet.name = 'paperSheet';
   g.add(sheet);
 
   // Subtle brass clip at top
@@ -155,46 +165,35 @@ function makePaperClueGroup(
 
 function makeBatteryGroup(mats: FactoryMaterialLibrary): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.24, 14), mats.batteryGlow);
+  // Classic Soviet «Элемент 373» heavy lantern cell
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.24, 16), mats.batteryGlow);
   body.position.y = 0.12;
   g.add(body);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mats.brass);
-  cap.position.y = 0.26;
+  const bottomRim = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.024, 16), mats.steelDark);
+  bottomRim.position.y = 0.012;
+  g.add(bottomRim);
+  const topRim = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.024, 16), mats.steelDark);
+  topRim.position.y = 0.235;
+  g.add(topRim);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.042, 12), mats.brass);
+  cap.position.y = 0.262;
   g.add(cap);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.093, 0.093, 0.05, 14), mats.steelDark);
-  band.position.y = 0.18;
-  g.add(band);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.091, 0.091, 0.055, 16), mats.railYellow);
+  stripe.position.y = 0.16;
+  g.add(stripe);
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.12, 0.19, 20).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: 0x56f098,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  glowRing.position.y = 0.016;
+  g.add(glowRing);
   return g;
-}
-
-function makeCassetteGroup(mats: FactoryMaterialLibrary): {
-  group: THREE.Group;
-  ledMat: THREE.MeshStandardMaterial;
-} {
-  const g = new THREE.Group();
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.38), mats.steelDark);
-  deck.position.y = 0.11;
-  g.add(deck);
-
-  const reelGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.03, 14);
-  const reelL = new THREE.Mesh(reelGeo, mats.brass);
-  reelL.position.set(-0.12, 0.23, 0);
-  const reelR = new THREE.Mesh(reelGeo, mats.brass);
-  reelR.position.set(0.12, 0.23, 0);
-  g.add(reelL, reelR);
-
-  const ledMat = new THREE.MeshStandardMaterial({
-    color: 0xff3b2c,
-    emissive: new THREE.Color(0xdf3022),
-    emissiveIntensity: 2.2,
-    roughness: 0.3,
-    metalness: 0.1,
-  });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), ledMat);
-  led.position.set(0.22, 0.16, 0.19);
-  g.add(led);
-
-  return { group: g, ledMat };
 }
 
 function makeFuelCanFallback(mats: FactoryMaterialLibrary): THREE.Group {
@@ -525,6 +524,34 @@ export function buildPrologueScene(
   const elevFloorCells = floorCells.filter((c) => map.zones[c.cz * map.width + c.cx] === 'prologue_elevator');
   const staticFloorCells = floorCells.filter((c) => map.zones[c.cz * map.width + c.cx] !== 'prologue_elevator');
 
+  // Subtle per-zone color grading on shared InstancedMeshes (zero extra draw calls!)
+  const zoneFloorTint = new THREE.Color();
+  const zoneWallTint = new THREE.Color();
+  const getZoneFloorHex = (z: string): number => {
+    switch (z) {
+      case 'prologue_vestibule': return 0xb8aa98;
+      case 'prologue_lobby': return 0xacb8b8;
+      case 'prologue_guard': return 0xa4b8a6;
+      case 'prologue_archive': return 0xb4aa96;
+      case 'prologue_generator': return 0x9aa0a2;
+      case 'prologue_workshop': return 0xb8a68e;
+      case 'prologue_dispatch': return 0x92aeb8;
+      default: return 0xa2a8ac;
+    }
+  };
+  const getZoneWallHex = (z: string): number => {
+    switch (z) {
+      case 'prologue_vestibule': return 0xbda892;
+      case 'prologue_lobby': return 0x98bbb6;
+      case 'prologue_guard': return 0x98b594;
+      case 'prologue_archive': return 0xb5aa92;
+      case 'prologue_generator': return 0x949ba0;
+      case 'prologue_workshop': return 0xb89f82;
+      case 'prologue_dispatch': return 0x84b0be;
+      default: return 0x9aa6a8;
+    }
+  };
+
   const floorGeo = trackGeo(new THREE.BoxGeometry(CS, 0.24, CS));
   const floorInst = new THREE.InstancedMesh(floorGeo, mats.floor, staticFloorCells.length);
   floorInst.receiveShadow = !isSoftwareGl;
@@ -535,7 +562,10 @@ export function buildPrologueScene(
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     floorInst.setMatrixAt(i, dummy.matrix);
+    zoneFloorTint.setHex(getZoneFloorHex(map.zones[c.cz * map.width + c.cx]));
+    floorInst.setColorAt(i, zoneFloorTint);
   });
+  if (floorInst.instanceColor) floorInst.instanceColor.needsUpdate = true;
   floorInst.computeBoundingSphere();
   root.add(floorInst);
 
@@ -570,6 +600,19 @@ export function buildPrologueScene(
     dummy.updateMatrix();
     wallLowerInst.setMatrixAt(i, dummy.matrix);
 
+    // Pick nearest adjacent walkable room zone to tint wainscoting per room
+    let adjZone = 'corridor';
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ncx = c.cx + dx;
+      const ncz = c.cz + dz;
+      if (!map.isWallCell(ncx, ncz)) {
+        adjZone = map.zones[ncz * map.width + ncx];
+        if (adjZone !== 'corridor') break;
+      }
+    }
+    zoneWallTint.setHex(getZoneWallHex(adjZone));
+    wallLowerInst.setColorAt(i, zoneWallTint);
+
     dummy.position.set(w.x, oy + 1.85 + (WH - 1.85) / 2, w.z);
     dummy.updateMatrix();
     wallUpperInst.setMatrixAt(i, dummy.matrix);
@@ -578,6 +621,7 @@ export function buildPrologueScene(
     dummy.updateMatrix();
     plinthInst.setMatrixAt(i, dummy.matrix);
   });
+  if (wallLowerInst.instanceColor) wallLowerInst.instanceColor.needsUpdate = true;
   wallLowerInst.computeBoundingSphere();
   wallUpperInst.computeBoundingSphere();
   plinthInst.computeBoundingSphere();
@@ -803,7 +847,18 @@ export function buildPrologueScene(
   const apronPos = map.cellToWorld(11.5, 11.45);
   const apron = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(CS * 2.15, CS * 1.05)),
-    trackMat(new THREE.MeshBasicMaterial({ map: apronTex, transparent: true, opacity: 0.78, depthWrite: false })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: apronTex,
+        roughness: 0.86,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    ),
   );
   apron.rotation.x = -Math.PI / 2;
   apron.position.set(apronPos.x, oy + 0.017, apronPos.z);
@@ -826,7 +881,18 @@ export function buildPrologueScene(
   const stripePos = map.cellToWorld(11.5, 15.8);
   const stripe = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(CS * 1.25, CS * 7.2)),
-    trackMat(new THREE.MeshBasicMaterial({ map: stripeTex, transparent: true, opacity: 0.72, depthWrite: false })),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: stripeTex,
+        roughness: 0.86,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    ),
   );
   stripe.rotation.x = -Math.PI / 2;
   stripe.position.set(stripePos.x, oy + 0.015, stripePos.z);
@@ -1040,6 +1106,16 @@ export function buildPrologueScene(
     clamp.rotation.y = Math.atan2(tan.x, tan.z);
     root.add(clamp);
   }
+
+  // --- 3b. Rich Room-by-Room Soviet Architectural Details, Signage, Switchboards, Stove Fire & Cable Pulses ---
+  const detailAnims = buildPrologueArchitecturalDetails(
+    root,
+    map,
+    mats,
+    { trackGeo, trackMat, trackTex },
+    cableCurve,
+    isSoftwareGl,
+  );
 
   // --- 4. Freight Elevator №13 Open-Cage Cabin + Drop Shaft Rig ---
   const cabinDropGroup = new THREE.Group();
@@ -1532,22 +1608,78 @@ export function buildPrologueScene(
     silEyeR.position.set(0.075, 1.9, 0.24);
   };
 
-  // --- 9. Interactive Pickups & Clue Documents (composite steel-framed industrial tables + contact shadows) ---
+  // --- 9. Interactive Pickups & Clue Documents (composite steel-framed industrial tables + clutter + contact shadows) ---
   const clueMeshes = new Map<string, THREE.Group>();
+  const clueSheetMats = new Map<string, THREE.MeshStandardMaterial>();
+  const clueClutterMap: Record<string, 'clue_guard' | 'clue_archive' | 'clue_gen' | 'clue_dispatch'> = {
+    prologue_clue_1: 'clue_guard',
+    prologue_clue_2: 'clue_archive',
+    prologue_clue_3: 'clue_gen',
+    prologue_clue_4: 'clue_dispatch',
+  };
   for (const clue of map.clues) {
-    const cg = makePaperClueGroup(mats, true);
+    const sheetTex = createPrologueClueSheetTexture(clue.digit, clue.digitIndex, trackTex);
+    const sheetMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: sheetTex,
+        emissiveMap: sheetTex,
+        emissive: new THREE.Color(0xdcc28c),
+        emissiveIntensity: 0.24,
+        roughness: 0.88,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    const cg = makePaperClueGroup(mats, true, sheetMat);
     cg.add(makeIndustrialTable(0.84, 0.88, 0.68, mats, trackGeo));
+    attachPrologueDeskClutter(cg, clueClutterMap[clue.id] ?? 'clue_guard', mats, { trackGeo, trackMat, trackTex });
     cg.position.set(clue.x, oy + 0.88, clue.z);
     cg.rotation.y = clue.rotY;
     root.add(cg);
     addContactShadow(clue.x, clue.z, 1.2, 1.04);
     clueMeshes.set(clue.id, cg);
+    clueSheetMats.set(clue.id, sheetMat);
   }
+
+  const refreshClueSheets = () => {
+    for (const clue of map.clues) {
+      const mat = clueSheetMats.get(clue.id);
+      if (!mat) continue;
+      const oldMap = mat.map;
+      const freshTex = createPrologueClueSheetTexture(clue.digit, clue.digitIndex, trackTex);
+      mat.map = freshTex;
+      mat.emissiveMap = freshTex;
+      mat.needsUpdate = true;
+      oldMap?.dispose();
+    }
+  };
 
   const noteMeshes = new Map<string, THREE.Group>();
   for (const note of map.notes) {
-    const ng = makePaperClueGroup(mats, false);
+    const nTex = createPrologueNoteSheetTexture(note.title, trackTex);
+    const nMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: nTex,
+        emissiveMap: nTex,
+        emissive: new THREE.Color(0xcab98b),
+        emissiveIntensity: 0.2,
+        roughness: 0.9,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    const ng = makePaperClueGroup(mats, false, nMat);
     ng.add(makeIndustrialTable(0.78, 0.84, 0.64, mats, trackGeo));
+    attachPrologueDeskClutter(
+      ng,
+      note.id === 'prologue_note_workshop' ? 'note_workshop' : 'note_entry',
+      mats,
+      { trackGeo, trackMat, trackTex },
+    );
     ng.position.set(note.x, oy + 0.84, note.z);
     ng.rotation.y = note.rotY;
     root.add(ng);
@@ -1565,17 +1697,19 @@ export function buildPrologueScene(
   }
 
   const tapeMeshes = new Map<string, { group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>();
+  const tapeReelSets: THREE.Object3D[][] = [];
   for (const tape of map.tapes) {
-    const tg = makeCassetteGroup(mats);
+    const tg = buildVintageCassetteDeck(mats, { trackGeo, trackMat, trackTex });
     tg.group.add(makeIndustrialTable(0.78, 0.8, 0.6, mats, trackGeo));
     tg.group.position.set(tape.x, oy + 0.8, tape.z);
     root.add(tg.group);
     addContactShadow(tape.x, tape.z, 1.14, 0.96);
-    tapeMeshes.set(tape.id, tg);
+    tapeMeshes.set(tape.id, { group: tg.group, ledMat: tg.ledMat });
+    tapeReelSets.push(tg.reels);
   }
 
   const fuelCanMesh = makeFuelCanFallback(mats);
-  fuelCanMesh.position.set(map.fuelCan.x, oy, map.fuelCan.z);
+  fuelCanMesh.position.set(map.fuelCan.x, oy + 0.044, map.fuelCan.z);
   root.add(fuelCanMesh);
   addContactShadow(map.fuelCan.x, map.fuelCan.z, 0.72, 0.58);
 
@@ -1593,7 +1727,6 @@ export function buildPrologueScene(
   const stovePos = map.cellToWorld(10.2, 19.3);
   const lightRefs: Array<{ light: THREE.PointLight; baseIntensity: number; flicker: boolean; seed: number; kind: string }> = [];
   const canopyGeo = trackGeo(new THREE.BoxGeometry(1.24, 0.08, 0.3));
-  const tubeGeo = trackGeo(new THREE.BoxGeometry(1.12, 0.055, 0.18));
   const capGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.09, 0.24));
   for (const l of map.lights) {
     if (l.kind === 'elevator') {
@@ -1611,22 +1744,66 @@ export function buildPrologueScene(
     root.add(pt);
     lightRefs.push({ light: pt, baseIntensity: l.intensity, flicker: Boolean(l.flicker), seed: l.seed, kind: l.kind });
 
-    // Mount composite steel canopy + glowing diffuser tube flush against concrete ceiling (y = oy + WH)
-    if (l.kind === 'fluorescent' || l.kind === 'sodium' || l.kind === 'emergency' || l.kind === 'crt') {
+    // Mount authentic suspended Soviet industrial pendant trough/cage lamps with steel rods & reflectors!
+    if (l.kind === 'fluorescent' || l.kind === 'crt') {
       const fixtureGroup = new THREE.Group();
       fixtureGroup.position.set(l.x, oy + WH, l.z);
+      // Ceiling anchor plate & twin suspension rods
+      const suspH = 0.22;
+      const rodGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.014, suspH, 6));
+      for (const sx of [-0.42, 0.42]) {
+        const rod = new THREE.Mesh(rodGeo, mats.steelDark);
+        rod.position.set(sx, -suspH / 2, 0);
+        fixtureGroup.add(rod);
+      }
       const canopy = new THREE.Mesh(canopyGeo, mats.steelDark);
-      canopy.position.y = -0.04;
+      canopy.position.y = -suspH;
       fixtureGroup.add(canopy);
+      const wingGeo = trackGeo(new THREE.BoxGeometry(1.26, 0.025, 0.14));
+      for (const sz of [-1, 1]) {
+        const wing = new THREE.Mesh(wingGeo, mats.steelRusted);
+        wing.position.set(0, -suspH - 0.035, sz * 0.18);
+        wing.rotation.x = sz * 0.48;
+        fixtureGroup.add(wing);
+      }
       const bulbMat = trackMat(new THREE.MeshBasicMaterial({ color: l.color }));
-      const tube = new THREE.Mesh(tubeGeo, bulbMat);
-      tube.position.y = -0.095;
-      fixtureGroup.add(tube);
+      for (const tz of [-0.065, 0.065]) {
+        const tube = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 1.12, 8)), bulbMat);
+        tube.rotation.z = Math.PI / 2;
+        tube.position.set(0, -suspH - 0.068, tz);
+        fixtureGroup.add(tube);
+      }
       for (const sx of [-1, 1]) {
-        const cap = new THREE.Mesh(capGeo, mats.steelRusted);
-        cap.position.set(sx * 0.58, -0.085, 0);
+        const cap = new THREE.Mesh(capGeo, mats.steelDark);
+        cap.position.set(sx * 0.58, -suspH - 0.06, 0);
         fixtureGroup.add(cap);
       }
+      root.add(fixtureGroup);
+    } else if (l.kind === 'sodium' || l.kind === 'emergency') {
+      const fixtureGroup = new THREE.Group();
+      fixtureGroup.position.set(l.x, oy + WH, l.z);
+      const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.28, 6)), mats.steelDark);
+      stem.position.y = -0.14;
+      fixtureGroup.add(stem);
+      const shade = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(0.32, 0.2, 14, 1, true)),
+        mats.steelRusted,
+      );
+      shade.position.y = -0.3;
+      fixtureGroup.add(shade);
+      const bulb = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.11, 12, 10)),
+        trackMat(new THREE.MeshBasicMaterial({ color: l.color })),
+      );
+      bulb.position.y = -0.38;
+      fixtureGroup.add(bulb);
+      const cage = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.14, 0.012, 6, 14)),
+        mats.steelDark,
+      );
+      cage.rotation.x = Math.PI / 2;
+      cage.position.y = -0.4;
+      fixtureGroup.add(cage);
       root.add(fixtureGroup);
     }
   }
@@ -1731,10 +1908,15 @@ export function buildPrologueScene(
 
       modelHolder.add(clone);
       if (!p.wallFlush && (p.y ?? 0) === 0) {
-        groundToY(clone, oy);
+        // Seat the portable generator cleanly on top of its raised diamond-plate foundation pad!
+        const targetFloorY = p.id === 'p_gen_hero' ? oy + 0.06 : oy;
+        groundToY(clone, targetFloorY);
         tempBox.setFromObject(clone);
         tempBox.getSize(tempSize);
         tempBox.getCenter(tempCenter);
+        if (p.id === 'p_stove') {
+          detailAnims.setStoveAnchor(tempCenter.x, tempBox.min.y, tempBox.max.y, tempCenter.z);
+        }
         addContactShadow(tempCenter.x, tempCenter.z, Math.max(0.45, tempSize.x + 0.28), Math.max(0.45, tempSize.z + 0.28));
       }
       placedById.set(p.id, clone);
@@ -1792,7 +1974,8 @@ export function buildPrologueScene(
       fuelCanMesh.updateMatrixWorld(true);
       tempBox.setFromObject(realCan);
       if (Number.isFinite(tempBox.min.y)) {
-        realCan.position.y += oy - tempBox.min.y;
+        // Seat jerrycan strictly on top of the Workshop steel drip tray (oy + 0.044)
+        realCan.position.y += oy + 0.044 - tempBox.min.y;
       }
     }
   };
@@ -1895,6 +2078,14 @@ export function buildPrologueScene(
     }
     emberAttr.needsUpdate = true;
 
+    // Update room-by-room architectural animations (stove flame, cable current pulses, HV LEDs, smoke, water drips)
+    detailAnims.update(time, dt, generatorStarted, elevatorUnlocked, magDoorOpen);
+    for (const reels of tapeReelSets) {
+      reels.forEach((r, idx) => {
+        r.rotation.y = time * (idx === 0 ? 0.65 : 0.78);
+      });
+    }
+
     // Denis eerie silhouette behind frosted upper gallery glass
     const showSil = silhouetteAlpha > 0.01;
     denisSilhouette.visible = showSil;
@@ -1970,6 +2161,7 @@ export function buildPrologueScene(
     updateKeypadScreen,
     updateEffects,
     setDropState,
+    refreshClueSheets,
     dispose,
   };
 }

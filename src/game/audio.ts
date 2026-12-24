@@ -848,6 +848,15 @@ export class HorrorAudioEngine {
     }
   }
 
+  private applySpatialPan(node: AudioNode, pan?: number): AudioNode {
+    if (!this.ctx || pan === undefined || Math.abs(pan) < 0.01) return node;
+    if (typeof this.ctx.createStereoPanner !== 'function') return node;
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.value = Math.max(-0.92, Math.min(0.92, pan));
+    node.connect(panner);
+    return panner;
+  }
+
   private playSample(
     key: AudioKey,
     opts?: {
@@ -857,6 +866,7 @@ export class HorrorAudioEngine {
       delay?: number;
       lowpassHz?: number;
       highpassHz?: number;
+      pan?: number;
       bus?: AudioNode;
     },
   ): AudioBufferSourceNode | null {
@@ -887,6 +897,8 @@ export class HorrorAudioEngine {
       tail.connect(hp);
       tail = hp;
     }
+
+    tail = this.applySpatialPan(tail, opts?.pan);
 
     const g = this.ctx.createGain();
     g.gain.value = opts?.volume ?? 0.8;
@@ -995,6 +1007,7 @@ export class HorrorAudioEngine {
       echo?: number;
       dry?: number;
       lowpassHz?: number;
+      pan?: number;
       onDuration?: (seconds: number) => void;
       onEnded?: () => void;
     },
@@ -1023,6 +1036,8 @@ export class HorrorAudioEngine {
         tail.connect(lp);
         tail = lp;
       }
+
+      tail = this.applySpatialPan(tail, opts?.pan);
 
       const gain = this.ctx.createGain();
       gain.gain.value = opts?.volume ?? 0.96;
@@ -1545,18 +1560,34 @@ export class HorrorAudioEngine {
     thump(0.19, strength * 0.72, 60);
   }
 
-  public playFootstep(isDenis: boolean, proximity = 1, heavy = false) {
+  public playFootstep(
+    isDenis: boolean,
+    proximity = 1,
+    heavy = false,
+    spatial?: { pan?: number; occluded?: boolean },
+  ) {
     if (!this.ctx || !this.masterGain) return;
+    const occ = Boolean(spatial?.occluded);
+    const pan = spatial?.pan;
 
     if (isDenis) {
-      const vol = Math.max(0.02, Math.min(0.88, proximity * (heavy ? 0.86 : 0.62)));
+      const occGain = occ ? 0.72 : 1.0;
+      const vol = Math.max(0.02, Math.min(0.88, proximity * (heavy ? 0.86 : 0.62) * occGain));
+      const lpHz = occ
+        ? proximity < 0.45
+          ? 640
+          : 940
+        : proximity < 0.4
+        ? 1650
+        : 4400;
       const key: AudioKey = heavy ? 'stepMonster' : 'stepDenis';
       if (
         this.playSample(key, {
           volume: vol,
           rate: (heavy ? 0.9 : 0.95) + Math.random() * 0.12,
-          wet: 0.45,
-          lowpassHz: proximity < 0.4 ? 1400 : 3800,
+          wet: occ ? 0.56 : 0.42,
+          lowpassHz: lpHz,
+          pan,
         })
       ) {
         return;
@@ -1571,7 +1602,8 @@ export class HorrorAudioEngine {
         src.buffer = buf;
         src.playbackRate.value = (heavy ? 1.0 : 0.94) + Math.random() * 0.12;
         const stepGain = this.ctx.createGain();
-        stepGain.gain.setValueAtTime(heavy ? 0.46 : 0.34, now);
+        const stepScale = Math.max(0.32, Math.min(1.15, proximity));
+        stepGain.gain.setValueAtTime((heavy ? 0.46 : 0.34) * stepScale, now);
         src.connect(stepGain);
         this.route(stepGain, 0.16);
         this.activePlayerStepSource = src;
@@ -1599,18 +1631,19 @@ export class HorrorAudioEngine {
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = isDenis ? (heavy ? 185 : 220) : 340;
+    lp.frequency.value = isDenis
+      ? (heavy ? 185 : 220) * (occ ? 0.65 : 1.0)
+      : 340;
 
     const vol = isDenis
-      ? Math.max(0, Math.min(0.48, proximity * (heavy ? 0.48 : 0.36)))
-      : heavy
-      ? 0.17
-      : 0.1;
+      ? Math.max(0, Math.min(0.48, proximity * (heavy ? 0.48 : 0.36) * (occ ? 0.72 : 1.0)))
+      : (heavy ? 0.17 : 0.1) * Math.max(0.32, Math.min(1.15, proximity));
     g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + (isDenis ? 0.19 : 0.095));
     osc.connect(lp);
-    lp.connect(g);
-    this.route(g, isDenis ? 0.55 : 0.16);
+    const panned = isDenis ? this.applySpatialPan(lp, pan) : lp;
+    panned.connect(g);
+    this.route(g, isDenis ? (occ ? 0.62 : 0.5) : 0.16);
     osc.start(now);
     osc.stop(now + 0.22);
   }
@@ -1796,35 +1829,40 @@ export class HorrorAudioEngine {
     osc.stop(now + 0.55);
   }
 
-  public playSparkBurst(proximity: number) {
+  public playSparkBurst(
+    proximity: number,
+    spatial?: { pan?: number; occluded?: boolean },
+  ) {
     if (!this.ctx || proximity < 0.08) return;
+    const occ = Boolean(spatial?.occluded);
+    const pan = spatial?.pan;
+    const effVol = Math.min(0.68, 0.58 * proximity) * (occ ? 0.62 : 1.0);
     if (
       this.playSample('spark', {
-        volume: Math.min(0.68, 0.58 * proximity),
+        volume: effVol,
         rate: 0.9 + Math.random() * 0.24,
-        wet: 0.32,
+        wet: occ ? 0.42 : 0.30,
+        lowpassHz: occ ? 1200 : undefined,
+        pan,
       })
     ) {
       return;
     }
+    if (!this.noiseBuffer) return;
     const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.11);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize) * (Math.random() > 0.3 ? 1 : 0.15);
-    }
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 2100;
+    filter.type = occ ? 'bandpass' : 'highpass';
+    filter.frequency.value = occ ? 950 : 2100;
     const g = this.ctx.createGain();
-    g.gain.value = 0.16 * proximity;
+    g.gain.setValueAtTime(0.16 * proximity * (occ ? 0.65 : 1.0), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     src.connect(filter);
-    filter.connect(g);
-    this.route(g, 0.45);
-    src.start(now);
+    const panned = this.applySpatialPan(filter, pan);
+    panned.connect(g);
+    this.route(g, occ ? 0.5 : 0.42);
+    src.start(now, Math.random() * Math.max(0, this.noiseBuffer.duration - 0.14), 0.13);
   }
 
   public playTrenchGroan() {
@@ -1982,8 +2020,16 @@ export class HorrorAudioEngine {
     osc.stop(now + 0.22);
   }
 
-  public playDoorSlam() {
-    this.playSample('breakerSlam', { volume: 0.92, rate: 0.85, wet: 0.55 });
+  public playDoorSlam(spatial?: { pan?: number; occluded?: boolean }) {
+    const occ = Boolean(spatial?.occluded);
+    const pan = spatial?.pan;
+    this.playSample('breakerSlam', {
+      volume: 0.92 * (occ ? 0.78 : 1.0),
+      rate: 0.85,
+      wet: occ ? 0.62 : 0.52,
+      lowpassHz: occ ? 860 : undefined,
+      pan,
+    });
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const sub = this.ctx.createOscillator();
@@ -1991,10 +2037,11 @@ export class HorrorAudioEngine {
     sub.type = 'sine';
     sub.frequency.setValueAtTime(120, now);
     sub.frequency.exponentialRampToValueAtTime(28, now + 0.45);
-    g.gain.setValueAtTime(0.45, now);
+    g.gain.setValueAtTime(0.45 * (occ ? 0.82 : 1.0), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
     sub.connect(g);
-    this.route(g, 0.65);
+    const panned = this.applySpatialPan(g, pan);
+    this.route(panned, occ ? 0.7 : 0.6);
     sub.start(now);
     sub.stop(now + 0.6);
   }
@@ -2614,6 +2661,7 @@ export class HorrorAudioEngine {
     onDuration?: (seconds: number) => void,
     onEnded?: () => void,
     distanceFactor = 0.25,
+    spatial?: { pan?: number; occluded?: boolean },
   ) {
     if (!this.voiceEnabled) return;
 
@@ -2622,23 +2670,27 @@ export class HorrorAudioEngine {
       const key = VOICE_TEXT_TO_KEY[speaker]?.[text];
       if (key) {
         const d = Math.max(0, Math.min(1, distanceFactor));
+        const occ = Boolean(spatial?.occluded);
+        const pan = spatial?.pan;
         if (speaker === 'Монстр Денис') {
           this.playCharacterVoiceKey(key, {
-            volume: 0.96 - d * 0.12,
-            dry: 1.0 - d * 0.18,
-            wet: 0.34 + d * 0.18,
+            volume: (0.96 - d * 0.12) * (occ ? 0.78 : 1.0),
+            dry: (1.0 - d * 0.18) * (occ ? 0.76 : 1.0),
+            wet: 0.34 + d * 0.18 + (occ ? 0.12 : 0),
             echo: 0.2 + d * 0.12,
-            lowpassHz: 16000 - d * 8500,
+            lowpassHz: occ ? Math.min(1450, 16000 - d * 8500) : 16000 - d * 8500,
+            pan,
             onDuration,
             onEnded,
           });
         } else if (speaker === 'Денчик') {
           this.playCharacterVoiceKey(key, {
-            volume: 0.95 - d * 0.14,
-            dry: 1.0 - d * 0.2,
-            wet: 0.24 + d * 0.18,
+            volume: (0.95 - d * 0.14) * (occ ? 0.78 : 1.0),
+            dry: (1.0 - d * 0.2) * (occ ? 0.76 : 1.0),
+            wet: 0.24 + d * 0.18 + (occ ? 0.12 : 0),
             echo: 0.12 + d * 0.12,
-            lowpassHz: 16000 - d * 9000,
+            lowpassHz: occ ? Math.min(1300, 16000 - d * 9000) : 16000 - d * 9000,
+            pan,
             onDuration,
             onEnded,
           });
@@ -2847,9 +2899,10 @@ export class HorrorAudioEngine {
     src.stop(now + 2.8);
   }
 
-  public playLockerKnock(prox = 0.85) {
+  public playLockerKnock(prox = 0.85, spatial?: { pan?: number; occluded?: boolean }) {
     const ctx = this.ctx;
     if (!ctx || !this.masterGain) return;
+    const occ = Boolean(spatial?.occluded);
     const now = ctx.currentTime;
     for (const delay of [0, 0.24, 0.49]) {
       const t = now + delay;
@@ -2859,13 +2912,17 @@ export class HorrorAudioEngine {
       osc.frequency.exponentialRampToValueAtTime(48, t + 0.09);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 460;
+      lp.frequency.value = occ ? 310 : 520;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
-      g.gain.exponentialRampToValueAtTime(0.32 * Math.max(0.25, prox), t + 0.008);
+      g.gain.exponentialRampToValueAtTime(
+        0.32 * Math.max(0.22, prox) * (occ ? 0.78 : 1.0),
+        t + 0.008,
+      );
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
       osc.connect(lp);
-      lp.connect(g);
+      const panned = this.applySpatialPan(lp, spatial?.pan);
+      panned.connect(g);
       g.connect(this.masterGain);
       if (this.reverbNode) g.connect(this.reverbNode);
       osc.start(t);
@@ -2874,12 +2931,13 @@ export class HorrorAudioEngine {
   }
 
   /** Metallic overhead scrape + hollow duct thump when Denis crawls through ceiling vents. */
-  public playVentCrawl(prox = 0.7) {
+  public playVentCrawl(prox = 0.7, spatial?: { pan?: number; occluded?: boolean }) {
     const ctx = this.ctx;
     const master = this.masterGain;
     if (!ctx || !master) return;
     const now = ctx.currentTime;
-    const level = Math.max(0.18, Math.min(0.9, prox));
+    const occ = Boolean(spatial?.occluded);
+    const level = Math.max(0.18, Math.min(0.9, prox)) * (occ ? 0.82 : 1.0);
     const rev: AudioNode = this.reverbNode || master;
     // Two staggered hollow sheet-metal duct bumps
     for (const [delay, freq] of [[0, 92], [0.29, 76]] as const) {
@@ -2890,14 +2948,15 @@ export class HorrorAudioEngine {
       osc.frequency.exponentialRampToValueAtTime(freq * 0.48, t + 0.22);
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = 210;
+      bp.frequency.value = occ ? 165 : 210;
       bp.Q.value = 2.4;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, t);
       g.gain.exponentialRampToValueAtTime(0.28 * level, t + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
       osc.connect(bp);
-      bp.connect(g);
+      const panned = this.applySpatialPan(bp, spatial?.pan);
+      panned.connect(g);
       g.connect(master);
       g.connect(rev);
       osc.start(t);
@@ -2908,15 +2967,16 @@ export class HorrorAudioEngine {
       scrape.buffer = this.noiseBuffer;
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(980, now + 0.06);
-      bp.frequency.linearRampToValueAtTime(420, now + 0.62);
+      bp.frequency.setValueAtTime(occ ? 720 : 980, now + 0.06);
+      bp.frequency.linearRampToValueAtTime(occ ? 320 : 420, now + 0.62);
       bp.Q.value = 5.5;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now + 0.06);
       g.gain.linearRampToValueAtTime(0.14 * level, now + 0.24);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
       scrape.connect(bp);
-      bp.connect(g);
+      const panned = this.applySpatialPan(bp, spatial?.pan);
+      panned.connect(g);
       g.connect(master);
       g.connect(rev);
       scrape.start(now + 0.06);
@@ -2925,12 +2985,13 @@ export class HorrorAudioEngine {
   }
 
   /** Heavy steel grate crash + booming floor landing when Denis drops out of a vent. */
-  public playVentDrop(prox = 0.8) {
+  public playVentDrop(prox = 0.8, spatial?: { pan?: number; occluded?: boolean }) {
     const ctx = this.ctx;
     const master = this.masterGain;
     if (!ctx || !master) return;
+    const occ = Boolean(spatial?.occluded);
     const now = ctx.currentTime;
-    const level = Math.max(0.25, Math.min(1.0, prox));
+    const level = Math.max(0.25, Math.min(1.0, prox)) * (occ ? 0.8 : 1.0);
     const rev: AudioNode = this.reverbNode || master;
     // Grate clang
     for (const [freq, gain] of [[310, 0.22], [587, 0.14], [114, 0.36]] as const) {
@@ -2940,13 +3001,14 @@ export class HorrorAudioEngine {
       osc.frequency.exponentialRampToValueAtTime(freq * 0.42, now + 0.45);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = freq < 150 ? 280 : 1400;
+      lp.frequency.value = occ ? (freq < 150 ? 220 : 880) : freq < 150 ? 280 : 1400;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
       g.gain.exponentialRampToValueAtTime(gain * level, now + 0.009);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
       osc.connect(lp);
-      lp.connect(g);
+      const panned = this.applySpatialPan(lp, spatial?.pan);
+      panned.connect(g);
       g.connect(master);
       g.connect(rev);
       osc.start(now);
@@ -2957,14 +3019,15 @@ export class HorrorAudioEngine {
       crash.buffer = this.noiseBuffer;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1850, now);
-      lp.frequency.exponentialRampToValueAtTime(220, now + 0.5);
+      lp.frequency.setValueAtTime(occ ? 920 : 1850, now);
+      lp.frequency.exponentialRampToValueAtTime(occ ? 170 : 220, now + 0.5);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, now);
       g.gain.exponentialRampToValueAtTime(0.32 * level, now + 0.01);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
       crash.connect(lp);
-      lp.connect(g);
+      const panned = this.applySpatialPan(lp, spatial?.pan);
+      panned.connect(g);
       g.connect(master);
       g.connect(rev);
       crash.start(now);

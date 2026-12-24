@@ -26,6 +26,12 @@ export function KeypadOverlay({
 }: KeypadOverlayProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (success) return;
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         onDigit(e.key);
@@ -35,14 +41,11 @@ export function KeypadOverlay({
       } else if (e.key === 'Enter') {
         e.preventDefault();
         onSubmit();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onDigit, onClear, onSubmit, onClose]);
+  }, [onDigit, onClear, onSubmit, onClose, success]);
 
   const padded = [0, 1, 2, 3].map((i) => input[i] ?? '·');
 
@@ -129,12 +132,15 @@ export function KeypadOverlay({
               <button
                 key={k}
                 type="button"
+                disabled={success}
+                aria-label={isClear ? 'Стереть последнюю цифру' : isOk ? 'Подтвердить код' : `Цифра ${k}`}
                 onClick={() => {
+                  if (success) return;
                   if (isClear) onClear();
                   else if (isOk) onSubmit();
                   else onDigit(k);
                 }}
-                className={`h-12 flex items-center justify-center font-mono-num text-lg font-semibold border transition-colors cursor-pointer select-none active:scale-95 ${
+                className={`h-12 flex items-center justify-center font-mono-num text-lg font-semibold border transition-colors cursor-pointer select-none active:scale-95 disabled:opacity-60 disabled:cursor-default ${
                   isOk
                     ? 'border-[#69b88a]/70 bg-[#143020] text-[#9df5c2] hover:bg-[#1e462f]'
                     : isClear

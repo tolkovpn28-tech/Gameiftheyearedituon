@@ -5756,10 +5756,12 @@ export function buildFactoryScene(
   // Painted yellow workshop walkway stripe down Слесарный цех central aisle
   {
     const laneMat = trackMat(
-      new THREE.MeshBasicMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xc29c3a,
+        roughness: 0.85,
+        metalness: 0.06,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.44,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -6101,7 +6103,14 @@ export function buildFactoryScene(
   pressSignTex.colorSpace = THREE.SRGBColorSpace;
   signTextures.push(pressSignTex);
   const pressSignMat = trackMat(
-    new THREE.MeshBasicMaterial({ map: pressSignTex, toneMapped: false }),
+    new THREE.MeshStandardMaterial({
+      map: pressSignTex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: pressSignTex,
+      emissiveIntensity: 0.44,
+      roughness: 0.42,
+      metalness: 0.18,
+    }),
   );
   const signGeo = trackGeo(new THREE.PlaneGeometry(5.6, 1.18));
   const frontSign = new THREE.Mesh(signGeo, pressSignMat);
@@ -6593,7 +6602,17 @@ export function buildFactoryScene(
     const conduit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(cLen, 0.08, 0.34)), mats.steelDark);
     conduit.position.set((map.pressConsole.x + map.press.x) * 0.5 - 1.5, 0.04, map.press.z);
     root.add(conduit);
-    const laneMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xc29c3a, transparent: true, opacity: 0.28, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const laneMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xc29c3a,
+        roughness: 0.85,
+        metalness: 0.06,
+        transparent: true,
+        opacity: 0.48,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
     const lane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(cLen, 0.16)), laneMat);
     lane.rotation.x = -Math.PI / 2;
     lane.position.set((map.pressConsole.x + map.press.x) * 0.5 - 1.5, 0.018, map.press.z + 1.0);
@@ -7101,7 +7120,16 @@ export function buildFactoryScene(
     signTextures.push(lblTex);
     const lbl = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(0.72, 0.34)),
-      trackMat(new THREE.MeshBasicMaterial({ map: lblTex })),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          map: lblTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: lblTex,
+          emissiveIntensity: 0.24,
+          roughness: 0.55,
+          metalness: 0.12,
+        }),
+      ),
     );
     lbl.position.set(0, 1.02, 0.28);
     rg.add(lbl);
@@ -7142,7 +7170,16 @@ export function buildFactoryScene(
     signTextures.push(lblTex);
     const lbl = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(0.76, 0.34)),
-      trackMat(new THREE.MeshBasicMaterial({ map: lblTex })),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          map: lblTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: lblTex,
+          emissiveIntensity: 0.24,
+          roughness: 0.55,
+          metalness: 0.12,
+        }),
+      ),
     );
     lbl.position.set(0, 0.96, 0.30);
     cg.add(lbl);

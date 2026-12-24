@@ -177,7 +177,7 @@ const HorrorPostShader = {
     uSlap: { value: 0 },
     uFlash: { value: 0 },
     uGrain: { value: 0.0 },
-    uVignette: { value: 0.65 },
+    uVignette: { value: 0.45 },
     uFisheye: { value: 1.0 },
     uPowerOn: { value: 0 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
@@ -210,45 +210,26 @@ const HorrorPostShader = {
       return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
     }
 
-    // 4x4 ordered Bayer threshold matrix for authentic PS1 / retro dithering
-    float bayer4(vec2 p) {
-      vec2 f = floor(mod(p, 4.0));
-      float idx = f.x + f.y * 4.0;
-      if (idx < 0.5) return 0.0 / 16.0;
-      if (idx < 1.5) return 8.0 / 16.0;
-      if (idx < 2.5) return 2.0 / 16.0;
-      if (idx < 3.5) return 10.0 / 16.0;
-      if (idx < 4.5) return 12.0 / 16.0;
-      if (idx < 5.5) return 4.0 / 16.0;
-      if (idx < 6.5) return 14.0 / 16.0;
-      if (idx < 7.5) return 6.0 / 16.0;
-      if (idx < 8.5) return 3.0 / 16.0;
-      if (idx < 9.5) return 11.0 / 16.0;
-      if (idx < 10.5) return 1.0 / 16.0;
-      if (idx < 11.5) return 9.0 / 16.0;
-      if (idx < 12.5) return 15.0 / 16.0;
-      if (idx < 13.5) return 7.0 / 16.0;
-      if (idx < 14.5) return 13.0 / 16.0;
-      return 5.0 / 16.0;
+    // Aspect-correct luminance-weighted fine film/sensor grain helper
+    float sensorGrain(vec2 uv, float t, vec2 scale) {
+      vec2 p = uv * scale;
+      float n1 = rand(p + fract(t * 13.71));
+      float n2 = rand(p * 0.5 + fract(t * 7.13));
+      return (n1 * 0.68 + n2 * 0.32) - 0.5;
     }
 
     void main() {
       bool isBodycam = uStyleMode > 0.5 && uStyleMode < 1.5;
-      bool isRetro = uStyleMode >= 1.5;
+      bool isMiniDV = uStyleMode >= 1.5;
 
-      // Optional gentle camcorder fisheye barrel distortion (slightly stronger on bodycam)
+      // Optional lens barrel distortion — ALWAYS respects user's fisheye toggle (flat when off)
       vec2 fCentered = vUv - 0.5;
       float r2 = dot(fCentered, fCentered);
-      float fishAmt = isBodycam ? max(uFisheye, 0.85) : clamp(uFisheye, 0.0, 1.0);
-      float fisheye = 1.0 + (isBodycam ? 0.095 : 0.065) * r2;
-      vec2 barrelUv = fCentered * fisheye * (isBodycam ? 0.955 : 0.968) + 0.5;
+      float fishAmt = clamp(uFisheye, 0.0, 1.0);
+      float barrelK = isBodycam ? 0.058 : isMiniDV ? 0.032 : 0.038;
+      float barrelZoom = isBodycam ? 0.972 : isMiniDV ? 0.984 : 0.981;
+      vec2 barrelUv = fCentered * (1.0 + barrelK * r2) * barrelZoom + 0.5;
       vec2 uv = mix(vUv, barrelUv, fishAmt);
-
-      // Crisp retro PS1 resolution snapping (virtual ~480x270 pixel grid)
-      if (isRetro) {
-        vec2 retroRes = vec2(480.0, 270.0);
-        uv = (floor(uv * retroRes) + 0.5) / retroRes;
-      }
 
       // Violent horizontal signal-tear / slap whip glitch ONLY when Denis smashes the lens (or press crush)
       if (uSlap > 0.01) {
@@ -260,76 +241,93 @@ const HorrorPostShader = {
       vec2 centered = uv - 0.5;
       float dist = length(centered);
 
-      // Chromatic fringe: slap shock, subtle edge optic fringe on bodycam/retro, zero on clean
-      vec3 col;
-      float chromaAmt = uSlap > 0.01
-        ? uSlap * 0.024
-        : isRetro
-        ? 0.0042 * (0.5 + dist)
-        : isBodycam
-        ? 0.0028 * smoothstep(0.18, 0.65, dist)
-        : 0.0;
-      if (chromaAmt > 0.0001) {
-        vec2 rOffset = centered * chromaAmt;
-        float r = texture2D(tDiffuse, clamp(uv + rOffset, 0.0, 1.0)).r;
-        vec3 cCenter = texture2D(tDiffuse, uv).rgb;
-        float b = texture2D(tDiffuse, clamp(uv - rOffset, 0.0, 1.0)).b;
-        col = vec3(r, cCenter.g, b);
-      } else {
-        col = texture2D(tDiffuse, uv).rgb;
+      vec3 col = texture2D(tDiffuse, uv).rgb;
+
+      if (uSlap > 0.01) {
+        // Impact shock chromatic split
+        vec2 rOffset = centered * (uSlap * 0.024);
+        col.r = texture2D(tDiffuse, clamp(uv + rOffset, 0.0, 1.0)).r;
+        col.b = texture2D(tDiffuse, clamp(uv - rOffset, 0.0, 1.0)).b;
+      } else if (isBodycam) {
+        // Tactical action-cam micro-contrast sharpening (keeps signs, gauges, and steel crisp)
+        vec3 nL = texture2D(tDiffuse, clamp(uv - vec2(uTexel.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 nR = texture2D(tDiffuse, clamp(uv + vec2(uTexel.x, 0.0), 0.0, 1.0)).rgb;
+        vec3 nT = texture2D(tDiffuse, clamp(uv + vec2(0.0, uTexel.y), 0.0, 1.0)).rgb;
+        vec3 nB = texture2D(tDiffuse, clamp(uv - vec2(0.0, uTexel.y), 0.0, 1.0)).rgb;
+        vec3 laplacian = clamp(col * 4.0 - (nL + nR + nT + nB), vec3(-0.35), vec3(0.35));
+        col = max(col + laplacian * 0.16, 0.0);
+
+        // Very subtle optical refraction ONLY near extreme lens edges (center stays razor sharp)
+        float edgeCa = 0.0014 * smoothstep(0.32, 0.78, dist);
+        if (edgeCa > 0.0001) {
+          vec2 caOff = centered * edgeCa;
+          col.r = mix(col.r, texture2D(tDiffuse, clamp(uv + caOff, 0.0, 1.0)).r, 0.75);
+          col.b = mix(col.b, texture2D(tDiffuse, clamp(uv - caOff, 0.0, 1.0)).b, 0.75);
+        }
+      } else if (isMiniDV) {
+        // Resolution-independent 2007 MiniDV 4:1:1 feel: keep LUMA 100% sharp so text is readable,
+        // softly bleed/shift horizontal chroma only
+        vec2 chromaShift = vec2(max(uTexel.x * 1.6, 1.0 / 920.0), 0.0);
+        vec3 cLeft = texture2D(tDiffuse, clamp(uv - chromaShift, 0.0, 1.0)).rgb;
+        vec3 cRight = texture2D(tDiffuse, clamp(uv + chromaShift, 0.0, 1.0)).rgb;
+        float sharpLuma = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 softChroma = vec3(
+          mix(col.r, (cRight.r + col.r) * 0.5, 0.62),
+          col.g,
+          mix(col.b, (cLeft.b + col.b) * 0.5, 0.62)
+        );
+        float softLuma = dot(softChroma, vec3(0.299, 0.587, 0.114));
+        col = max(softChroma + (sharpLuma - softLuma), 0.0);
       }
 
-      // Clean filmic S-curve matching Alien: Isolation contrast
+      // Soft filmic shoulder roll-off & contrast shaping
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 shoulder = col / (col + 0.80);
-      col = mix(col, shoulder * 1.42, 0.28);
+      vec3 shoulder = col / (col + 0.84);
+      col = mix(col, shoulder * 1.44, 0.24);
       vec3 sCurve = col * col * (3.0 - 2.0 * clamp(col, 0.0, 1.0));
-      col = mix(col, sCurve, isRetro ? 0.42 : isBodycam ? 0.34 : 0.22);
+      col = mix(col, sCurve, isBodycam ? 0.26 : isMiniDV ? 0.22 : 0.16);
 
-      // Optional dirty Soviet color grade & desaturation for Bodycam / VHS-PS1 (hides rough assets!)
       if (isBodycam) {
-        col = mix(col, vec3(lum), 0.30 + uDanger * 0.14);
-        vec3 dirtShadow = vec3(0.68, 0.78, 0.72);
-        vec3 dirtHigh = vec3(1.06, 0.96, 0.80);
-        col *= mix(dirtShadow, dirtHigh, smoothstep(0.06, 0.62, lum));
-        // Subtle fixed corner lens grime/dust smear
-        float grime = rand(floor(vUv * vec2(128.0, 72.0)));
-        float edgeMask = smoothstep(0.28, 0.72, dist);
-        col *= 1.0 - grime * edgeMask * 0.09;
-      } else if (isRetro) {
-        col = mix(col, vec3(lum), 0.38 + uDanger * 0.16);
-        vec3 retroShadow = vec3(0.64, 0.76, 0.70);
-        vec3 retroHigh = vec3(1.08, 0.94, 0.76);
-        col *= mix(retroShadow, retroHigh, smoothstep(0.08, 0.58, lum));
-        // Ordered 4x4 Bayer dithering + 22-level PS1 color quantization
-        float dither = (bayer4(vUv * vec2(480.0, 270.0)) - 0.5) * 0.042;
-        col = floor((col + dither) * 22.0 + 0.5) / 22.0;
-        // Faint horizontal VHS CRT scanlines
-        float scan = 0.92 + 0.08 * sin(vUv.y * 270.0 * 3.14159 * 2.0);
-        col *= scan;
-        // Occasional soft tracking fuzz line
-        float trackLine = smoothstep(0.996, 1.0, sin(vUv.y * 3.5 - uTime * 0.45));
-        col += vec3(0.05, 0.055, 0.05) * trackLine;
+        // Crisp cool-concrete tactical camera grade (zero green swamp mud, punches reds/ambers)
+        col = mix(col, vec3(lum), 0.12 + uDanger * 0.14);
+        vec3 bodyShadow = vec3(0.84, 0.92, 1.03);
+        vec3 bodyHigh = vec3(1.04, 1.01, 0.96);
+        col *= mix(bodyShadow, bodyHigh, smoothstep(0.06, 0.60, lum));
+      } else if (isMiniDV) {
+        // Late-2000s Soviet archival MiniDV film grade: lifted charcoal shadows, warm-amber highlights
+        col = mix(col, vec3(lum), 0.18 + uDanger * 0.14);
+        vec3 dvShadow = vec3(0.82, 0.90, 0.94);
+        vec3 dvHigh = vec3(1.07, 0.99, 0.87);
+        col *= mix(dvShadow, dvHigh, smoothstep(0.08, 0.58, lum));
+        // Gentle analog highlight halation off pre-shoulder luminance around bright bulbs/lamps
+        float halation = smoothstep(0.56, 1.02, lum);
+        col += vec3(0.085, 0.042, 0.018) * halation;
+        // Soft lifted shadow toe (authentic magnetic tape black level, keeps dark rooms readable)
+        col = col * 0.965 + vec3(0.010, 0.012, 0.015);
       } else {
-        // Original clean look
-        col = mix(col, vec3(lum), uDanger * 0.14);
-        vec3 coldShadow = mix(vec3(0.70, 0.88, 1.08), vec3(0.86, 0.91, 0.96), uPowerOn);
-        vec3 warmHigh = vec3(1.08, 0.97, 0.86);
-        col *= mix(coldShadow, warmHigh, smoothstep(0.05, 0.54, lum));
+        // Clean natural cinematic grade
+        col = mix(col, vec3(lum), uDanger * 0.12);
+        vec3 coldShadow = mix(vec3(0.82, 0.91, 1.03), vec3(0.92, 0.95, 0.98), uPowerOn);
+        vec3 warmHigh = vec3(1.05, 0.99, 0.92);
+        col *= mix(coldShadow, warmHigh, smoothstep(0.06, 0.56, lum));
       }
 
-      // Configurable optical vignette (deeper by default in bodycam/retro modes)
-      float effVig = isRetro ? max(uVignette, 0.92) : isBodycam ? max(uVignette, 0.85) : uVignette;
-      float vig = smoothstep(1.08, isRetro ? 0.28 : 0.34, dist * (1.04 + uSlap * 0.24));
-      float vigGain = mix(1.0, mix(0.09, 1.0, vig), clamp(effVig, 0.0, 1.0));
+      // Optical vignette — ALWAYS respects user's slider with a readable edge floor (no black tunnel)
+      float vigOuter = isBodycam ? 1.12 : isMiniDV ? 1.10 : 1.14;
+      float vigInner = isBodycam ? 0.36 : isMiniDV ? 0.34 : 0.40;
+      float vigFloor = isBodycam ? 0.24 : isMiniDV ? 0.28 : 0.30;
+      float vig = smoothstep(vigOuter, vigInner, dist * (1.02 + uSlap * 0.22));
+      float vigGain = mix(1.0, mix(vigFloor, 1.0, vig), clamp(uVignette, 0.0, 1.0));
       col *= vigGain;
 
-      // Optional analog film grain (automatically enabled in bodycam / VHS-PS1)
-      float effGrain = isRetro ? max(uGrain, 0.52) : isBodycam ? max(uGrain, 0.38) : uGrain;
+      // Luminance-weighted organic sensor/film grain — aspect-correct square grains
+      float presetGrain = isMiniDV ? 0.10 : isBodycam ? 0.05 : 0.0;
+      float effGrain = clamp(uGrain + presetGrain, 0.0, 1.0);
       if (effGrain > 0.005) {
-        vec2 gRes = isRetro ? vec2(480.0, 270.0) : vec2(1280.0, 720.0);
-        float g = (rand(vUv * gRes + fract(uTime * 17.3)) - 0.5) * effGrain * 0.10;
-        col += vec3(g);
+        float shadowWeight = mix(1.0, 0.32, smoothstep(0.14, 0.78, lum));
+        vec2 gScale = isMiniDV ? vec2(720.0, 405.0) : vec2(960.0, 540.0);
+        float g = sensorGrain(vUv, uTime, gScale) * effGrain * 0.075 * shadowWeight;
+        col += isMiniDV ? vec3(g * 1.05, g * 1.0, g * 0.92) : vec3(g);
       }
 
       // Raw punch flash / blood shock on jumpscare & camera slap
@@ -771,13 +769,33 @@ export class FactoryGameEngine {
     // Load persisted best time, speedrun record, read notes, heard tapes & unlocked endings
     try {
       const bt = localStorage.getItem(BEST_TIME_STORAGE_KEY);
-      if (bt) this.bestTimeSeconds = Number(bt);
+      if (bt) {
+        const n = Number(bt);
+        if (Number.isFinite(n) && n > 0) this.bestTimeSeconds = n;
+      }
       const sb = localStorage.getItem(SPEEDRUN_BEST_STORAGE_KEY);
-      if (sb) this.speedrunBestSeconds = Number(sb);
+      if (sb) {
+        const n = Number(sb);
+        if (Number.isFinite(n) && n > 0) this.speedrunBestSeconds = n;
+      }
       const nr = localStorage.getItem(NOTES_STORAGE_KEY);
-      if (nr) (JSON.parse(nr) as string[]).forEach((id) => this.readNoteIds.add(id));
+      if (nr) {
+        const parsed: unknown = JSON.parse(nr);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) {
+            if (typeof id === 'string') this.readNoteIds.add(id);
+          }
+        }
+      }
       const tp = localStorage.getItem(TAPES_STORAGE_KEY);
-      if (tp) (JSON.parse(tp) as string[]).forEach((id) => this.playedTapeIds.add(id));
+      if (tp) {
+        const parsed: unknown = JSON.parse(tp);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) {
+            if (typeof id === 'string') this.playedTapeIds.add(id);
+          }
+        }
+      }
       this.unlockedEndings = parseUnlockedEndings(localStorage.getItem(ENDINGS_STORAGE_KEY));
     } catch {
       // Ignore storage failures
@@ -1136,9 +1154,9 @@ export class FactoryGameEngine {
     }
     const styleMult =
       this.settings.visualStyle === 'retro_ps1'
-        ? 0.58
+        ? 0.94
         : this.settings.visualStyle === 'bodycam'
-        ? 0.70
+        ? 0.96
         : 1.0;
     // Dedicated atmospheric industrial lighting for the upper Prologue vestibule complex
     // (kept clearly readable even before Sanya grabs the flashlight, brightening further when generator runs!)
@@ -1156,9 +1174,9 @@ export class FactoryGameEngine {
         this.scene.fog.color.setHex(0x111820);
         const targetPrologueFog =
           this.settings.visualStyle === 'retro_ps1'
-            ? 0.022
+            ? 0.012
             : this.settings.visualStyle === 'bodycam'
-            ? 0.017
+            ? 0.011
             : 0.010;
         if (Math.abs(this.scene.fog.density - targetPrologueFog) > 0.0005) {
           this.scene.fog.density = targetPrologueFog;
@@ -1176,14 +1194,14 @@ export class FactoryGameEngine {
     } else {
       this.hemiLight.intensity = (0.14 + this.getEasyAmbientBoost() * 0.6) * styleMult;
     }
-    // Match atmospheric fog density smoothly to selected visual style
+    // Match atmospheric fog density smoothly to selected visual style without crushing visibility
     if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform') {
       this.scene.fog.color.setHex(0x090705);
       const targetFog =
         this.settings.visualStyle === 'retro_ps1'
-          ? 0.044
+          ? 0.025
           : this.settings.visualStyle === 'bodycam'
-          ? 0.036
+          ? 0.024
           : this.powerRestored || this.eastUnlocked
           ? 0.022
           : 0.023;
@@ -1278,7 +1296,7 @@ export class FactoryGameEngine {
     this.postPass.uniforms.uTexel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr));
     this.postPass.uniforms.uSharp.value = 0.0;
     this.postPass.uniforms.uGrain.value = THREE.MathUtils.clamp(this.settings.filmGrain ?? 0, 0, 1);
-    this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.65, 0, 1);
+    this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.45, 0, 1);
     this.postPass.uniforms.uFisheye.value = this.settings.fisheye ? 1.0 : 0.0;
     this.composer.addPass(this.postPass);
 
@@ -1926,6 +1944,7 @@ export class FactoryGameEngine {
             if (halo) halo.visible = false;
           }
         });
+        this.prologueScene.refreshClueSheets();
         const noteSet = new Set(pData.notesRead ?? []);
         this.prologueNoteReadIds = noteSet;
         this.prologueMap.notes.forEach((n) => {
@@ -2339,6 +2358,7 @@ export class FactoryGameEngine {
     this.prologueScene.magDoorRig.openProgress = 0;
     this.prologueScene.updateKeypadScreen('OFF', 'off');
     this.prologueScene.setDropState(0, 0, 0, 0);
+    this.prologueScene.refreshClueSheets();
   }
 
   private enterPrologueGameplay(fromSave = false) {
@@ -3444,7 +3464,7 @@ export class FactoryGameEngine {
     const safeSens = THREE.MathUtils.clamp(Number.isFinite(next.sensitivity) ? next.sensitivity : 1.0, 0.3, 2.5);
     const safeHeadBob = THREE.MathUtils.clamp(Number.isFinite(next.headBob) ? next.headBob : 1.0, 0, 1.5);
     const safeGrain = THREE.MathUtils.clamp(Number.isFinite(next.filmGrain) ? next.filmGrain : 0, 0, 1);
-    const safeVignette = THREE.MathUtils.clamp(Number.isFinite(next.vignette) ? next.vignette : 0.65, 0, 1);
+    const safeVignette = THREE.MathUtils.clamp(Number.isFinite(next.vignette) ? next.vignette : 0.45, 0, 1);
     const safeDiff =
       next.difficulty === 'easy' || next.difficulty === 'nightmare' ? next.difficulty : 'normal';
     const safeStyle =
@@ -3578,6 +3598,24 @@ export class FactoryGameEngine {
     return this.denisForm === 'monster' ? 'Монстр Денис' : 'Денчик';
   }
 
+  private getSpatialAudioHints(wx: number, wz: number): { pan: number; occluded: boolean } {
+    const dx = wx - this.playerX;
+    const dz = wz - this.playerZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.05) return { pan: 0, occluded: false };
+    // Camera right vector for YXZ rotation yaw around Y (forward = -sin(yaw), -cos(yaw))
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    const dotRight = (dx * rx + dz * rz) / dist;
+    const closeFade = Math.min(1, dist / 2.6);
+    const pan = THREE.MathUtils.clamp(dotRight * 0.88 * closeFade, -0.88, 0.88);
+    const occluded =
+      dist > 1.8 &&
+      this.phase === 'playing' &&
+      !this.map.hasLineOfSight(this.playerX, this.playerZ, wx, wz);
+    return { pan, occluded };
+  }
+
   private showSubtitle(
     speaker: 'Денчик' | 'Монстр Денис' | 'Саня' | 'Кассета' | 'Завод',
     text: string,
@@ -3595,6 +3633,10 @@ export class FactoryGameEngine {
           : this.phase === 'caught' || this.phase === 'jumpscare'
           ? 0.12
           : Math.min(1, Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) / 36);
+      const spatial =
+        speaker === 'Саня' || this.phase === 'caught' || this.phase === 'jumpscare'
+          ? undefined
+          : this.getSpatialAudioHints(this.denisX, this.denisZ);
       this.audio.speak(
         text,
         speaker,
@@ -3603,6 +3645,7 @@ export class FactoryGameEngine {
         },
         undefined,
         dist,
+        spatial,
       );
     }
   }
@@ -5009,7 +5052,7 @@ export class FactoryGameEngine {
       this.denisSuspicion = 0;
       this.denisStalkTimer = 0;
       this.denisVentAudioTimer = 1.1;
-      this.audio.playVentCrawl(0.62);
+      this.audio.playVentCrawl(0.62, this.getSpatialAudioHints(this.denisX, this.denisZ));
       if (this.denisLineCooldown <= 0 && !this.audio.isVoicePlaying()) {
         this.denisLineCooldown = 9.0;
         this.showSubtitle('Завод', DENIS_VENT_ENTER_CUE, false);
@@ -5023,7 +5066,7 @@ export class FactoryGameEngine {
       this.denisVentAudioTimer -= dt;
       if (this.denisVentAudioTimer <= 0) {
         this.denisVentAudioTimer = 1.7 + Math.random() * 1.4;
-        this.audio.playVentCrawl(0.45 + Math.random() * 0.3);
+        this.audio.playVentCrawl(0.45 + Math.random() * 0.3, this.getSpatialAudioHints(this.denisX, this.denisZ));
         this.camShake = Math.max(this.camShake, 0.018);
       }
       if (dirRes.exitVent) {
@@ -5061,7 +5104,7 @@ export class FactoryGameEngine {
         this.pickNextPatrolTarget();
         const dropDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
         const dropProx = Math.max(0.28, 1 - dropDist / 34);
-        this.audio.playVentDrop(dropProx);
+        this.audio.playVentDrop(dropProx, this.getSpatialAudioHints(this.denisX, this.denisZ));
         this.camShake = Math.max(this.camShake, 0.12 * dropProx);
         if (this.denisLineCooldown <= 0) {
           this.denisLineCooldown = 8.0;
@@ -5396,10 +5439,10 @@ export class FactoryGameEngine {
         blockingDoor.slammed,
       );
       blockingDoor.breachProgress = step.nextProgress;
-      const prox = Math.max(0.25, 1 - distToPlayer / 32);
-      if (step.poundCue) {
-        this.audio.playLockerKnock(prox);
-        this.camShake = Math.max(this.camShake, 0.1 * prox);
+      const prox = Math.max(0, 1 - distToPlayer / 32);
+      if (step.poundCue && prox > 0.06) {
+        this.audio.playLockerKnock(prox, this.getSpatialAudioHints(this.denisX, this.denisZ));
+        if (distToPlayer < 16) this.camShake = Math.max(this.camShake, 0.1 * prox);
       }
       if (step.breached) {
         this.map.setCompartmentDoorOpen(blockingDoor.id, true, false);
@@ -5408,8 +5451,10 @@ export class FactoryGameEngine {
           rig.targetOpen = 1;
           rig.ledMat.emissive.setHex(0x52eb94);
         }
-        this.audio.playDoorSlam();
-        this.camShake = Math.max(this.camShake, 0.14 * prox);
+        if (prox > 0.05) {
+          this.audio.playDoorSlam(this.getSpatialAudioHints(this.denisX, this.denisZ));
+          if (distToPlayer < 18) this.camShake = Math.max(this.camShake, 0.14 * prox);
+        }
         this.denisDoorBreachId = null;
       }
       this.denisSpeed = 0;
@@ -5508,7 +5553,12 @@ export class FactoryGameEngine {
           this.denisFootstepTimer = this.denisState === 'hunt' ? 0.34 : 0.56;
           const prox = Math.max(0, 1 - distToPlayer / 38);
           if (prox > 0.05) {
-            this.audio.playFootstep(true, prox, this.denisState === 'hunt' || isMonster);
+            this.audio.playFootstep(
+              true,
+              prox,
+              this.denisState === 'hunt' || isMonster,
+              this.getSpatialAudioHints(this.denisX, this.denisZ),
+            );
           }
         }
       }
@@ -5527,9 +5577,11 @@ export class FactoryGameEngine {
           const adaptedRipThreshold = Math.max(1, esc.ripOpenUsesThreshold + adapt.ripOpenThresholdDelta);
           if (uses > 0 || nearbyLocker.id === this.lastLockerUsedId || Math.random() < adaptedChance) {
             this.lockerKnockCooldown = 8.8;
-            const prox = Math.max(0.25, 1 - distToPlayer / 26);
-            this.audio.playLockerKnock(prox);
-            if (distToPlayer < 10) this.camShake = Math.max(this.camShake, 0.08 * prox);
+            const prox = Math.max(0, 1 - distToPlayer / 28);
+            if (prox > 0.06) {
+              this.audio.playLockerKnock(prox, this.getSpatialAudioHints(nearbyLocker.x, nearbyLocker.z));
+              if (distToPlayer < 10) this.camShake = Math.max(this.camShake, 0.08 * prox);
+            }
             if (uses >= 1 && this.denisLineCooldown <= 0) {
               this.denisLineCooldown = 8.5;
               this.showSubtitle(
@@ -6005,10 +6057,11 @@ export class FactoryGameEngine {
                 this.noiseLevel = Math.max(this.noiseLevel, this.sprinting ? 0.94 : 0.64);
                 if (this.sprinting) this.alertDenis(this.playerX, this.playerZ, false);
               } else {
-                this.audio.playFootstep(false, 1, this.sprinting);
+                const stepVol = isCrouch ? 0.38 : this.sprinting ? 1.0 : 0.78;
+                this.audio.playFootstep(false, stepVol, this.sprinting);
               }
               // Weighty grounded step dip
-              this.footDip = this.sprinting ? 0.048 : 0.018;
+              this.footDip = this.sprinting ? 0.048 : isCrouch ? 0.01 : 0.018;
             }
           }
         } else {
@@ -7014,7 +7067,12 @@ export class FactoryGameEngine {
         if (near) {
           sys.burstIntensity = 18;
           const prox = Math.max(0, 1 - Math.hypot(sys.origin.x - this.playerX, sys.origin.z - this.playerZ) / 22);
-          if (this.phase === 'playing') this.audio.playSparkBurst(prox);
+          if (this.phase === 'playing') {
+            this.audio.playSparkBurst(
+              prox,
+              this.getSpatialAudioHints(sys.origin.x, sys.origin.z),
+            );
+          }
           for (let i = 0; i < sys.life.length; i++) {
             sys.life[i] = 0.25 + Math.random() * 0.45;
             sys.positions[i * 3] = sys.origin.x;
@@ -7999,15 +8057,22 @@ export class FactoryGameEngine {
           if (this.footstepTimer <= 0) {
             this.footstepTimer = this.sprinting ? 0.34 : this.crouching ? 0.68 : 0.48;
             const stepVol = this.sprinting ? 0.96 : this.crouching ? 0.38 : 0.72;
-            this.audio.playFootstep(false, stepVol, false);
+            this.audio.playFootstep(false, stepVol, this.sprinting);
+            this.footDip = this.sprinting ? 0.044 : this.crouching ? 0.01 : 0.018;
           }
+        } else {
+          this.audio.stopPlayerFootsteps();
+          this.footstepTimer = Math.max(this.footstepTimer, 0.2);
         }
       } else {
+        this.audio.stopPlayerFootsteps();
+        this.footstepTimer = Math.max(this.footstepTimer, 0.2);
         this.playerMoveSpeed = 0;
       }
 
       const targetEyeY = this.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
-      this.playerEyeY += (targetEyeY - this.playerEyeY) * Math.min(1, dt * 10);
+      this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEyeY, 10, dt);
+      this.footDip = THREE.MathUtils.damp(this.footDip, 0, 12, dt);
       const bobScale = THREE.MathUtils.clamp(this.settings.headBob ?? 0.55, 0, 1.5);
       const bob = this.playerMoveSpeed > 0.1
         ? Math.sin(this.simTime * (this.sprinting ? 11.5 : 7.8)) * 0.036 * bobScale
@@ -8023,7 +8088,7 @@ export class FactoryGameEngine {
 
       this.camera.position.set(
         this.playerX + sx,
-        this.prologueMap.origin.y + this.playerEyeY + bob + sy,
+        this.prologueMap.origin.y + this.playerEyeY + bob - this.footDip * 0.38 * bobScale + sy,
         this.playerZ,
       );
       this.camera.rotation.order = 'YXZ';
@@ -8038,7 +8103,7 @@ export class FactoryGameEngine {
             ? 1
             : 0.2
           : 1;
-      const styleMult = this.settings.visualStyle === 'retro_ps1' ? 0.92 : 1.0;
+      const styleMult = 1.0;
       if (this.flashlightOn && this.battery > 0) {
         this.battery = Math.max(0, this.battery - FLASHLIGHT_DRAIN_PER_SEC * dt * 0.65);
         this.flashlight.intensity = 172 * styleMult * lowFlicker;
@@ -8987,19 +9052,27 @@ export class FactoryGameEngine {
     const flashActive = this.flashlight.intensity > 0.01;
     this.flashlight.visible = flashActive;
     if (this.renderer.shadowMap.enabled) {
+      const isHighQ = this.settings.quality === 'high';
+      const moveThreshSq = isHighQ ? 0.04 : 0.10;
+      const angleThresh = isHighQ ? 0.026 : 0.055;
+      const denisThreshSq = isHighQ ? 0.16 : 0.30;
+      const minRedrawSec = isHighQ ? 0.028 : 0.055;
       this.shadowRedrawAccum += dt;
       const camMoved =
         (this.camera.position.x - this.lastShadowX) ** 2 +
           (this.camera.position.z - this.lastShadowZ) ** 2 >
-          0.25 ||
-        Math.abs(this.yaw - this.lastShadowYaw) > 0.11 ||
-        Math.abs(this.pitch - this.lastShadowPitch) > 0.11;
+          moveThreshSq ||
+        Math.abs(this.yaw - this.lastShadowYaw) > angleThresh ||
+        Math.abs(this.pitch - this.lastShadowPitch) > angleThresh;
       const denisMoved =
         !this.denisKilled &&
         (this.denisX - this.lastShadowDenisX) ** 2 +
           (this.denisZ - this.lastShadowDenisZ) ** 2 >
-          0.49;
-      if (this.lastShadowPhase !== this.phase || (flashActive && (camMoved || denisMoved) && this.shadowRedrawAccum >= 0.11)) {
+          denisThreshSq;
+      if (
+        this.lastShadowPhase !== this.phase ||
+        (flashActive && (camMoved || denisMoved) && this.shadowRedrawAccum >= minRedrawSec)
+      ) {
         this.shadowRedrawAccum = 0;
         this.lastShadowPhase = this.phase;
         this.lastShadowX = this.camera.position.x;
@@ -9044,9 +9117,9 @@ export class FactoryGameEngine {
           : inLongTunnel
           ? 0.0155
           : this.settings.visualStyle === 'retro_ps1'
-          ? 0.044
+          ? 0.025
           : this.settings.visualStyle === 'bodycam'
-          ? 0.036
+          ? 0.024
           : this.powerRestored || this.eastUnlocked
           ? 0.022
           : 0.023;
@@ -9081,7 +9154,7 @@ export class FactoryGameEngine {
         this.phase === 'jumpscare' ? this.jumpscareFlash : this.bossKillBloodFlash * 0.55;
       this.postPass.uniforms.uPowerOn.value = this.powerRestored ? 1.0 : 0.0;
       this.postPass.uniforms.uGrain.value = THREE.MathUtils.clamp(this.settings.filmGrain ?? 0, 0, 1);
-      this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.65, 0, 1);
+      this.postPass.uniforms.uVignette.value = THREE.MathUtils.clamp(this.settings.vignette ?? 0.45, 0, 1);
       this.postPass.uniforms.uFisheye.value = this.settings.fisheye ? 1.0 : 0.0;
       this.postPass.uniforms.uStyleMode.value = styleMode;
     }
@@ -9197,6 +9270,8 @@ export class FactoryGameEngine {
     this.flashlightCookieTex?.dispose();
     this.flashlightBeamCone?.geometry?.dispose();
     this.flashlightBeamMat?.dispose();
+    this.bloomPass?.dispose?.();
+    this.postPass?.dispose?.();
     this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

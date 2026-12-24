@@ -105,7 +105,11 @@ function loadInitialSettings(): GameSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw) {
-      const parsed = { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<GameSettings>) };
+      const json: unknown = JSON.parse(raw);
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        return DEFAULT_SETTINGS;
+      }
+      const parsed = { ...DEFAULT_SETTINGS, ...(json as Partial<GameSettings>) };
       parsed.fov = clampNum(parsed.fov, 60, 100, DEFAULT_SETTINGS.fov);
       parsed.volume = clampNum(parsed.volume, 0, 1, DEFAULT_SETTINGS.volume);
       parsed.ambienceVolume = clampNum(parsed.ambienceVolume, 0, 1, DEFAULT_SETTINGS.ambienceVolume);
@@ -127,12 +131,15 @@ function loadInitialSettings(): GameSettings {
       if (parsed.visualStyle !== 'clean' && parsed.visualStyle !== 'bodycam' && parsed.visualStyle !== 'retro_ps1') {
         parsed.visualStyle = 'clean';
       }
+      const rawCh =
+        parsed.challenges && typeof parsed.challenges === 'object' && !Array.isArray(parsed.challenges)
+          ? parsed.challenges
+          : DEFAULT_CHALLENGES;
       parsed.challenges = {
         ...DEFAULT_CHALLENGES,
-        ...(parsed.challenges ?? {}),
-        noRadar: Boolean(parsed.challenges?.noRadar),
-        ironman: Boolean(parsed.challenges?.ironman),
-        speedrun: Boolean(parsed.challenges?.speedrun),
+        noRadar: Boolean(rawCh.noRadar),
+        ironman: Boolean(rawCh.ironman),
+        speedrun: Boolean(rawCh.speedrun),
       };
       return parsed;
     }
@@ -156,6 +163,7 @@ export default function App() {
   const [transitionOpaque, setTransitionOpaque] = useState(false);
   const [transitionLabel, setTransitionLabel] = useState('ЗАВОД №13 · 03:17');
   const transitionTimersRef = useRef<number[]>([]);
+  const transitionRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -218,6 +226,10 @@ export default function App() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      if (transitionRafRef.current !== null) {
+        cancelAnimationFrame(transitionRafRef.current);
+        transitionRafRef.current = null;
+      }
       if (startTimer !== null) window.clearTimeout(startTimer);
       if (hideTimer !== null) window.clearTimeout(hideTimer);
       transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -230,13 +242,18 @@ export default function App() {
 
   const handleStartWithTransition = (withCutscene: boolean) => {
     if (transitionActive) return;
+    if (transitionRafRef.current !== null) {
+      cancelAnimationFrame(transitionRafRef.current);
+      transitionRafRef.current = null;
+    }
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
 
     setTransitionLabel(withCutscene ? '24 октября 2007 · 03:11' : 'Завод №13 · Начало смены');
     setTransitionActive(true);
     // Yield a frame so the curtain mounts at opacity 0 and then smoothly fades to black
-    requestAnimationFrame(() => {
+    transitionRafRef.current = requestAnimationFrame(() => {
+      transitionRafRef.current = null;
       setTransitionOpaque(true);
       const t1 = window.setTimeout(() => {
         engineRef.current?.startNewGame(withCutscene);
@@ -256,12 +273,17 @@ export default function App() {
 
   const handleContinueSaved = () => {
     if (transitionActive || !engineRef.current?.hasSavedRun()) return;
+    if (transitionRafRef.current !== null) {
+      cancelAnimationFrame(transitionRafRef.current);
+      transitionRafRef.current = null;
+    }
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
 
     setTransitionLabel('Завод №13 · Продолжение смены');
     setTransitionActive(true);
-    requestAnimationFrame(() => {
+    transitionRafRef.current = requestAnimationFrame(() => {
+      transitionRafRef.current = null;
       setTransitionOpaque(true);
       const t1 = window.setTimeout(() => {
         engineRef.current?.continueSavedRun();
@@ -335,10 +357,16 @@ export default function App() {
       {/* Dedicated isolated WebGL canvas container */}
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Subtle screen vignette */}
-      <div className="horror-vignette pointer-events-none fixed inset-0 z-10" />
+      {/* Software-GL / touch screen vignette (desktop WebGL uses HorrorPostShader directly to avoid double vignetting) */}
+      {(hud.isSoftwareGl || (typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0))) &&
+        (settings.vignette ?? 0.45) > 0.01 && (
+        <div
+          className="horror-vignette pointer-events-none fixed inset-0 z-10"
+          style={{ opacity: Math.min(1, Math.max(0, settings.vignette ?? 0.45)) }}
+        />
+      )}
 
-      {/* Mobile-compatible visual style filter overlay (desktop uses WebGL HorrorPostShader directly) */}
+      {/* Mobile-compatible visual style filter overlay (mirrors desktop WebGL HorrorPostShader) */}
       {settings.visualStyle !== 'clean' && typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0) && (
         <div
           aria-hidden="true"
@@ -347,14 +375,20 @@ export default function App() {
               ? 'cam-filter-retro-grade'
               : 'cam-filter-bodycam-grade'
           }`}
+          style={{
+            opacity: 0.45 + Math.min(0.55, Math.max(0, settings.vignette ?? 0.45) * 0.55),
+          }}
         >
           <div
             className="cam-filter-grain pointer-events-none fixed"
-            style={{ opacity: settings.visualStyle === 'retro_ps1' ? 0.34 : 0.22 }}
+            style={{
+              opacity: Math.min(
+                0.38,
+                (settings.filmGrain ?? 0) * 0.28 +
+                  (settings.visualStyle === 'retro_ps1' ? 0.10 : 0.05),
+              ),
+            }}
           />
-          {settings.visualStyle === 'retro_ps1' && (
-            <div className="cam-filter-trackbar pointer-events-none fixed inset-x-0 top-0" />
-          )}
         </div>
       )}
 

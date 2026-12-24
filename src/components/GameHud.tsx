@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Map as MapIcon, Pause, Volume2 } from 'lucide-react';
 import { KeyPrompt, WasdPrompt, parseInteractionPrompt } from './KeyPrompt';
+import { KeypadOverlay } from './KeypadOverlay';
 import { RadarAndMap, type MapGridInfo } from './RadarAndMap';
 import { UI_ASSETS } from './UiAssets';
 import type { GameHudState, GameSettings } from '../game/types';
@@ -23,6 +24,10 @@ interface GameHudProps {
   onExitCctv?: () => void;
   onToggleMap?: () => void;
   mapGrid?: MapGridInfo | null;
+  onKeypadDigit?: (digit: string) => void;
+  onKeypadClear?: () => void;
+  onKeypadSubmit?: () => void;
+  onKeypadClose?: () => void;
 }
 
 function formatTime(sec: number, showTenths = false): string {
@@ -78,15 +83,29 @@ export function GameHud({
   onExitCctv,
   onToggleMap,
   mapGrid,
+  onKeypadDigit,
+  onKeypadClear,
+  onKeypadSubmit,
+  onKeypadClose,
 }: GameHudProps) {
   const isTouch = useIsTouchDevice();
 
-  // Intro, transformation, chase, execution & descent cutscenes
-  if ((hud.phase === 'cutscene' || hud.phase === 'transform' || hud.phase === 'chase' || hud.phase === 'boss_kill' || hud.phase === 'descent_cutscene') && hud.cutscene) {
+  // Intro, prologue arrival, elevator drop, transformation, chase, execution & descent cutscenes
+  if (
+    (hud.phase === 'prologue_cutscene' ||
+      hud.phase === 'elevator_drop_cutscene' ||
+      hud.phase === 'transform' ||
+      hud.phase === 'chase' ||
+      hud.phase === 'boss_kill' ||
+      hud.phase === 'descent_cutscene') &&
+    hud.cutscene
+  ) {
     const isTransform = hud.phase === 'transform';
     const isChase = hud.phase === 'chase';
     const isBossKill = hud.phase === 'boss_kill';
     const isDescent = hud.phase === 'descent_cutscene';
+    const isElevatorDrop = hud.phase === 'elevator_drop_cutscene';
+    const isDropAlarm = isElevatorDrop && hud.cutscene.shotIndex >= 1 && hud.cutscene.shotIndex <= 3;
     const endingAccent =
       hud.endingId === 'gate_escape'
         ? '#6fe39c'
@@ -95,10 +114,24 @@ export function GameHud({
         : hud.endingId === 'secret_sector0'
         ? '#68b8c9'
         : '#d4493b';
-    const accentColor = isDescent ? endingAccent : isBossKill ? '#69b88a' : isTransform || isChase ? '#d4493b' : '#c49650';
+    const accentColor = isDescent
+      ? endingAccent
+      : isBossKill
+      ? '#69b88a'
+      : isTransform || isChase || isDropAlarm
+      ? '#d4493b'
+      : '#c49650';
     const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
       <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+        {isDropAlarm && (
+          <div
+            className="pointer-events-none fixed inset-0"
+            style={{
+              boxShadow: 'inset 0 0 110px rgba(180,22,16,0.48), inset 0 0 38px rgba(220,38,24,0.28)',
+            }}
+          />
+        )}
         {isChase && (
           <div
             className="pointer-events-none fixed inset-0"
@@ -231,6 +264,268 @@ export function GameHud({
           </div>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // Dedicated atmospheric HUD for the Prologue (Upper Vestibule & Freight Elevator №13)
+  if (hud.phase === 'prologue') {
+    const p = hud.prologue;
+    const promptParsed = hud.interactionPrompt ? parseInteractionPrompt(hud.interactionPrompt) : null;
+    const shadowText = '0 1px 4px rgba(0,0,0,0.92), 0 0 12px rgba(0,0,0,0.75)';
+    const pinDigits = p?.pinDigitsFound ?? [null, null, null, null];
+    const keypadBlocked = Boolean(p?.keypadOpen || hud.activeNote);
+    const powerActive = Boolean(p?.generatorStarted);
+    const hasFuel = Boolean(p?.fuelCollected);
+    const unlocked = Boolean(p?.elevatorUnlocked);
+
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+        style={{
+          paddingTop: 'max(1rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(1.25rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1.25rem, env(safe-area-inset-right))',
+        }}
+      >
+        {/* Top row: zone, objective, 4-digit PIN tracker, power badge & pause */}
+        <div className="relative z-10 flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-1.5 max-w-[min(68vw,460px)]" style={{ textShadow: shadowText }}>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-num uppercase tracking-[0.14em] text-[#c49650]">
+              <span>{hud.zoneName}</span>
+              <span className="text-white/25">·</span>
+              <span
+                className={
+                  unlocked
+                    ? 'text-[#6fe39c]'
+                    : powerActive
+                    ? 'text-[#84e3ad]'
+                    : hasFuel
+                    ? 'text-[#f0c078]'
+                    : 'text-[#d86455]'
+                }
+              >
+                {unlocked ? 'ЛИФТ ОТКРЫТ' : p?.powerTip ?? 'НЕТ ПИТАНИЯ'}
+              </span>
+            </div>
+            <p className="text-sm sm:text-[15px] text-[#f2ece1] leading-snug">{hud.objectiveText}</p>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-[10px] font-mono-num uppercase tracking-[0.12em] text-[#9ea6ad]">
+                Код КП-13
+              </span>
+              <div className="flex items-center gap-1.5">
+                {pinDigits.map((d, i) => (
+                  <span
+                    key={i}
+                    className={`w-6 h-7 flex items-center justify-center border font-mono-num text-sm ${
+                      d !== null
+                        ? 'border-[#6fe39c]/75 bg-[#0b1f15]/90 text-[#9df5be]'
+                        : 'border-white/20 bg-[#0b0e11]/80 text-[#717a82]'
+                    }`}
+                  >
+                    {d ?? '_'}
+                  </span>
+                ))}
+              </div>
+              <span className="text-[11px] font-mono-num text-[#9ea6ad]">
+                {p ? `${p.cluesFound}/${p.cluesTotal}` : '0/4'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onPause}
+            aria-label="Пауза"
+            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 border border-white/20 text-[#ece7dc] hover:border-[#c49650] hover:text-white transition-colors cursor-pointer shrink-0"
+            style={{ backgroundColor: 'rgba(8, 11, 14, 0.86)' }}
+          >
+            <Pause className="w-4 h-4" />
+            {!isTouch && <span className="text-[11px] font-mono-num uppercase tracking-wider">Пауза</span>}
+          </button>
+        </div>
+
+        {/* Center reticle + interaction prompt */}
+        {!keypadBlocked && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <div
+              className={`rounded-full transition-all duration-100 ${
+                hud.interactionPrompt
+                  ? 'w-2 h-2 bg-[#f0c078] shadow-[0_0_8px_rgba(240,192,120,0.85)]'
+                  : 'w-1.5 h-1.5 bg-white/55'
+              }`}
+            />
+            {hud.interactionPrompt && (
+              <button
+                type="button"
+                onClick={onInteract}
+                className="pointer-events-auto mt-6 flex items-center gap-2 px-4 py-2 border border-[#c49650]/70 text-xs sm:text-sm text-[#f4eee2] hover:bg-[#1a1f24] transition-colors cursor-pointer shadow-xl"
+                style={{ backgroundColor: 'rgba(9, 12, 15, 0.9)' }}
+              >
+                {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
+                <span>{promptParsed ? promptParsed.text : hud.interactionPrompt}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Bottom row: subtitle, key hints & desktop corner meters */}
+        <div className="relative z-10 flex items-end justify-between gap-4">
+          <div className="flex flex-col gap-2 max-w-xl" style={{ textShadow: shadowText }}>
+            {hud.subtitle && (
+              <div
+                className="inline-flex flex-col gap-0.5 px-3.5 py-2 border-l-2 border-[#c49650] text-sm text-[#f4eee2]"
+                style={{ backgroundColor: 'rgba(7, 10, 13, 0.82)' }}
+              >
+                <span className="text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#c49650] flex items-center gap-1.5">
+                  <Volume2 className="w-3 h-3" />
+                  {hud.subtitle.speaker}
+                </span>
+                <span className="leading-snug">{hud.subtitle.text}</span>
+              </div>
+            )}
+            {!isTouch && !keypadBlocked && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#cfc7ba]/85">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <WasdPrompt size={15} color="#cfc7ba" />
+                  <span>шаг</span>
+                </span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <KeyPrompt glyph="e" size={16} color="#cfc7ba" />
+                  <span>действие</span>
+                </span>
+                {p?.hasFlashlight && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <KeyPrompt glyph="f" size={16} color="#cfc7ba" />
+                    <span>фонарь</span>
+                  </span>
+                )}
+                {p?.hasRadar && (
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                    <KeyPrompt glyph="r" size={16} color="#cfc7ba" />
+                    <span>радар</span>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <KeyPrompt glyph="c" size={16} color="#cfc7ba" />
+                  <span>присесть</span>
+                </span>
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  <KeyPrompt glyph="shift" size={16} color="#cfc7ba" />
+                  <span>бег</span>
+                </span>
+              </div>
+            )}
+          </div>
+
+          {!isTouch && (
+            <div className="flex flex-col gap-2 min-w-[148px] pb-1 shrink-0" style={{ textShadow: shadowText }}>
+              {p?.hasFlashlight && (
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#e6ddd0]/85">Фонарь</span>
+                    <span className={`font-mono-num ${hud.battery < 20 ? 'text-[#d4493b]' : 'text-[#8f969c]'}`}>
+                      {Math.round(hud.battery)}%
+                    </span>
+                  </div>
+                  <div className="h-[2px] w-full bg-white/14 overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-100"
+                      style={{
+                        width: `${Math.round(hud.battery)}%`,
+                        backgroundColor: hud.battery < 20 ? '#b83228' : hud.flashlightOn ? '#c49650' : '#5e6469',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#e6ddd0]/80">Выносливость</span>
+                  <span className="font-mono-num text-[#8f969c]">{Math.round(hud.stamina)}%</span>
+                </div>
+                <div className="h-[2px] w-full bg-white/14 overflow-hidden">
+                  <div
+                    className="h-full transition-all duration-100"
+                    style={{
+                      width: `${Math.round(hud.stamina)}%`,
+                      backgroundColor: hud.stamina < 25 ? '#b83228' : '#e6ddd0',
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-mono-num text-[#8f969c]">
+                <span>Архив {p ? `${p.notesRead}/${p.notesTotal}` : '0/6'}</span>
+                <span>{hud.crouching ? 'Тихо' : hud.sprinting ? 'Бег' : 'Шаг'}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Archival note / clue modal */}
+        {hud.activeNote && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={hud.activeNote.title}
+            onClick={onCloseNote}
+            className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center p-4"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.86)' }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="paper-dossier relative w-full max-w-lg text-[#1c1814] p-6 sm:p-8 shadow-2xl max-h-[85vh] overflow-y-auto border border-[#8f7f62]/45"
+            >
+              <div className="border border-[#1c1814]/15 p-4 sm:p-5">
+                <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#7a3428]/85 pb-2">
+                  <span>Завод №13 · Верхний вестибюль</span>
+                  <span className="border border-[#7a3428]/45 px-1.5 py-0.5 text-[9px] tracking-[0.16em]">ДСП</span>
+                </div>
+                <div className="flex items-center justify-between text-xs font-mono-num text-[#5b503e] pb-3 border-b border-[#1c1814]/20">
+                  <span>{hud.activeNote.author}</span>
+                  <span>{hud.activeNote.date}</span>
+                </div>
+                <h3 className="font-display text-xl sm:text-2xl text-[#17130f] mt-4 mb-3 tracking-wide">
+                  {hud.activeNote.title}
+                </h3>
+                <p className="text-sm leading-relaxed whitespace-pre-line text-[#2a241d]">
+                  {hud.activeNote.body}
+                </p>
+                <div className="mt-6 flex items-center justify-end gap-3">
+                  {!isTouch && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-[#5b503e]">
+                      <KeyPrompt glyph="esc" size={16} color="#5b503e" />
+                      <span>/</span>
+                      <KeyPrompt glyph="e" size={15} color="#5b503e" />
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onCloseNote}
+                    className="px-5 py-2 text-xs font-medium bg-[#181b1e] text-[#e6ddd0] hover:bg-[#2a2f34] transition-colors cursor-pointer"
+                  >
+                    Закрыть
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tactile Soviet keypad modal «КП-13» */}
+        {p?.keypadOpen && (
+          <KeypadOverlay
+            input={p.keypadInput}
+            error={p.keypadError}
+            success={p.keypadSuccess}
+            pinDigitsFound={p.pinDigitsFound}
+            onDigit={(d) => onKeypadDigit?.(d)}
+            onClear={() => onKeypadClear?.()}
+            onSubmit={() => onKeypadSubmit?.()}
+            onClose={() => onKeypadClose?.()}
+          />
+        )}
       </div>
     );
   }

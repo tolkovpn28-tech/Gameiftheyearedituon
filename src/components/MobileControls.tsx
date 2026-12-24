@@ -82,22 +82,24 @@ export function MobileControls({
     };
   }, []);
 
-  // Reset sprint toggle and movement if player hides, pauses, dies, or opens a note
+  // Reset sprint toggle and movement if player hides, pauses, dies, opens a note or keypad
+  const isActivePlayPhase = hud.phase === 'playing' || hud.phase === 'prologue';
+  const isKeypadOpen = Boolean(hud.prologue?.keypadOpen);
   useEffect(() => {
-    if (hud.phase !== 'playing' || hud.hiding || hud.activeNote || hud.mapExpanded || hud.cctvActive) {
+    if (!isActivePlayPhase || hud.hiding || hud.activeNote || hud.mapExpanded || hud.cctvActive || isKeypadOpen) {
       joyTouchId.current = null;
       lookTouchId.current = null;
       setKnob({ x: 0, y: 0 });
       setJoyActive(false);
       setJoyCenter(null);
       onMove(0, 0);
-      if (hud.hiding || hud.phase !== 'playing') {
+      if (hud.hiding || !isActivePlayPhase) {
         setSprintLocked(false);
         onSprint(false);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hud.phase, hud.hiding, hud.activeNote, hud.mapExpanded, hud.cctvActive]);
+  }, [isActivePlayPhase, hud.hiding, hud.activeNote, hud.mapExpanded, hud.cctvActive, isKeypadOpen]);
 
   // Clear local sprint lock if the engine stopped sprinting due to exhausted stamina
   useEffect(() => {
@@ -108,7 +110,7 @@ export function MobileControls({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sprintLocked, hud.sprinting, hud.stamina]);
 
-  if (!isTouchDevice || hud.phase !== 'playing' || hud.activeNote || hud.mapExpanded || hud.cctvActive) return null;
+  if (!isTouchDevice || !isActivePlayPhase || hud.activeNote || hud.mapExpanded || hud.cctvActive || isKeypadOpen) return null;
 
   const applyJoystickVector = (rawDx: number, rawDy: number) => {
     let dx = rawDx;
@@ -377,97 +379,101 @@ export function MobileControls({
           </div>
         ) : (
           <div className="flex flex-col items-end gap-2.5">
-            {/* Upper utility row: Radar mode + Bolt + Shout */}
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onTouchStart={(e) => {
-                  e.stopPropagation();
-                  pulseHaptic(8, vibrationEnabled);
-                  onToggleRadarTarget();
-                }}
-                onTouchMove={swallowMove}
-                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
-                style={{
-                  backgroundColor:
-                    hud.radarTargetMode === 'denis' ? 'rgba(184, 42, 34, 0.52)' : 'rgba(6, 9, 12, 0.66)',
-                  borderColor:
-                    hud.radarTargetMode === 'denis' ? '#f06e5c' : 'rgba(125, 232, 168, 0.45)',
-                  color: hud.radarTargetMode === 'denis' ? '#ffe0d9' : '#b2f5ca',
-                  boxShadow:
-                    hud.radarTargetMode === 'denis' ? '0 0 14px rgba(240, 110, 92, 0.45)' : 'none',
-                }}
-                aria-pressed={hud.radarTargetMode === 'denis'}
-                aria-label="Режим радара: только Денис"
-              >
-                <Radar className="w-4.5 h-4.5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">
-                  {hud.radarTargetMode === 'denis' ? 'Денис' : 'Все'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onTouchStart={(e) => {
-                  e.stopPropagation();
-                  if (hud.bolts <= 0) return;
-                  pulseHaptic(10, vibrationEnabled);
-                  onThrowBolt();
-                }}
-                onTouchMove={swallowMove}
-                disabled={hud.bolts <= 0}
-                className="relative w-12 h-12 rounded-full flex flex-col items-center justify-center border border-[#d1a35a]/52 text-[#e6be72] active:scale-95 disabled:opacity-35 touch-none"
-                style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
-                aria-label="Бросить болт"
-              >
-                <KeyPrompt glyph="target" size={18} color="#e6be72" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">Болт</span>
-                <span className="absolute -top-1 -right-0.5 text-[10px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/60 rounded-full w-4.5 h-4.5 flex items-center justify-center">
-                  {hud.bolts}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={hud.shoutCooldown > 0}
-                onTouchStart={(e) => {
-                  e.stopPropagation();
-                  if (hud.shoutCooldown > 0) return;
-                  pulseHaptic(10, vibrationEnabled);
-                  onShout();
-                }}
-                onTouchMove={swallowMove}
-                className="w-12 h-12 rounded-full flex flex-col items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 disabled:opacity-35 touch-none"
-                style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
-                aria-label="Крик"
-              >
-                <Volume2 className="w-4.5 h-4.5" />
-                <span className="text-[8px] font-mono-num leading-none mt-0.5">
-                  {hud.shoutCooldown > 0 ? `${Math.ceil(hud.shoutCooldown)}с` : 'Крик'}
-                </span>
-              </button>
-            </div>
+            {/* Upper utility row: Radar mode + Bolt + Shout (factory chapter only) */}
+            {hud.phase === 'playing' && (
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    pulseHaptic(8, vibrationEnabled);
+                    onToggleRadarTarget();
+                  }}
+                  onTouchMove={swallowMove}
+                  className="w-12 h-12 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                  style={{
+                    backgroundColor:
+                      hud.radarTargetMode === 'denis' ? 'rgba(184, 42, 34, 0.52)' : 'rgba(6, 9, 12, 0.66)',
+                    borderColor:
+                      hud.radarTargetMode === 'denis' ? '#f06e5c' : 'rgba(125, 232, 168, 0.45)',
+                    color: hud.radarTargetMode === 'denis' ? '#ffe0d9' : '#b2f5ca',
+                    boxShadow:
+                      hud.radarTargetMode === 'denis' ? '0 0 14px rgba(240, 110, 92, 0.45)' : 'none',
+                  }}
+                  aria-pressed={hud.radarTargetMode === 'denis'}
+                  aria-label="Режим радара: только Денис"
+                >
+                  <Radar className="w-4.5 h-4.5" />
+                  <span className="text-[8px] font-mono-num leading-none mt-0.5">
+                    {hud.radarTargetMode === 'denis' ? 'Денис' : 'Все'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    if (hud.bolts <= 0) return;
+                    pulseHaptic(10, vibrationEnabled);
+                    onThrowBolt();
+                  }}
+                  onTouchMove={swallowMove}
+                  disabled={hud.bolts <= 0}
+                  className="relative w-12 h-12 rounded-full flex flex-col items-center justify-center border border-[#d1a35a]/52 text-[#e6be72] active:scale-95 disabled:opacity-35 touch-none"
+                  style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
+                  aria-label="Бросить болт"
+                >
+                  <KeyPrompt glyph="target" size={18} color="#e6be72" />
+                  <span className="text-[8px] font-mono-num leading-none mt-0.5">Болт</span>
+                  <span className="absolute -top-1 -right-0.5 text-[10px] font-mono-num bg-[#0b0e12] text-[#e6be72] border border-[#d1a35a]/60 rounded-full w-4.5 h-4.5 flex items-center justify-center">
+                    {hud.bolts}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={hud.shoutCooldown > 0}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    if (hud.shoutCooldown > 0) return;
+                    pulseHaptic(10, vibrationEnabled);
+                    onShout();
+                  }}
+                  onTouchMove={swallowMove}
+                  className="w-12 h-12 rounded-full flex flex-col items-center justify-center border border-white/25 text-[#ece7dc]/95 active:scale-95 disabled:opacity-35 touch-none"
+                  style={{ backgroundColor: 'rgba(6, 9, 12, 0.66)' }}
+                  aria-label="Крик"
+                >
+                  <Volume2 className="w-4.5 h-4.5" />
+                  <span className="text-[8px] font-mono-num leading-none mt-0.5">
+                    {hud.shoutCooldown > 0 ? `${Math.ceil(hud.shoutCooldown)}с` : 'Крик'}
+                  </span>
+                </button>
+              </div>
+            )}
 
             {/* Lower primary thumb row: larger 56px targets */}
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onTouchStart={(e) => {
-                  e.stopPropagation();
-                  pulseHaptic(8, vibrationEnabled);
-                  onFlashlight();
-                }}
-                onTouchMove={swallowMove}
-                className="w-14 h-14 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
-                style={{
-                  backgroundColor: hud.flashlightOn ? 'rgba(209, 163, 90, 0.36)' : 'rgba(6, 9, 12, 0.66)',
-                  borderColor: hud.flashlightOn ? '#e6be72' : 'rgba(209, 163, 90, 0.42)',
-                  color: hud.flashlightOn ? '#f5e4be' : '#cfd6dc',
-                }}
-                aria-pressed={hud.flashlightOn}
-                aria-label="Фонарик"
-              >
-                <Flashlight className="w-5 h-5" />
-                <span className="text-[9px] font-mono-num leading-none mt-0.5">Свет</span>
-              </button>
+              {(hud.phase !== 'prologue' || hud.prologue?.hasFlashlight) && (
+                <button
+                  type="button"
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    pulseHaptic(8, vibrationEnabled);
+                    onFlashlight();
+                  }}
+                  onTouchMove={swallowMove}
+                  className="w-14 h-14 rounded-full flex flex-col items-center justify-center border active:scale-95 touch-none"
+                  style={{
+                    backgroundColor: hud.flashlightOn ? 'rgba(209, 163, 90, 0.36)' : 'rgba(6, 9, 12, 0.66)',
+                    borderColor: hud.flashlightOn ? '#e6be72' : 'rgba(209, 163, 90, 0.42)',
+                    color: hud.flashlightOn ? '#f5e4be' : '#cfd6dc',
+                  }}
+                  aria-pressed={hud.flashlightOn}
+                  aria-label="Фонарик"
+                >
+                  <Flashlight className="w-5 h-5" />
+                  <span className="text-[9px] font-mono-num leading-none mt-0.5">Свет</span>
+                </button>
+              )}
               <button
                 type="button"
                 onTouchStart={handleCrouchTap}

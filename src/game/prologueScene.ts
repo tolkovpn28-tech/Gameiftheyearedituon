@@ -1,0 +1,1450 @@
+import * as THREE from 'three';
+import type { FactoryMaterialLibrary } from './materials';
+import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
+import { PROLOGUE_WALL_HEIGHT, type PrologueMapData } from './prologueMap';
+import { createWallSignTexture } from './signTextures';
+
+export interface PrologueDoorRig {
+  leftLeaf: THREE.Mesh;
+  rightLeaf: THREE.Mesh;
+  baseLeftX: number;
+  baseRightX: number;
+  openProgress: number;
+  beaconMat: THREE.MeshStandardMaterial;
+}
+
+export interface BuiltPrologueScene {
+  root: THREE.Group;
+  cabinDropGroup: THREE.Group;
+  shaftGroup: THREE.Group;
+  denisSilhouette: THREE.Group;
+  clueMeshes: Map<string, THREE.Group>;
+  noteMeshes: Map<string, THREE.Group>;
+  batteryMeshes: Map<string, THREE.Group>;
+  tapeMeshes: Map<string, { group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>;
+  fuelCanMesh: THREE.Group;
+  flashlightPickupMesh: THREE.Group;
+  radarPickupMesh: THREE.Group;
+  keypadLedMat: THREE.MeshStandardMaterial;
+  powerCableMat: THREE.MeshStandardMaterial;
+  elevDoorRig: PrologueDoorRig;
+  magDoorRig: PrologueDoorRig;
+  elevLeverArm: THREE.Group;
+  elevIndicatorMat: THREE.MeshStandardMaterial;
+  elevCableMeshes: THREE.Mesh[];
+  elevShaftLight: THREE.PointLight;
+  elevStrobeLight: THREE.PointLight;
+  elevSparkBurst: THREE.Points;
+  attachDenisSilhouette: (denisBody: THREE.Group) => void;
+  setOuterDoorClose: (amt: number) => void;
+  applyLoadedModels: (pack: ModelAssetPack) => void;
+  updateKeypadScreen: (text: string, state: 'off' | 'ready' | 'error' | 'unlocked') => void;
+  updateEffects: (
+    time: number,
+    dt: number,
+    generatorStarted: boolean,
+    elevatorUnlocked: boolean,
+    magDoorOpen: boolean,
+    silhouetteAlpha: number,
+  ) => void;
+  setDropState: (
+    cabinOffsetY: number,
+    snapAmt: number,
+    strobe: number,
+    sparkAmt: number,
+    elapsedSec?: number,
+    floorLabel?: string,
+  ) => void;
+  dispose: () => void;
+}
+
+function makeCrtScreenTexture(title: string, lines: string[], accent = '#5ee8a2'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 384;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#06120c';
+  ctx.fillRect(0, 0, 512, 384);
+
+  // Subtle scanlines
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  for (let y = 0; y < 384; y += 4) ctx.fillRect(0, y, 512, 2);
+
+  // Outer frame
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(18, 18, 476, 348);
+
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 28px "IBM Plex Mono", monospace';
+  ctx.fillText(title, 38, 66);
+
+  ctx.fillStyle = '#a8f0c8';
+  ctx.font = '21px "IBM Plex Mono", monospace';
+  lines.forEach((line, i) => {
+    ctx.fillText(line, 38, 128 + i * 38);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makePaperClueGroup(
+  mats: FactoryMaterialLibrary,
+  isPinClue: boolean,
+): THREE.Group {
+  const g = new THREE.Group();
+
+  // Slightly thicker clipboard/backing base
+  const boardGeo = new THREE.BoxGeometry(0.42, 0.025, 0.56);
+  const boardMat = new THREE.MeshStandardMaterial({
+    color: isPinClue ? 0x5c3620 : 0x3b352c,
+    roughness: 0.78,
+    metalness: 0.12,
+  });
+  const board = new THREE.Mesh(boardGeo, boardMat);
+  board.position.y = 0.015;
+  g.add(board);
+
+  // Archival paper sheet
+  const sheetGeo = new THREE.BoxGeometry(0.36, 0.012, 0.48);
+  const sheet = new THREE.Mesh(sheetGeo, mats.notePaper);
+  sheet.position.y = 0.032;
+  g.add(sheet);
+
+  // Subtle brass clip at top
+  const clipGeo = new THREE.BoxGeometry(0.14, 0.03, 0.045);
+  const clip = new THREE.Mesh(clipGeo, mats.brass);
+  clip.position.set(0, 0.038, -0.23);
+  g.add(clip);
+
+  // Warm readable highlight strip for PIN clues (diegetic amber/brass tape stamp)
+  if (isPinClue) {
+    const stampGeo = new THREE.BoxGeometry(0.12, 0.014, 0.09);
+    const stampMat = new THREE.MeshStandardMaterial({
+      color: 0xf2b857,
+      emissive: new THREE.Color(0xc97b20),
+      emissiveIntensity: 1.5,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+    const stamp = new THREE.Mesh(stampGeo, stampMat);
+    stamp.position.set(0.08, 0.039, 0.08);
+    g.add(stamp);
+
+    // Subtle soft glow ring on floor/desk underneath
+    const haloGeo = new THREE.RingGeometry(0.26, 0.38, 24);
+    haloGeo.rotateX(-Math.PI / 2);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xf0aa42,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.y = 0.012;
+    halo.name = 'clueHalo';
+    g.add(halo);
+  }
+
+  return g;
+}
+
+function makeBatteryGroup(mats: FactoryMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.24, 14), mats.batteryGlow);
+  body.position.y = 0.12;
+  g.add(body);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12), mats.brass);
+  cap.position.y = 0.26;
+  g.add(cap);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.093, 0.093, 0.05, 14), mats.steelDark);
+  band.position.y = 0.18;
+  g.add(band);
+  return g;
+}
+
+function makeCassetteGroup(mats: FactoryMaterialLibrary): {
+  group: THREE.Group;
+  ledMat: THREE.MeshStandardMaterial;
+} {
+  const g = new THREE.Group();
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.22, 0.38), mats.steelDark);
+  deck.position.y = 0.11;
+  g.add(deck);
+
+  const reelGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.03, 14);
+  const reelL = new THREE.Mesh(reelGeo, mats.brass);
+  reelL.position.set(-0.12, 0.23, 0);
+  const reelR = new THREE.Mesh(reelGeo, mats.brass);
+  reelR.position.set(0.12, 0.23, 0);
+  g.add(reelL, reelR);
+
+  const ledMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b2c,
+    emissive: new THREE.Color(0xdf3022),
+    emissiveIntensity: 2.2,
+    roughness: 0.3,
+    metalness: 0.1,
+  });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), ledMat);
+  led.position.set(0.22, 0.16, 0.19);
+  g.add(led);
+
+  return { group: g, ledMat };
+}
+
+function makeFuelCanFallback(mats: FactoryMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.48, 0.18),
+    new THREE.MeshStandardMaterial({
+      color: 0xc22e24,
+      emissive: new THREE.Color(0x3a0806),
+      emissiveIntensity: 0.45,
+      roughness: 0.42,
+      metalness: 0.48,
+    }),
+  );
+  body.position.y = 0.24;
+  body.name = 'fuelFallbackBody';
+  g.add(body);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.08), mats.steelDark);
+  handle.position.set(0, 0.51, 0);
+  handle.name = 'fuelFallbackHandle';
+  g.add(handle);
+  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.11, 10), mats.brass);
+  spout.position.set(0.11, 0.52, 0);
+  spout.rotation.z = -0.35;
+  spout.name = 'fuelFallbackSpout';
+  g.add(spout);
+
+  // Warm pickup halo ring so fuel canister reads unmistakably in the workshop
+  const haloGeo = new THREE.RingGeometry(0.34, 0.48, 24);
+  haloGeo.rotateX(-Math.PI / 2);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xf09234,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const halo = new THREE.Mesh(haloGeo, haloMat);
+  halo.position.y = 0.02;
+  halo.name = 'fuelHalo';
+  g.add(halo);
+
+  return g;
+}
+
+function makeFlashlightPickupGroup(mats: FactoryMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  // Heavy wooden crate pedestal resting directly on the floor
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.72, 0.62), mats.woodDark);
+  crate.position.y = -0.36;
+  g.add(crate);
+
+  const fl = new THREE.Group();
+  fl.rotation.set(0, 0.45, Math.PI / 2);
+  fl.position.set(0, 0.085, 0);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.34, 14), mats.steelDark);
+  fl.add(barrel);
+  const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.1, 14), mats.steelRusted);
+  gripRing.position.y = -0.04;
+  fl.add(gripRing);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.052, 0.1, 16), mats.steelDark);
+  head.position.y = 0.2;
+  fl.add(head);
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.025, 16), mats.brass);
+  bezel.position.y = 0.245;
+  fl.add(bezel);
+  const lens = new THREE.Mesh(
+    new THREE.CircleGeometry(0.072, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffd996 }),
+  );
+  lens.rotation.x = -Math.PI / 2;
+  lens.position.y = 0.26;
+  fl.add(lens);
+  g.add(fl);
+
+  // Soft warm amber pickup ring on crate top so Sanya immediately spots it by the barrel stove
+  const haloGeo = new THREE.RingGeometry(0.24, 0.34, 24);
+  haloGeo.rotateX(-Math.PI / 2);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffc668,
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const halo = new THREE.Mesh(haloGeo, haloMat);
+  halo.position.y = 0.014;
+  halo.name = 'pickupHalo';
+  g.add(halo);
+
+  // Subtle warm local glow above lens
+  const glowPt = new THREE.PointLight(0xffcb78, 3.2, 4.6, 1.8);
+  glowPt.position.set(0.18, 0.28, 0);
+  g.add(glowPt);
+
+  return g;
+}
+
+function makeRadarPickupGroup(mats: FactoryMaterialLibrary): THREE.Group {
+  const g = new THREE.Group();
+  const desk = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.84, 0.62), mats.woodDark);
+  desk.position.y = -0.42;
+  g.add(desk);
+
+  const unit = new THREE.Group();
+  unit.position.set(0, 0.055, 0);
+  unit.rotation.y = -0.3;
+
+  const casing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.095, 0.36), mats.steelDark);
+  unit.add(casing);
+  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.102, 0.02, 20), mats.brass);
+  bezel.position.set(0, 0.052, -0.025);
+  unit.add(bezel);
+  const screen = new THREE.Mesh(
+    new THREE.CircleGeometry(0.09, 20),
+    new THREE.MeshBasicMaterial({ color: 0x0d2b1b }),
+  );
+  screen.rotation.x = -Math.PI / 2;
+  screen.position.set(0, 0.064, -0.025);
+  unit.add(screen);
+  const blip = new THREE.Mesh(
+    new THREE.CircleGeometry(0.016, 10),
+    new THREE.MeshBasicMaterial({ color: 0x62ff9e }),
+  );
+  blip.rotation.x = -Math.PI / 2;
+  blip.position.set(0.026, 0.066, -0.055);
+  blip.name = 'radarBlip';
+  unit.add(blip);
+  const led = new THREE.Mesh(
+    new THREE.SphereGeometry(0.014, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x48ff8d }),
+  );
+  led.position.set(0.085, 0.056, 0.125);
+  unit.add(led);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.01, 0.28, 6), mats.chrome);
+  antenna.position.set(-0.095, 0.17, -0.14);
+  unit.add(antenna);
+  g.add(unit);
+
+  // Subtle green pulse ring on duty desk top
+  const haloGeo = new THREE.RingGeometry(0.24, 0.34, 24);
+  haloGeo.rotateX(-Math.PI / 2);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0x52eb94,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const halo = new THREE.Mesh(haloGeo, haloMat);
+  halo.position.y = 0.014;
+  halo.name = 'pickupHalo';
+  g.add(halo);
+
+  const glowPt = new THREE.PointLight(0x4ee890, 2.8, 4.4, 1.8);
+  glowPt.position.set(0, 0.3, 0);
+  g.add(glowPt);
+
+  return g;
+}
+
+export function buildPrologueScene(
+  map: PrologueMapData,
+  mats: FactoryMaterialLibrary,
+  isSoftwareGl: boolean,
+): BuiltPrologueScene {
+  const root = new THREE.Group();
+  root.name = 'prologue_complex';
+
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+  const ownedTexs: THREE.Texture[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMats.push(m);
+    return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    ownedTexs.push(t);
+    return t;
+  };
+
+  const CS = map.cellSize;
+  const WH = PROLOGUE_WALL_HEIGHT;
+  const ox = map.origin.x;
+  const oy = map.origin.y;
+  const oz = map.origin.z;
+
+  // --- 1. Floors, Ceilings, and Walls (batched InstancedMeshes for crisp FPS!) ---
+  const wallCells: Array<{ cx: number; cz: number }> = [];
+  const floorCells: Array<{ cx: number; cz: number }> = [];
+  for (let cz = 0; cz < map.height; cz++) {
+    for (let cx = 0; cx < map.width; cx++) {
+      if (map.isWallCell(cx, cz)) {
+        // Only instance walls touching at least one walkable cell (saves tons of hidden tris)
+        let touchesFloor = false;
+        for (const [dx, dz] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+          [1, 1],
+          [-1, 1],
+          [1, -1],
+          [-1, -1],
+        ]) {
+          if (!map.isWallCell(cx + dx, cz + dz)) {
+            touchesFloor = true;
+            break;
+          }
+        }
+        if (touchesFloor) wallCells.push({ cx, cz });
+      } else {
+        floorCells.push({ cx, cz });
+      }
+    }
+  }
+
+  const dummy = new THREE.Object3D();
+
+  // Floor slabs (skip elevator shaft cells which belong to the moving cabin floor)
+  const elevFloorCells = floorCells.filter((c) => map.zones[c.cz * map.width + c.cx] === 'prologue_elevator');
+  const staticFloorCells = floorCells.filter((c) => map.zones[c.cz * map.width + c.cx] !== 'prologue_elevator');
+
+  const floorGeo = trackGeo(new THREE.BoxGeometry(CS, 0.24, CS));
+  const floorInst = new THREE.InstancedMesh(floorGeo, mats.floor, staticFloorCells.length);
+  floorInst.receiveShadow = !isSoftwareGl;
+  staticFloorCells.forEach((c, i) => {
+    const w = map.cellToWorld(c.cx, c.cz);
+    dummy.position.set(w.x, oy - 0.12, w.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    floorInst.setMatrixAt(i, dummy.matrix);
+  });
+  floorInst.computeBoundingSphere();
+  root.add(floorInst);
+
+  // Ceilings (all walkable cells except upper elevator hoist space)
+  const ceilGeo = trackGeo(new THREE.BoxGeometry(CS, 0.26, CS));
+  const ceilInst = new THREE.InstancedMesh(ceilGeo, mats.ceiling, floorCells.length);
+  floorCells.forEach((c, i) => {
+    const w = map.cellToWorld(c.cx, c.cz);
+    const isElev = map.zones[c.cz * map.width + c.cx] === 'prologue_elevator';
+    dummy.position.set(w.x, oy + (isElev ? WH + 2.4 : WH + 0.13), w.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    ceilInst.setMatrixAt(i, dummy.matrix);
+  });
+  ceilInst.computeBoundingSphere();
+  root.add(ceilInst);
+
+  // Walls (teal lower wainscoting + concrete upper section for authentic Soviet vestibule contrast!)
+  const wallLowerGeo = trackGeo(new THREE.BoxGeometry(CS, 1.85, CS));
+  const wallUpperGeo = trackGeo(new THREE.BoxGeometry(CS, WH - 1.85, CS));
+  const wallLowerInst = new THREE.InstancedMesh(wallLowerGeo, mats.wallTeal, wallCells.length);
+  const wallUpperInst = new THREE.InstancedMesh(wallUpperGeo, mats.wallConcrete, wallCells.length);
+  const plinthGeo = trackGeo(new THREE.BoxGeometry(CS + 0.04, 0.16, CS + 0.04));
+  const plinthInst = new THREE.InstancedMesh(plinthGeo, mats.steelDark, wallCells.length);
+
+  wallCells.forEach((c, i) => {
+    const w = map.cellToWorld(c.cx, c.cz);
+    dummy.position.set(w.x, oy + 0.925, w.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    wallLowerInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(w.x, oy + 1.85 + (WH - 1.85) / 2, w.z);
+    dummy.updateMatrix();
+    wallUpperInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(w.x, oy + 0.08, w.z);
+    dummy.updateMatrix();
+    plinthInst.setMatrixAt(i, dummy.matrix);
+  });
+  wallLowerInst.computeBoundingSphere();
+  wallUpperInst.computeBoundingSphere();
+  plinthInst.computeBoundingSphere();
+  root.add(wallLowerInst, wallUpperInst, plinthInst);
+
+  // Overhead steel ceiling beams across Lobby & Corridors
+  const beamGeo = trackGeo(new THREE.BoxGeometry(CS * 7.8, 0.24, 0.26));
+  for (const cz of [12, 14, 16]) {
+    const bw = map.cellToWorld(11.5, cz);
+    const beam = new THREE.Mesh(beamGeo, mats.steelRusted);
+    beam.position.set(bw.x, oy + WH - 0.14, bw.z);
+    root.add(beam);
+  }
+
+  // Wet puddle decals for reflections & gritty atmosphere
+  const puddleGeo = trackGeo(new THREE.PlaneGeometry(2.6, 2.6));
+  puddleGeo.rotateX(-Math.PI / 2);
+  for (const [cx, cz, s] of [
+    [11.5, 18.2, 1.15],
+    [10.2, 13.4, 0.95],
+    [13.8, 12.6, 0.85],
+    [4.8, 15.0, 1.0],
+    [18.8, 10.6, 0.9],
+  ] as const) {
+    const pw = map.cellToWorld(cx, cz);
+    const p = new THREE.Mesh(puddleGeo, mats.puddleDecal);
+    p.position.set(pw.x, oy + 0.015, pw.z);
+    p.scale.setScalar(s);
+    root.add(p);
+  }
+
+  // Hinged outer entrance steel door behind Sanya in Vestibule (slams shut in opening cutscene!)
+  const southEntry = map.cellToWorld(11.5, 20.45);
+  const outerDoorPivot = new THREE.Group();
+  outerDoorPivot.position.set(southEntry.x - CS * 1.2, oy, southEntry.z);
+  const outerDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(CS * 2.4, 3.2, 0.22)), mats.gateMat);
+  outerDoor.position.set(CS * 1.2, 1.6, 0);
+  outerDoorPivot.add(outerDoor);
+  // Vertical push bar & locking bolt accent on inside face
+  const doorBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(CS * 1.6, 0.08, 0.12)), mats.steelDark);
+  doorBar.position.set(CS * 1.2, 1.22, -0.14);
+  outerDoorPivot.add(doorBar);
+  root.add(outerDoorPivot);
+  const setOuterDoorClose = (amt: number) => {
+    const clamped = THREE.MathUtils.clamp(amt, 0, 1);
+    // 0 = swung slightly ajar outward (+Z into dark yard), 1 = slammed flush shut
+    outerDoorPivot.rotation.y = (1 - clamped) * 0.72;
+  };
+  setOuterDoorClose(1);
+
+  // --- 2. Enamel Soviet Wall Signs (using repo createWallSignTexture!) ---
+  const addWallSign = (
+    cx: number,
+    cz: number,
+    y: number,
+    rotY: number,
+    title: string,
+    subtitle: string,
+    accent: string,
+    arrow: 'left' | 'right' | 'up' | 'down' | 'none' = 'none',
+    w = 2.6,
+    h = 0.82,
+    hung = false,
+  ) => {
+    const tex = trackTex(createWallSignTexture(title, subtitle, accent, arrow));
+    const frontMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.3,
+        roughness: 0.52,
+        metalness: 0.2,
+      }),
+    );
+    const backMat = mats.steelDark;
+    const pos = map.cellToWorld(cx, cz);
+    // Single-sided enamel face (+Z) with clean dark steel edges & back (prevents mirrored text!)
+    const plate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, 0.06)), [
+      backMat,
+      backMat,
+      backMat,
+      backMat,
+      frontMat,
+      backMat,
+    ]);
+    plate.position.set(pos.x, oy + y, pos.z);
+    plate.rotation.y = rotY;
+    root.add(plate);
+
+    if (hung) {
+      const rodH = Math.max(0.1, WH - (y + h / 2));
+      const rodGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, rodH, 6));
+      for (const side of [-1, 1]) {
+        const rod = new THREE.Mesh(rodGeo, mats.steelDark);
+        rod.position.set(side * (w * 0.36), h / 2 + rodH / 2, 0);
+        plate.add(rod);
+      }
+    }
+  };
+
+  addWallSign(11.5, 16.52, 3.25, 0, 'ЛИФТ №13', 'СПУСК В ГЛАВНЫЙ ЦЕХ', '#e09a3c', 'up', 2.8, 0.88, true);
+  addWallSign(11.5, 10.65, 3.55, 0, 'ГРУЗОВОЙ ЛИФТ №13', 'ВХОД ПО КОДУ «КП-13»', '#d4493b', 'none', 3.4, 0.96, true);
+  addWallSign(13.45, 17.52, 2.5, -Math.PI / 2, 'КПП ОХРАНЫ', 'ПОСТ ДЕЖУРНОГО', '#69b88a', 'right', 2.1, 0.68, false);
+  addWallSign(15.48, 12.0, 2.8, -Math.PI / 2, 'АРХИВ СМЕНЫ', 'ЖУРНАЛЫ И ПРИКАЗЫ', '#8aa4c8', 'right', 2.1, 0.68, true);
+  addWallSign(7.52, 13.5, 2.8, Math.PI / 2, 'ЭЛЕКТРОЩИТОВАЯ', 'ГЕНЕРАТОР · 380В', '#e06646', 'left', 2.2, 0.7, true);
+  addWallSign(4.5, 9.52, 2.75, 0, 'МАСТЕРСКАЯ', 'ТОПЛИВО И ИНСТРУМЕНТ', '#c49650', 'up', 2.1, 0.68, true);
+  addWallSign(11.5, 4.62, 3.25, 0, 'ДИСПЕТЧЕРСКАЯ', 'ЭЛЕКТРОМАГНИТНЫЙ ЗАМОК', '#68b8c9', 'up', 2.7, 0.84, true);
+  addWallSign(11.5, 20.32, 3.45, Math.PI, 'ВЫХОД ЗАПЕРТ', 'АВАРИЙНАЯ БЛОКИРОВКА', '#d4493b', 'none', 2.4, 0.72, false);
+
+  // --- 3. Thick Armored Floor/Wall Power Cable (Generator -> Keypad visual leading line!) ---
+  const powerCableMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b1815,
+      emissive: new THREE.Color(0x9a2018),
+      emissiveIntensity: 0.45,
+      roughness: 0.62,
+      metalness: 0.25,
+    }),
+  );
+  const cablePts: THREE.Vector3[] = [];
+  for (const [cx, cz, cy] of [
+    [3.8, 13.8, 0.14],
+    [5.8, 13.8, 0.08],
+    [7.8, 13.8, 0.08],
+    [9.4, 13.2, 0.08],
+    [10.2, 11.2, 0.08],
+    [12.8, 11.2, 0.08],
+    [13.25, 10.75, 0.12],
+    [13.25, 10.56, 1.32],
+  ] as const) {
+    const w = map.cellToWorld(cx, cz);
+    cablePts.push(new THREE.Vector3(w.x, oy + cy, w.z));
+  }
+  const cableCurve = new THREE.CatmullRomCurve3(cablePts, false, 'catmullrom', 0.15);
+  const cableMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(cableCurve, 44, 0.055, 8, false)), powerCableMat);
+  root.add(cableMesh);
+
+  // Bolted steel conduit clamp brackets along the floor power cable
+  const clampGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.09, 0.16));
+  for (let i = 1; i <= 6; i++) {
+    const u = i / 7;
+    const pt = cableCurve.getPoint(u);
+    if (pt.y > oy + 0.35) continue;
+    const tan = cableCurve.getTangent(u);
+    const clamp = new THREE.Mesh(clampGeo, mats.steelDark);
+    clamp.position.set(pt.x, oy + 0.045, pt.z);
+    clamp.rotation.y = Math.atan2(tan.x, tan.z);
+    root.add(clamp);
+  }
+
+  // --- 4. Freight Elevator №13 Open-Cage Cabin + Drop Shaft Rig ---
+  const cabinDropGroup = new THREE.Group();
+  cabinDropGroup.name = 'prologue_elevator_cabin';
+  const elevW = CS * 2.02;
+  const elevD = CS * 2.6;
+  const elevH = 3.85;
+  // Centered squarely inside shaft cells cz=8..10 so cabin stays cleanly behind elevDoorRig (cz=10.45)!
+  cabinDropGroup.position.set(map.elevatorCenter.x, oy, map.elevatorCenter.z);
+  root.add(cabinDropGroup);
+
+  // Elevator floor steel grate
+  const cabFloor = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(elevW, 0.28, elevD)),
+    mats.diamondPlate,
+  );
+  cabFloor.position.y = -0.14;
+  cabinDropGroup.add(cabFloor);
+
+  // Avoid unused warning for elevFloorCells
+  void elevFloorCells;
+
+  // Open industrial freight cage: solid waist-high kickplates + heavy corner stanchions + open bars above!
+  const kickH = 1.18;
+  const kickGeoSide = trackGeo(new THREE.BoxGeometry(0.14, kickH, elevD));
+  const kickL = new THREE.Mesh(kickGeoSide, mats.steelRusted);
+  kickL.position.set(-elevW / 2 + 0.07, kickH / 2, 0);
+  const kickR = kickL.clone();
+  kickR.position.x = elevW / 2 - 0.07;
+  const kickBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(elevW, kickH, 0.16)), mats.steelRusted);
+  kickBack.position.set(0, kickH / 2, -elevD / 2 + 0.08);
+  cabinDropGroup.add(kickL, kickR, kickBack);
+
+  // Corner steel posts & upper perimeter frame
+  const postGeo = trackGeo(new THREE.BoxGeometry(0.18, elevH, 0.18));
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, mats.steelDark);
+      post.position.set(sx * (elevW / 2 - 0.09), elevH / 2, sz * (elevD / 2 - 0.09));
+      cabinDropGroup.add(post);
+    }
+  }
+  const topSideGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.2, elevD));
+  for (const sx of [-1, 1]) {
+    const beam = new THREE.Mesh(topSideGeo, mats.steelDark);
+    beam.position.set(sx * (elevW / 2 - 0.09), elevH, 0);
+    cabinDropGroup.add(beam);
+  }
+  const topEndGeo = trackGeo(new THREE.BoxGeometry(elevW, 0.2, 0.18));
+  for (const sz of [-1, 1]) {
+    const beam = new THREE.Mesh(topEndGeo, mats.steelDark);
+    beam.position.set(0, elevH, sz * (elevD / 2 - 0.09));
+    cabinDropGroup.add(beam);
+  }
+
+  // Open vertical mesh bars on side & back walls so rushing shaft walls & emergency strips are clearly visible!
+  const cageBarH = elevH - kickH - 0.08;
+  const cageBarGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, cageBarH, 6));
+  const sideBarCount = 7;
+  for (let i = 1; i < sideBarCount; i++) {
+    const bz = -elevD / 2 + (i / sideBarCount) * elevD;
+    for (const sx of [-1, 1]) {
+      const b = new THREE.Mesh(cageBarGeo, mats.steelDark);
+      b.position.set(sx * (elevW / 2 - 0.09), kickH + cageBarH / 2, bz);
+      cabinDropGroup.add(b);
+    }
+  }
+  const backBarCount = 6;
+  for (let i = 1; i < backBarCount; i++) {
+    const bx = -elevW / 2 + (i / backBarCount) * elevW;
+    const b = new THREE.Mesh(cageBarGeo, mats.steelDark);
+    b.position.set(bx, kickH + cageBarH / 2, -elevD / 2 + 0.09);
+    cabinDropGroup.add(b);
+  }
+  const midRailSideGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.09, elevD));
+  for (const sx of [-1, 1]) {
+    const mr = new THREE.Mesh(midRailSideGeo, mats.steelRusted);
+    mr.position.set(sx * (elevW / 2 - 0.09), 2.55, 0);
+    cabinDropGroup.add(mr);
+  }
+  const midRailBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(elevW, 0.09, 0.08)), mats.steelRusted);
+  midRailBack.position.set(0, 2.55, -elevD / 2 + 0.09);
+  cabinDropGroup.add(midRailBack);
+
+  // Open grated skylight roof beams (lets falling sparks & snapping hoist cables read dramatically!)
+  const roofCrossGeo = trackGeo(new THREE.BoxGeometry(elevW, 0.14, 0.14));
+  for (let i = -2; i <= 2; i++) {
+    const rBeam = new THREE.Mesh(roofCrossGeo, mats.steelDark);
+    rBeam.position.set(0, elevH + 0.04, i * (elevD * 0.19));
+    cabinDropGroup.add(rBeam);
+  }
+  const roofLongGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.1, elevD));
+  for (const rx of [-elevW * 0.25, 0, elevW * 0.25]) {
+    const rl = new THREE.Mesh(roofLongGeo, mats.steelRusted);
+    rl.position.set(rx, elevH + 0.05, 0);
+    cabinDropGroup.add(rl);
+  }
+
+  // Safety hazard yellow handrails inside cabin
+  const railGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.035, elevD - 0.6, 8));
+  railGeo.rotateX(Math.PI / 2);
+  const railL = new THREE.Mesh(railGeo, mats.railYellow);
+  railL.position.set(-elevW / 2 + 0.28, 1.08, 0);
+  const railR = railL.clone();
+  railR.position.x = elevW / 2 - 0.28;
+  cabinDropGroup.add(railL, railR);
+
+  // Hoist cables stretching straight up from the central roof girder
+  const elevCableMeshes: THREE.Mesh[] = [];
+  const hoistCableGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 22.0, 8));
+  for (const dx of [-0.55, 0, 0.55]) {
+    const cable = new THREE.Mesh(hoistCableGeo, mats.chrome);
+    cable.position.set(dx, elevH + 11.0, 0);
+    cabinDropGroup.add(cable);
+    elevCableMeshes.push(cable);
+  }
+
+  // Cabin Descend Lever («ПУСК · ВНИЗ −1») mounted on right wall post
+  const leverBase = new THREE.Group();
+  leverBase.position.set(elevW / 2 - 0.34, 1.38, 0.65);
+  const leverBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.56, 0.36)), mats.steelDark);
+  leverBase.add(leverBox);
+  const elevLeverArm = new THREE.Group();
+  const armBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.34, 8)), mats.chrome);
+  armBar.position.set(-0.14, 0.08, 0);
+  armBar.rotation.z = Math.PI * 0.32;
+  const armKnob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.06, 12, 12)), mats.valveRed);
+  armKnob.position.set(-0.28, 0.16, 0);
+  elevLeverArm.add(armBar, armKnob);
+  leverBase.add(elevLeverArm);
+  cabinDropGroup.add(leverBase);
+
+  // Inner sliding steel safety cage grate (encloses cabin front during shaft descent!)
+  const cabCageGroup = new THREE.Group();
+  cabCageGroup.position.set(0, 0, elevD / 2 - 0.14);
+  cabCageGroup.visible = false;
+  const barGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, elevH - 0.25, 6));
+  const barCount = 11;
+  for (let i = 0; i < barCount; i++) {
+    const bx = -elevW / 2 + 0.28 + (i / (barCount - 1)) * (elevW - 0.56);
+    const bar = new THREE.Mesh(barGeo, mats.steelDark);
+    bar.position.set(bx, (elevH - 0.25) / 2 + 0.08, 0);
+    cabCageGroup.add(bar);
+  }
+  const railCrossGeo = trackGeo(new THREE.BoxGeometry(elevW - 0.2, 0.12, 0.08));
+  for (const ry of [0.14, 1.35, 2.55, elevH - 0.12]) {
+    const cross = new THREE.Mesh(railCrossGeo, mats.steelRusted);
+    cross.position.set(0, ry, 0);
+    cabCageGroup.add(cross);
+  }
+  cabinDropGroup.add(cabCageGroup);
+
+  // Live elevator floor indicator LCD panel centered above the front cage header (readable when looking south!)
+  const flCanvas = document.createElement('canvas');
+  flCanvas.width = 256;
+  flCanvas.height = 128;
+  const flCtx = flCanvas.getContext('2d')!;
+  const flTex = trackTex(new THREE.CanvasTexture(flCanvas));
+  flTex.colorSpace = THREE.SRGBColorSpace;
+  const flMat = trackMat(new THREE.MeshBasicMaterial({ map: flTex }));
+  const flPanel = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.44)), flMat);
+  flPanel.position.set(0, 2.98, elevD / 2 - 0.26);
+  flPanel.rotation.y = Math.PI;
+  cabinDropGroup.add(flPanel);
+  const flFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.04, 0.54, 0.1)), mats.steelDark);
+  flFrame.position.set(0, 2.98, elevD / 2 - 0.2);
+  cabinDropGroup.add(flFrame);
+  let lastFloorText = '';
+  const drawFloorPanel = (label: string, alarm: boolean) => {
+    const key = `${label}|${alarm ? 1 : 0}`;
+    if (key === lastFloorText) return;
+    lastFloorText = key;
+    flCtx.fillStyle = alarm ? '#240706' : '#08120c';
+    flCtx.fillRect(0, 0, 256, 128);
+    flCtx.strokeStyle = alarm ? '#ff4433' : '#f0b650';
+    flCtx.lineWidth = 6;
+    flCtx.strokeRect(6, 6, 244, 116);
+    flCtx.fillStyle = alarm ? '#ff6254' : '#ffd57a';
+    flCtx.font = 'bold 62px "IBM Plex Mono", monospace';
+    flCtx.textAlign = 'center';
+    flCtx.textBaseline = 'middle';
+    flCtx.fillText(label, 128, 66);
+    flTex.needsUpdate = true;
+  };
+  drawFloorPanel('+1', false);
+
+  // Overhead cabin floor indicator lamp
+  const elevIndicatorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffc668,
+      emissive: new THREE.Color(0xff9b38),
+      emissiveIntensity: 2.2,
+      roughness: 0.3,
+      metalness: 0.05,
+    }),
+  );
+  const elevBulb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.24, 0.14, 12)), elevIndicatorMat);
+  elevBulb.position.set(0, elevH - 0.08, 0.2);
+  cabinDropGroup.add(elevBulb);
+
+  const elevShaftLight = new THREE.PointLight(0xffb45c, 22, 18, 1.5);
+  elevShaftLight.position.set(0, elevH - 0.5, 0.2);
+  cabinDropGroup.add(elevShaftLight);
+
+  const elevStrobeLight = new THREE.PointLight(0xff2c1a, 0, 22, 1.45);
+  elevStrobeLight.position.set(0, elevH - 0.2, -0.4);
+  cabinDropGroup.add(elevStrobeLight);
+
+  // Falling sparks burst particles pouring through the open roof grate & above cabin!
+  const sparkCount = 120;
+  const sparkPos = new Float32Array(sparkCount * 3);
+  for (let i = 0; i < sparkCount; i++) {
+    sparkPos[i * 3] = (Math.random() - 0.5) * (elevW * 0.78);
+    sparkPos[i * 3 + 1] = 0.6 + Math.random() * 8.2;
+    sparkPos[i * 3 + 2] = (Math.random() - 0.5) * (elevD * 0.78);
+  }
+  const sparkGeo = trackGeo(new THREE.BufferGeometry());
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  const sparkMat = trackMat(
+    new THREE.PointsMaterial({
+      color: 0xffc85c,
+      size: 0.26,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const elevSparkBurst = new THREE.Points(sparkGeo, sparkMat);
+  cabinDropGroup.add(elevSparkBurst);
+
+  // Vertical concrete descent shaft below elevator (only shown during drop cutscene!)
+  const shaftGroup = new THREE.Group();
+  shaftGroup.name = 'prologue_drop_shaft';
+  shaftGroup.position.set(map.elevatorCenter.x, oy, map.elevatorCenter.z);
+  shaftGroup.visible = false;
+  root.add(shaftGroup);
+
+  const shaftH = 60;
+  const shaftMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x262b31,
+      roughness: 0.85,
+      metalness: 0.16,
+      side: THREE.BackSide,
+    }),
+  );
+  const shaftTube = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(elevW + 1.8, shaftH, elevD + 1.8)),
+    shaftMat,
+  );
+  // Top sits flush beneath lobby floor (y = -0.05) so looking south during initial descent sees the real lobby retreating above!
+  shaftTube.position.y = -shaftH / 2 - 0.05;
+  shaftGroup.add(shaftTube);
+
+  // Vertical steel guide rails flanking the cabin so speed reads cleanly
+  const guideRailGeo = trackGeo(new THREE.BoxGeometry(0.18, shaftH, 0.24));
+  for (const sx of [-1, 1]) {
+    const gr = new THREE.Mesh(guideRailGeo, mats.steelDark);
+    gr.position.set(sx * (elevW / 2 + 0.35), -shaftH / 2 - 0.05, 0);
+    shaftGroup.add(gr);
+  }
+
+  // Horizontal steel I-beam rings & dim amber/red emergency strips rushing past during descent!
+  const ringMat = mats.steelRusted;
+  const stripMatAmber = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xff9a3c }),
+  );
+  const stripMatRed = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xe63526 }),
+  );
+  for (let y = -1; y >= -shaftH + 2; y -= 4.2) {
+    const edgeBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(elevW + 1.4, 0.28, 0.3)), ringMat);
+    edgeBack.position.set(0, y, -(elevD + 1.2) / 2);
+    const edgeFront = edgeBack.clone();
+    edgeFront.position.z = (elevD + 1.2) / 2;
+    const edgeL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.3, 0.28, elevD + 1.2)), ringMat);
+    edgeL.position.set(-(elevW + 1.2) / 2, y, 0);
+    const edgeR = edgeL.clone();
+    edgeR.position.x = (elevW + 1.2) / 2;
+    const isDangerZone = y < -20;
+    const strip = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.1, 0.14, 0.14)),
+      isDangerZone ? stripMatRed : stripMatAmber,
+    );
+    strip.position.set(0, y + 0.4, -(elevD + 1.0) / 2);
+    shaftGroup.add(edgeBack, edgeFront, edgeL, edgeR, strip);
+  }
+
+  // --- 5. Sliding Door Builder (Elevator doors & Magnetic Dispatch door) ---
+  const createSlidingDoor = (
+    cx: number,
+    cz: number,
+    width: number,
+    height: number,
+    depth: number,
+    isElevator: boolean,
+  ): PrologueDoorRig => {
+    const pos = map.cellToWorld(cx, cz);
+    const leafW = width / 2;
+    const leafGeo = trackGeo(new THREE.BoxGeometry(leafW - 0.04, height, depth));
+    const leafMat = isElevator ? mats.steelRusted : mats.steelDark;
+    const leftLeaf = new THREE.Mesh(leafGeo, leafMat);
+    const rightLeaf = new THREE.Mesh(leafGeo, leafMat);
+    leftLeaf.position.set(pos.x - leafW / 2, oy + height / 2, pos.z);
+    rightLeaf.position.set(pos.x + leafW / 2, oy + height / 2, pos.z);
+    root.add(leftLeaf, rightLeaf);
+
+    // Hazard stripe trim bar
+    const trimGeo = trackGeo(new THREE.BoxGeometry(leafW - 0.1, 0.22, depth + 0.04));
+    const tL = new THREE.Mesh(trimGeo, mats.hazard);
+    tL.position.set(0, -height / 2 + 0.35, 0);
+    leftLeaf.add(tL);
+    const tR = new THREE.Mesh(trimGeo, mats.hazard);
+    tR.position.set(0, -height / 2 + 0.35, 0);
+    rightLeaf.add(tR);
+
+    // Overhead status beacon
+    const beaconMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xff3b2b,
+        emissive: new THREE.Color(0xdf2a1c),
+        emissiveIntensity: 2.2,
+        roughness: 0.28,
+        metalness: 0.1,
+      }),
+    );
+    const beacon = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.18, 0.18)), beaconMat);
+    beacon.position.set(pos.x, oy + height + 0.2, pos.z + depth * 0.6);
+    root.add(beacon);
+
+    return {
+      leftLeaf,
+      rightLeaf,
+      baseLeftX: leftLeaf.position.x,
+      baseRightX: rightLeaf.position.x,
+      openProgress: 0,
+      beaconMat,
+    };
+  };
+
+  const elevDoorRig = createSlidingDoor(11.5, 10.45, CS * 2.0, 3.35, 0.24, true);
+  const magDoorRig = createSlidingDoor(11.5, 4.0, CS * 2.0, 3.25, 0.24, false);
+
+  // --- 6. Wall-Mounted Keypad «КП-13» beside Freight Elevator (mounted flush on wall (13,10)!) ---
+  const keypadGroup = new THREE.Group();
+  keypadGroup.position.set(map.keypad.x, oy + 1.48, map.keypad.z - 0.175);
+  root.add(keypadGroup);
+
+  const kpHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.66, 0.16)), mats.steelDark);
+  keypadGroup.add(kpHousing);
+
+  const kpCanvas = document.createElement('canvas');
+  kpCanvas.width = 256;
+  kpCanvas.height = 128;
+  const kpCtx = kpCanvas.getContext('2d')!;
+  const kpTex = trackTex(new THREE.CanvasTexture(kpCanvas));
+  kpTex.colorSpace = THREE.SRGBColorSpace;
+  const kpScreenMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: kpTex }),
+  );
+  const kpScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.32, 0.16)), kpScreenMat);
+  kpScreen.position.set(0, 0.17, 0.085);
+  keypadGroup.add(kpScreen);
+
+  const updateKeypadScreen = (text: string, state: 'off' | 'ready' | 'error' | 'unlocked') => {
+    kpCtx.fillStyle = state === 'off' ? '#070908' : state === 'error' ? '#240808' : state === 'unlocked' ? '#062014' : '#081a12';
+    kpCtx.fillRect(0, 0, 256, 128);
+    kpCtx.strokeStyle = state === 'off' ? '#262b2c' : state === 'error' ? '#e83e32' : state === 'unlocked' ? '#58e89a' : '#e0a244';
+    kpCtx.lineWidth = 6;
+    kpCtx.strokeRect(6, 6, 244, 116);
+    kpCtx.fillStyle = state === 'off' ? '#394042' : state === 'error' ? '#ff7066' : state === 'unlocked' ? '#7effb8' : '#ffd27e';
+    kpCtx.font = 'bold 46px "IBM Plex Mono", monospace';
+    kpCtx.textAlign = 'center';
+    kpCtx.textBaseline = 'middle';
+    kpCtx.fillText(text, 128, 66);
+    kpTex.needsUpdate = true;
+  };
+  updateKeypadScreen('OFF', 'off');
+
+  const keypadLedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcc2b20,
+      emissive: new THREE.Color(0x9a1a12),
+      emissiveIntensity: 1.6,
+      roughness: 0.3,
+      metalness: 0.1,
+    }),
+  );
+  const kpLed = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 10, 10)), keypadLedMat);
+  kpLed.position.set(0.14, 0.28, 0.088);
+  keypadGroup.add(kpLed);
+
+  // Decorative 3x4 keypad buttons
+  const btnGeo = trackGeo(new THREE.BoxGeometry(0.065, 0.055, 0.03));
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 3; c++) {
+      const btn = new THREE.Mesh(btnGeo, mats.brass);
+      btn.position.set(-0.085 + c * 0.085, -0.02 - r * 0.072, 0.085);
+      keypadGroup.add(btn);
+    }
+  }
+
+  // --- 7. Dynamic CRT Overlay Screens inside Guard / Archive / Dispatch ---
+  const crtScreens: Array<{ pos: [number, number, number]; rotY: number; tex: THREE.CanvasTexture }> = [
+    {
+      pos: [map.cellToWorld(20.6, 16.5).x - 0.19, oy + 1.24, map.cellToWorld(20.6, 16.5).z],
+      rotY: -Math.PI / 2,
+      tex: trackTex(makeCrtScreenTexture('КПП · КАМЕРА 01', ['СТАТУС: ТРЕВОГА', 'ДВЕРЬ: БЛОК.', 'ЛИФТ: НЕТ ПИТ.'], '#69b88a')),
+    },
+    {
+      pos: [map.cellToWorld(10.2, 1.3).x, oy + 1.25, map.cellToWorld(10.2, 1.3).z + 0.22],
+      rotY: 0.15,
+      tex: trackTex(makeCrtScreenTexture('ЛИФТ №13', ['ТРОС: ИЗНОС 84%', 'ПУЛЬТ: КП-13', 'ЦЕХ: −1 ЭТАЖ'], '#68b8c9')),
+    },
+    {
+      pos: [map.cellToWorld(13.0, 1.3).x, oy + 1.25, map.cellToWorld(13.0, 1.3).z + 0.22],
+      rotY: -0.2,
+      tex: trackTex(makeCrtScreenTexture('СХЕМА СМЕНЫ', ['ГЕН-13: ОЖИДАНИЕ', 'МАГ.ЗАМОК: АВТО', '03:12:41'], '#e6a64e')),
+    },
+  ];
+  for (const s of crtScreens) {
+    const plane = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.42, 0.3)),
+      trackMat(new THREE.MeshBasicMaterial({ map: s.tex, transparent: true, opacity: 0.85 })),
+    );
+    plane.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    plane.rotation.y = s.rotY;
+    root.add(plane);
+  }
+
+  // --- 8. Denis Eerie Silhouette (appears briefly in Dispatch corridor window!) ---
+  const denisSilhouette = new THREE.Group();
+  denisSilhouette.name = 'prologue_denis_silhouette';
+  const silMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0x050506, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  const silBody = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.28, 1.15, 6, 12)), silMat);
+  silBody.position.y = 0.95;
+  const silHead = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.22, 12, 12)), silMat);
+  silHead.position.y = 1.85;
+  const silEyeMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xff3b22, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  const silEyeL = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 8, 8)), silEyeMat);
+  silEyeL.position.set(-0.07, 1.88, 0.19);
+  const silEyeR = silEyeL.clone();
+  silEyeR.position.x = 0.07;
+  denisSilhouette.add(silBody, silHead, silEyeL, silEyeR);
+  const silPos = map.cellToWorld(11.5, 6.1);
+  denisSilhouette.position.set(silPos.x, oy, silPos.z);
+  denisSilhouette.visible = false;
+  root.add(denisSilhouette);
+
+  let denisCloneAttached = false;
+  const attachDenisSilhouette = (denisBody: THREE.Group) => {
+    if (denisCloneAttached) return;
+    denisCloneAttached = true;
+    const cloned = denisBody.clone(true);
+    const lightsToRemove: THREE.Object3D[] = [];
+    cloned.traverse((obj) => {
+      if ((obj as THREE.Light).isLight) {
+        lightsToRemove.push(obj);
+        return;
+      }
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) {
+        m.material = silMat;
+        m.castShadow = false;
+        m.receiveShadow = false;
+      }
+    });
+    for (const l of lightsToRemove) {
+      l.parent?.remove(l);
+    }
+    // Replace primitive placeholder with Denis's real humanoid silhouette keeping red eyes on top
+    silBody.visible = false;
+    silHead.visible = false;
+    denisSilhouette.add(cloned);
+    silEyeL.position.set(-0.075, 1.9, 0.24);
+    silEyeR.position.set(0.075, 1.9, 0.24);
+  };
+
+  // --- 9. Interactive Pickups & Clue Documents ---
+  const clueMeshes = new Map<string, THREE.Group>();
+  for (const clue of map.clues) {
+    const cg = makePaperClueGroup(mats, true);
+    // Elevate slightly onto crate/desk height if sitting beside props, or stand pedestal table
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.75, 0.88, 0.65)), mats.woodDark);
+    ped.position.y = -0.44;
+    cg.add(ped);
+    cg.position.set(clue.x, oy + 0.88, clue.z);
+    cg.rotation.y = clue.rotY;
+    root.add(cg);
+    clueMeshes.set(clue.id, cg);
+  }
+
+  const noteMeshes = new Map<string, THREE.Group>();
+  for (const note of map.notes) {
+    const ng = makePaperClueGroup(mats, false);
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.84, 0.6)), mats.woodDark);
+    ped.position.y = -0.42;
+    ng.add(ped);
+    ng.position.set(note.x, oy + 0.84, note.z);
+    ng.rotation.y = note.rotY;
+    root.add(ng);
+    noteMeshes.set(note.id, ng);
+  }
+
+  const batteryMeshes = new Map<string, THREE.Group>();
+  for (const bat of map.batteries) {
+    const bg = makeBatteryGroup(mats);
+    bg.position.set(bat.x, oy, bat.z);
+    root.add(bg);
+    batteryMeshes.set(bat.id, bg);
+  }
+
+  const tapeMeshes = new Map<string, { group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>();
+  for (const tape of map.tapes) {
+    const tg = makeCassetteGroup(mats);
+    const ped = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.8, 0.56)), mats.woodDark);
+    ped.position.y = -0.4;
+    tg.group.add(ped);
+    tg.group.position.set(tape.x, oy + 0.8, tape.z);
+    root.add(tg.group);
+    tapeMeshes.set(tape.id, tg);
+  }
+
+  const fuelCanMesh = makeFuelCanFallback(mats);
+  fuelCanMesh.position.set(map.fuelCan.x, oy, map.fuelCan.z);
+  root.add(fuelCanMesh);
+
+  const flashlightPickupMesh = makeFlashlightPickupGroup(mats);
+  flashlightPickupMesh.position.set(map.flashlightPickup.x, oy + 0.72, map.flashlightPickup.z);
+  root.add(flashlightPickupMesh);
+
+  const radarPickupMesh = makeRadarPickupGroup(mats);
+  radarPickupMesh.position.set(map.radarPickup.x, oy + 0.84, map.radarPickup.z);
+  root.add(radarPickupMesh);
+
+  // --- 10. Scene Lights (balanced warm/cool, zero shadow-casting bloat) ---
+  const lightRefs: Array<{ light: THREE.PointLight; baseIntensity: number; flicker: boolean; seed: number; kind: string }> = [];
+  const lampShadeGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.08, 0.24));
+  for (const l of map.lights) {
+    const pt = new THREE.PointLight(l.color, l.intensity, l.distance, 1.65);
+    pt.position.set(l.x, oy + l.y - 0.15, l.z);
+    root.add(pt);
+    lightRefs.push({ light: pt, baseIntensity: l.intensity, flicker: Boolean(l.flicker), seed: l.seed, kind: l.kind });
+
+    // Overhead fluorescent tube or caged sodium lamp mesh
+    if (l.kind === 'fluorescent' || l.kind === 'sodium' || l.kind === 'emergency') {
+      const bulbMat = trackMat(
+        new THREE.MeshBasicMaterial({ color: l.color }),
+      );
+      const fixture = new THREE.Mesh(lampShadeGeo, bulbMat);
+      fixture.position.set(l.x, oy + Math.min(WH - 0.08, l.y + 0.18), l.z);
+      root.add(fixture);
+    }
+  }
+
+  // Atmospheric floating dust motes inside the lobby & archive
+  const dustCount = isSoftwareGl ? 90 : 220;
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3] = ox + (2 + Math.random() * 20) * CS;
+    dustPos[i * 3 + 1] = oy + 0.3 + Math.random() * (WH - 0.6);
+    dustPos[i * 3 + 2] = oz + (2 + Math.random() * 19) * CS;
+  }
+  const dustGeo = trackGeo(new THREE.BufferGeometry());
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = trackMat(
+    new THREE.PointsMaterial({
+      color: 0xd8cdb8,
+      size: 0.09,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+      map: mats.softParticleTex,
+    }),
+  );
+  const dustPts = new THREE.Points(dustGeo, dustMat);
+  root.add(dustPts);
+
+  // Warm rising ember motes above the burning barrel stove in Vestibule
+  const stovePos = map.cellToWorld(10.2, 19.3);
+  const emberCount = isSoftwareGl ? 18 : 34;
+  const emberBase = new Float32Array(emberCount * 3);
+  const emberPos = new Float32Array(emberCount * 3);
+  const emberSpeeds = new Float32Array(emberCount);
+  for (let i = 0; i < emberCount; i++) {
+    emberBase[i * 3] = stovePos.x + (Math.random() - 0.5) * 0.42;
+    emberBase[i * 3 + 1] = oy + 0.72 + Math.random() * 1.1;
+    emberBase[i * 3 + 2] = stovePos.z + (Math.random() - 0.5) * 0.42;
+    emberPos[i * 3] = emberBase[i * 3];
+    emberPos[i * 3 + 1] = emberBase[i * 3 + 1];
+    emberPos[i * 3 + 2] = emberBase[i * 3 + 2];
+    emberSpeeds[i] = 0.55 + Math.random() * 0.85;
+  }
+  const emberGeo = trackGeo(new THREE.BufferGeometry());
+  const emberAttr = new THREE.BufferAttribute(emberPos, 3);
+  emberGeo.setAttribute('position', emberAttr);
+  const emberMat = trackMat(
+    new THREE.PointsMaterial({
+      color: 0xff8c32,
+      size: 0.085,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      map: mats.softParticleTex,
+    }),
+  );
+  const stoveEmbers = new THREE.Points(emberGeo, emberMat);
+  root.add(stoveEmbers);
+
+  // --- 11. Async GLTF Asset Hydration ---
+  const modelHolder = new THREE.Group();
+  modelHolder.name = 'prologue_gltf_props';
+  root.add(modelHolder);
+  let modelsApplied = false;
+
+  const applyLoadedModels = (pack: ModelAssetPack) => {
+    if (modelsApplied) return;
+    modelsApplied = true;
+    for (const p of map.props) {
+      const asset = pack.models[p.model];
+      if (!asset) continue;
+      const clone = cloneNormalizedModel(asset, p.scale ?? 1);
+      clone.position.set(p.x, oy + (p.y ?? 0), p.z);
+      clone.rotation.y = p.rotY;
+      modelHolder.add(clone);
+    }
+
+    // Upgrade fuel canister with the crisp real red jerrycan GLTF!
+    const jerryAsset = pack.models.jerrycan;
+    if (jerryAsset) {
+      for (const name of ['fuelFallbackBody', 'fuelFallbackHandle', 'fuelFallbackSpout']) {
+        const old = fuelCanMesh.getObjectByName(name);
+        if (old) old.visible = false;
+      }
+      const realCan = cloneNormalizedModel(jerryAsset, 1.32);
+      fuelCanMesh.add(realCan);
+    }
+  };
+
+  const updateDoorAnim = (rig: PrologueDoorRig, open: boolean, dt: number) => {
+    const target = open ? 1 : 0;
+    rig.openProgress += (target - rig.openProgress) * Math.min(1, dt * 3.8);
+    const shift = rig.openProgress * (CS * 0.92);
+    rig.leftLeaf.position.x = rig.baseLeftX - shift;
+    rig.rightLeaf.position.x = rig.baseRightX + shift;
+    rig.beaconMat.color.setHex(open ? 0x56f098 : 0xff3b2b);
+    rig.beaconMat.emissive.setHex(open ? 0x26b868 : 0xdf2a1c);
+  };
+
+  const updateEffects = (
+    time: number,
+    dt: number,
+    generatorStarted: boolean,
+    elevatorUnlocked: boolean,
+    magDoorOpen: boolean,
+    silhouetteAlpha: number,
+  ) => {
+    // Animate sliding doors & overhead beacons
+    updateDoorAnim(elevDoorRig, elevatorUnlocked, dt);
+    updateDoorAnim(magDoorRig, magDoorOpen, dt);
+
+    // Energize armored floor cable & keypad LED when generator runs
+    if (generatorStarted) {
+      const pulse = 0.65 + 0.35 * Math.sin(time * 4.2);
+      powerCableMat.color.setHex(0x1b4730);
+      powerCableMat.emissive.setHex(elevatorUnlocked ? 0x42e88a : 0xd99b38);
+      powerCableMat.emissiveIntensity = 0.55 + pulse * 0.45;
+      keypadLedMat.color.setHex(elevatorUnlocked ? 0x52f298 : 0xffb647);
+      keypadLedMat.emissive.setHex(elevatorUnlocked ? 0x25b864 : 0xd98020);
+    } else {
+      powerCableMat.color.setHex(0x3b1815);
+      powerCableMat.emissive.setHex(0x9a2018);
+      powerCableMat.emissiveIntensity = 0.25 + 0.15 * Math.sin(time * 2.0);
+      keypadLedMat.color.setHex(0xcc2b20);
+      keypadLedMat.emissive.setHex(0x9a1a12);
+    }
+
+    // Subtle breathing glow halos on uncollected clues & fuel canister
+    const haloPulse = 0.28 + 0.18 * Math.sin(time * 3.1);
+    clueMeshes.forEach((cg) => {
+      if (!cg.visible) return;
+      const halo = cg.getObjectByName('clueHalo') as THREE.Mesh | undefined;
+      if (halo) {
+        (halo.material as THREE.MeshBasicMaterial).opacity = haloPulse;
+        halo.scale.setScalar(0.95 + Math.sin(time * 2.6) * 0.08);
+      }
+    });
+    if (fuelCanMesh.visible) {
+      const fHalo = fuelCanMesh.getObjectByName('fuelHalo') as THREE.Mesh | undefined;
+      if (fHalo) {
+        (fHalo.material as THREE.MeshBasicMaterial).opacity = 0.36 + 0.22 * Math.sin(time * 3.6);
+        fHalo.scale.setScalar(0.92 + Math.sin(time * 2.9) * 0.1);
+      }
+    }
+    if (flashlightPickupMesh.visible) {
+      const flHalo = flashlightPickupMesh.getObjectByName('pickupHalo') as THREE.Mesh | undefined;
+      if (flHalo) {
+        (flHalo.material as THREE.MeshBasicMaterial).opacity = 0.34 + 0.2 * Math.sin(time * 3.3);
+        flHalo.scale.setScalar(0.94 + Math.sin(time * 2.8) * 0.08);
+      }
+    }
+    if (radarPickupMesh.visible) {
+      const rHalo = radarPickupMesh.getObjectByName('pickupHalo') as THREE.Mesh | undefined;
+      if (rHalo) {
+        (rHalo.material as THREE.MeshBasicMaterial).opacity = 0.32 + 0.22 * Math.sin(time * 4.0);
+        rHalo.scale.setScalar(0.94 + Math.sin(time * 3.0) * 0.09);
+      }
+      const rBlip = radarPickupMesh.getObjectByName('radarBlip') as THREE.Mesh | undefined;
+      if (rBlip) {
+        rBlip.visible = Math.sin(time * 5.2) > -0.25;
+      }
+    }
+
+    // Flicker fluorescent/emergency/stove lights atmospherically
+    for (const lr of lightRefs) {
+      const boost = generatorStarted && lr.kind !== 'stove' ? 1.28 : 1.0;
+      if (lr.kind === 'stove') {
+        lr.light.intensity = lr.baseIntensity * 1.22 * (0.88 + Math.sin(time * 7.2 + lr.seed) * 0.12 + Math.sin(time * 13.7) * 0.05);
+      } else if (lr.flicker) {
+        const wave = Math.sin(time * 3.4 + lr.seed * 4.1) * Math.sin(time * 17.3 + lr.seed * 2.7);
+        const drop = wave > 0.86 ? 0.35 : 1.0;
+        lr.light.intensity = lr.baseIntensity * boost * drop;
+      } else {
+        lr.light.intensity = lr.baseIntensity * boost;
+      }
+    }
+
+    // Slow gentle dust drift & rising vestibule stove embers
+    dustPts.position.y = Math.sin(time * 0.24) * 0.16;
+    for (let i = 0; i < emberCount; i++) {
+      const cycle = ((time * emberSpeeds[i] + i * 0.37) % 1.45);
+      emberPos[i * 3] = emberBase[i * 3] + Math.sin(time * 2.4 + i) * 0.07;
+      emberPos[i * 3 + 1] = oy + 0.72 + cycle;
+      emberPos[i * 3 + 2] = emberBase[i * 3 + 2] + Math.cos(time * 2.1 + i * 1.3) * 0.07;
+    }
+    emberAttr.needsUpdate = true;
+
+    // Denis eerie silhouette behind frosted upper gallery glass
+    const showSil = silhouetteAlpha > 0.01;
+    denisSilhouette.visible = showSil;
+    if (showSil) {
+      silMat.opacity = silhouetteAlpha * 0.92;
+      silEyeMat.opacity = silhouetteAlpha * 0.85;
+      denisSilhouette.position.x = silPos.x + Math.sin(time * 0.9) * 0.65;
+    }
+  };
+
+  const setDropState = (
+    cabinOffsetY: number,
+    snapAmt: number,
+    strobe: number,
+    sparkAmt: number,
+    elapsedSec = 0,
+    floorLabel = '+1',
+  ) => {
+    cabinDropGroup.position.y = oy + cabinOffsetY;
+    cabCageGroup.visible = cabinOffsetY < -0.05 || snapAmt > 0.02 || strobe > 0.05;
+    drawFloorPanel(floorLabel, strobe > 0.25 || floorLabel === 'ERR');
+    elevLeverArm.rotation.z = -snapAmt * 0.75;
+    elevStrobeLight.intensity = strobe * 34;
+    elevShaftLight.intensity = Math.max(4.5, 22 * (1 - snapAmt * 0.55));
+    elevIndicatorMat.color.setHex(strobe > 0.3 ? 0xff422e : 0xffc668);
+    elevIndicatorMat.emissive.setHex(strobe > 0.3 ? 0xd42214 : 0xff9b38);
+    sparkMat.opacity = sparkAmt;
+    if (sparkAmt > 0.05) {
+      elevSparkBurst.rotation.y = elapsedSec * 1.8;
+      // Continuous downward shower through the open skylight roof
+      elevSparkBurst.position.y = -((elapsedSec * 5.2) % 3.6);
+    } else {
+      elevSparkBurst.position.y = 0;
+    }
+    elevCableMeshes.forEach((c, idx) => {
+      c.position.x =
+        -0.55 + idx * 0.55 + (snapAmt > 0.02 ? Math.sin(elapsedSec * 42 + idx * 1.9) * 0.16 * snapAmt : 0);
+      c.visible = snapAmt < 0.88;
+    });
+  };
+
+  const dispose = () => {
+    ownedGeos.forEach((g) => g.dispose());
+    ownedMats.forEach((m) => m.dispose());
+    ownedTexs.forEach((t) => t.dispose());
+  };
+
+  return {
+    root,
+    cabinDropGroup,
+    shaftGroup,
+    denisSilhouette,
+    clueMeshes,
+    noteMeshes,
+    batteryMeshes,
+    tapeMeshes,
+    fuelCanMesh,
+    flashlightPickupMesh,
+    radarPickupMesh,
+    keypadLedMat,
+    powerCableMat,
+    elevDoorRig,
+    magDoorRig,
+    elevLeverArm,
+    elevIndicatorMat,
+    elevCableMeshes,
+    elevShaftLight,
+    elevStrobeLight,
+    elevSparkBurst,
+    attachDenisSilhouette,
+    setOuterDoorClose,
+    applyLoadedModels,
+    updateKeypadScreen,
+    updateEffects,
+    setDropState,
+    dispose,
+  };
+}

@@ -3187,6 +3187,105 @@ export function buildFactoryScene(
     chute.add(dropShaft);
 
     root.add(chute);
+
+    // Crashed freight elevator wreckage scattered on the Main Hall floor beneath the blown hatch
+    const wreck = new THREE.Group();
+    wreck.name = 'elevator_wreck_debris';
+    wreck.position.set(dropPos.x, 0, dropPos.z);
+
+    // Twisted dark steel I-beam frame lying across the drop impact zone
+    const bentBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.1, 0.16, 0.18)), mats.steelDark);
+    bentBeam.position.set(-0.35, 0.08, -0.58);
+    bentBeam.rotation.set(0.06, 0.38, -0.09);
+    wreck.add(bentBeam);
+
+    // Bent diamond-plate cage grate slab crumpled at an angle
+    const grateSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.09, 1.35)), mats.diamondPlate);
+    grateSlab.position.set(0.82, 0.19, -0.45);
+    grateSlab.rotation.set(0.24, -0.52, -0.18);
+    wreck.add(grateSlab);
+
+    // Broken cage vertical bar rack leaning beside the crumpled slab
+    const cageRack = new THREE.Group();
+    cageRack.position.set(-1.18, 0.04, -0.12);
+    cageRack.rotation.set(-0.14, 0.62, 0.18);
+    const barFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.28, 0.07, 0.07)), mats.steelRusted);
+    barFrame.position.set(0, 0.05, -0.45);
+    cageRack.add(barFrame);
+    const barFrame2 = barFrame.clone();
+    barFrame2.position.z = 0.45;
+    cageRack.add(barFrame2);
+    const wreckBarGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.92, 6));
+    wreckBarGeo.rotateX(Math.PI / 2);
+    for (let i = -2; i <= 2; i++) {
+      const wb = new THREE.Mesh(wreckBarGeo, mats.steelDark);
+      wb.position.set(i * 0.25, 0.05, 0);
+      cageRack.add(wb);
+    }
+    wreck.add(cageRack);
+
+    // Cracked yellow safety handrail snapped off the cage wall
+    const railPiece1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 1.45, 8)), mats.railYellow);
+    railPiece1.position.set(-0.75, 0.055, 0.36);
+    railPiece1.rotation.set(0, 0.42, Math.PI / 2 - 0.06);
+    wreck.add(railPiece1);
+    const railPiece2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.85, 8)), mats.railYellow);
+    railPiece2.position.set(1.12, 0.05, 0.48);
+    railPiece2.rotation.set(0.04, -0.88, Math.PI / 2);
+    wreck.add(railPiece2);
+
+    // Three snapped coiled steel hoist cables spilling down from the hatch & across the concrete floor
+    const cableConfigs: Array<THREE.Vector3[]> = [
+      [
+        new THREE.Vector3(-0.55, 0.06, -0.95),
+        new THREE.Vector3(-0.18, 0.09, -0.22),
+        new THREE.Vector3(0.42, 0.07, 0.14),
+        new THREE.Vector3(0.75, 0.1, -0.18),
+        new THREE.Vector3(0.32, 0.06, -0.64),
+      ],
+      [
+        new THREE.Vector3(0.62, 0.06, -1.12),
+        new THREE.Vector3(1.22, 0.1, -0.65),
+        new THREE.Vector3(1.48, 0.07, 0.02),
+        new THREE.Vector3(0.95, 0.06, 0.44),
+      ],
+      [
+        new THREE.Vector3(-1.35, 0.05, -0.78),
+        new THREE.Vector3(-1.62, 0.08, -0.15),
+        new THREE.Vector3(-1.12, 0.07, 0.48),
+        new THREE.Vector3(-0.45, 0.05, 0.62),
+      ],
+    ];
+    for (const pts of cableConfigs) {
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.45);
+      const cableMesh = new THREE.Mesh(
+        trackGeo(new THREE.TubeGeometry(curve, 24, 0.038, 7, false)),
+        chromeMat,
+      );
+      wreck.add(cableMesh);
+    }
+
+    // Scattered cracked concrete chunks & scorched floor dust ring
+    const chunkGeo = trackGeo(new THREE.DodecahedronGeometry(0.18, 0));
+    const chunkOffsets: Array<[number, number, number]> = [
+      [-1.55, -0.92, 1.1],
+      [-0.85, -1.25, 0.85],
+      [0.25, -1.32, 1.2],
+      [1.42, -1.05, 0.95],
+      [1.68, -0.22, 0.78],
+      [-1.82, 0.24, 0.9],
+      [0.12, 0.56, 0.7],
+      [1.36, 0.72, 0.82],
+    ];
+    for (const [cx, cz, s] of chunkOffsets) {
+      const ch = new THREE.Mesh(chunkGeo, mats.wallConcrete);
+      ch.position.set(cx, 0.08 * s, cz);
+      ch.rotation.set(cx * 1.4, cz * 1.8, s);
+      ch.scale.set(s * 1.2, s * 0.58, s * 0.95);
+      wreck.add(ch);
+    }
+
+    root.add(wreck);
   }
 
   // --- INDUSTRIAL HORROR CORPSES, CNC OPERATOR & SKELETONS ---

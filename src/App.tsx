@@ -189,7 +189,7 @@ export default function App() {
             if (params.get('autostart') === '1') {
               setHideLoader(true);
               hideTimer = window.setTimeout(() => {
-                if (!cancelled) engineRef.current?.startNewGame(false);
+                if (!cancelled) engineRef.current?.startNewGame(false, true);
               }, 40);
               return;
             }
@@ -233,7 +233,7 @@ export default function App() {
     transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
     transitionTimersRef.current = [];
 
-    setTransitionLabel(withCutscene ? '24 октября 2007 · 03:17' : 'Завод №13 · Начало смены');
+    setTransitionLabel(withCutscene ? '24 октября 2007 · 03:11' : 'Завод №13 · Начало смены');
     setTransitionActive(true);
     // Yield a frame so the curtain mounts at opacity 0 and then smoothly fades to black
     requestAnimationFrame(() => {
@@ -377,6 +377,10 @@ export default function App() {
         onExitCctv={() => engineRef.current?.exitCctv()}
         onToggleMap={() => engineRef.current?.toggleMapExpanded()}
         mapGrid={engineRef.current?.getMapGridForUi() ?? null}
+        onKeypadDigit={(digit) => engineRef.current?.pressKeypadDigit(digit)}
+        onKeypadClear={() => engineRef.current?.clearKeypad()}
+        onKeypadSubmit={() => engineRef.current?.submitKeypad()}
+        onKeypadClose={() => engineRef.current?.closeKeypad()}
       />
 
       {/* Touch joystick and action buttons (mobile / tablet devices) */}

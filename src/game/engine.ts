@@ -64,16 +64,18 @@ import {
 } from './constants';
 import {
   BOSS_KILL_DURATION,
-  CUTSCENE_DURATION,
   DESCENT_DURATION,
+  ELEVATOR_DROP_DURATION,
   GATE_ESCAPE_DURATION,
   OVERLOAD_DURATION,
+  PROLOGUE_CUTSCENE_DURATION,
   TRANSFORM_DURATION,
   evaluateBossKillCutscene,
   evaluateDescentCutscene,
+  evaluateElevatorDropCutscene,
   evaluateGateEscapeCutscene,
-  evaluateIntroCutscene,
   evaluateOverloadCutscene,
+  evaluatePrologueOpeningCutscene,
   evaluateTransformCutscene,
 } from './cutscene';
 import {
@@ -133,6 +135,8 @@ import {
 import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
 import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials';
 import { loadFactoryModels, type ModelAssetPack } from './modelLibrary';
+import { createPrologueMap, type PrologueMapData } from './prologueMap';
+import { buildPrologueScene, type BuiltPrologueScene } from './prologueScene';
 import {
   createSharedBoltAssets,
   createSparkTexture,
@@ -409,18 +413,40 @@ export class FactoryGameEngine {
 
   // Game State
   private phase: GamePhase = 'menu';
+  private pausedFromPhase: 'playing' | 'prologue' = 'playing';
+  private prologueMap!: PrologueMapData;
+  private prologueScene!: BuiltPrologueScene;
+  private prologueTime = 0;
+  private elevatorDropTime = 0;
+  private prologueFuelCollected = false;
+  private prologueGeneratorStarted = false;
+  private prologueElevatorUnlocked = false;
+  private prologueKeypadOpen = false;
+  private prologueKeypadInput = '';
+  private prologueKeypadError = false;
+  private prologueKeypadSuccess = false;
+  private prologueKeypadErrorTimer = 0;
+  private prologueKeypadSuccessTimer = 0;
+  private prologueDoorSlamPlayed = false;
+  private prologueShaftScarePlayed = false;
+  private prologueShaftGroanPlayed = false;
+  private prologueSparkPlayed = false;
+  private prologueCableSnapPlayed = false;
+  private prologueDropImpactPlayed = false;
+  private prologueDropWakePlayed = false;
+  private prologueDropDenisVoicePlayed = false;
+  private prologueSilhouetteTimer = 0;
+  private prologueHasFlashlight = false;
+  private prologueHasRadar = false;
+  private prologueFlPickupAnim = 0;
+  private prologueRadarPickupAnim = 0;
+  private prologueTensionTimer = 18;
+  private prologueNoteReadIds = new Set<string>();
+  private prologueTapesPlayed = 0;
   private simTime = 0;
   private elapsedSeconds = 0;
-  private cutsceneTime = 0;
   private transformTime = 0;
   private transformTriggered = false;
-  private trenchGroanPlayed = false;
-  private trenchCollapsePlayed = false;
-  private trenchImpactPlayed = false;
-  private wakeGroanPlayed = false;
-  private ladderClimbPlayed = false;
-  private ladderClimbSecondPlayed = false;
-  private introDenisVoicePlayed = false;
   private introVoiceStage: 0 | 1 | 2 = 0;
   private exhaustedGroanCooldown = 0;
   private lastCutsceneFrame: CutsceneFrame | null = null;
@@ -844,6 +870,10 @@ export class FactoryGameEngine {
     this.scene.add(this.factory.root);
     this.chaseRig = buildChaseTunnel(this.mats);
     this.scene.add(this.chaseRig.root);
+    this.prologueMap = createPrologueMap();
+    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl);
+    this.prologueScene.root.visible = false;
+    this.scene.add(this.prologueScene.root);
 
     this.onProgressCb?.(66, 'Подготовка персонажей и освещения...');
     await yieldPaint();
@@ -874,6 +904,10 @@ export class FactoryGameEngine {
     this.scene.add(this.factory.root);
     this.chaseRig = buildChaseTunnel(this.mats);
     this.scene.add(this.chaseRig.root);
+    this.prologueMap = createPrologueMap();
+    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl);
+    this.prologueScene.root.visible = false;
+    this.scene.add(this.prologueScene.root);
     this.initActorsAndRig();
   }
 
@@ -886,6 +920,7 @@ export class FactoryGameEngine {
       }
       this.loadedModels = pack;
       this.factory.applyLoadedModels(pack);
+      this.prologueScene?.applyLoadedModels(pack);
       // Immediately cull far-off GLTF props BEFORE next render so unseen East Wing textures don't hitch mid-cutscene!
       this.cullFactoryProps(this.camera.position.x, this.camera.position.z);
       this.cullAccum = 0;
@@ -893,11 +928,13 @@ export class FactoryGameEngine {
 
     this.denis = createDenisModel(this.mats.contactShadowTex);
     this.scene.add(this.denis.root);
+    this.prologueScene?.attachDenisSilhouette(this.denis.body);
 
-    // Visible first-person body of Саня (torso, belt, walking boots, swinging left arm + held flashlight)
+    // Visible first-person body of Саня (torso, belt, walking boots, swinging left arm + held flashlight + carried fuel can)
     this.playerBody = createPlayerBody();
     this.scene.add(this.playerBody.root);
     this.camera.add(this.playerBody.handGroup);
+    this.camera.add(this.playerBody.fuelCanGroup);
 
     // Stream uploaded Mixamo-rigged Sanya GLTF body asynchronously (zero boot stall!)
     void loadSanyaModel().then((sanyaScene) => {
@@ -1140,7 +1177,7 @@ export class FactoryGameEngine {
   }
 
   private applyDynamicResolution(rawDt: number) {
-    if (this.isSoftwareGl || (this.phase !== 'playing' && this.phase !== 'cutscene')) return;
+    if (this.isSoftwareGl || this.phase !== 'playing') return;
     // Ignore isolated spike frames so shader/gc hitches never trigger expensive FBO reallocations
     if (rawDt > 0.25) return;
     this.drsSampleAccum += rawDt;
@@ -1240,16 +1277,8 @@ export class FactoryGameEngine {
     this.elapsedSeconds = 0;
     this.cachedRouteKey = '';
     this.cachedRouteCells = [];
-    this.cutsceneTime = 0;
     this.transformTime = 0;
     this.transformTriggered = false;
-    this.trenchGroanPlayed = false;
-    this.trenchCollapsePlayed = false;
-    this.trenchImpactPlayed = false;
-    this.wakeGroanPlayed = false;
-    this.ladderClimbPlayed = false;
-    this.ladderClimbSecondPlayed = false;
-    this.introDenisVoicePlayed = false;
     this.introVoiceStage = 0;
     this.exhaustedGroanCooldown = 0;
     this.audio.stopTapeVoice();
@@ -1500,6 +1529,11 @@ export class FactoryGameEngine {
     this.hemiLight.intensity = 0.14 + this.getEasyAmbientBoost() * 0.6;
     this.hemiLight.color.setHex(0x3f3020);
     this.factory.setTrenchBreak(1.0);
+    this.pausedFromPhase = 'playing';
+    this.resetPrologueState();
+    this.factory.root.visible = true;
+    if (this.chaseRig) this.chaseRig.root.visible = true;
+    if (this.prologueScene) this.prologueScene.root.visible = false;
 
     // Reset collectibles, cassettes & props
     this.map.fuses.forEach((f) => {
@@ -1583,12 +1617,21 @@ export class FactoryGameEngine {
     }
   }
 
+  private static readonly PROLOGUE_SAVE_KEY = 'zavod13_prologue_save_v1';
+
   private checkSavedRunExists(): boolean {
     try {
       const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-      if (!raw) return false;
-      const parsed = JSON.parse(raw) as { v?: number };
-      return parsed?.v === 1;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { v?: number };
+        if (parsed?.v === 1) return true;
+      }
+      const pRaw = localStorage.getItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
+      if (pRaw) {
+        const parsed = JSON.parse(pRaw) as { v?: number };
+        if (parsed?.v === 1) return true;
+      }
+      return false;
     } catch {
       return false;
     }
@@ -1602,8 +1645,37 @@ export class FactoryGameEngine {
     this.hasSaveFlag = false;
     try {
       localStorage.removeItem(SAVE_STORAGE_KEY);
+      localStorage.removeItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
     } catch {
       // ignore
+    }
+  }
+
+  private savePrologueProgress(): boolean {
+    if (this.devMode || this.getChallenges().ironman || !this.prologueMap) return false;
+    try {
+      const payload = {
+        v: 1,
+        savedAt: Date.now(),
+        playerX: this.playerX,
+        playerZ: this.playerZ,
+        yaw: this.yaw,
+        battery: Math.round(this.battery),
+        hasFlashlight: this.prologueHasFlashlight,
+        hasRadar: this.prologueHasRadar,
+        fuelCollected: this.prologueFuelCollected,
+        generatorStarted: this.prologueGeneratorStarted,
+        elevatorUnlocked: this.prologueElevatorUnlocked,
+        cluesFound: this.prologueMap.clues.filter((c) => c.found).map((c) => c.id),
+        notesRead: Array.from(this.prologueNoteReadIds),
+        batteriesCollected: this.prologueMap.batteries.filter((b) => b.collected).map((b) => b.id),
+        tapesPlayed: this.prologueMap.tapes.filter((t) => t.played).map((t) => t.id),
+      };
+      localStorage.setItem(FactoryGameEngine.PROLOGUE_SAVE_KEY, JSON.stringify(payload));
+      this.hasSaveFlag = true;
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1774,6 +1846,97 @@ export class FactoryGameEngine {
       data = null;
     }
     if (!data || data.v !== 1) {
+      // Fallback: restore saved Prologue checkpoint if present
+      let pData: {
+        v?: number;
+        playerX?: number;
+        playerZ?: number;
+        yaw?: number;
+        battery?: number;
+        hasFlashlight?: boolean;
+        hasRadar?: boolean;
+        fuelCollected?: boolean;
+        generatorStarted?: boolean;
+        elevatorUnlocked?: boolean;
+        cluesFound?: string[];
+        notesRead?: string[];
+        batteriesCollected?: string[];
+        tapesPlayed?: string[];
+      } | null = null;
+      try {
+        const pRaw = localStorage.getItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
+        if (pRaw) pData = JSON.parse(pRaw);
+      } catch {
+        pData = null;
+      }
+      if (pData && pData.v === 1) {
+        this.resetWorldState();
+        this.keys.clear();
+        this.prologueHasFlashlight = Boolean(pData.hasFlashlight);
+        this.prologueHasRadar = Boolean(pData.hasRadar);
+        this.prologueMap.flashlightPickup.collected = this.prologueHasFlashlight;
+        this.prologueMap.radarPickup.collected = this.prologueHasRadar;
+        this.prologueScene.flashlightPickupMesh.visible = !this.prologueHasFlashlight;
+        this.prologueScene.radarPickupMesh.visible = !this.prologueHasRadar;
+        this.prologueFuelCollected = Boolean(pData.fuelCollected);
+        this.prologueMap.fuelCan.collected = this.prologueFuelCollected;
+        this.prologueScene.fuelCanMesh.visible = !this.prologueFuelCollected && !pData.generatorStarted;
+        this.prologueGeneratorStarted = Boolean(pData.generatorStarted);
+        this.prologueElevatorUnlocked = Boolean(pData.elevatorUnlocked);
+        if (this.prologueGeneratorStarted) {
+          this.prologueMap.setDoorOpen('mag_door', true);
+          this.prologueScene.updateKeypadScreen(this.prologueElevatorUnlocked ? 'OPEN' : '----', this.prologueElevatorUnlocked ? 'unlocked' : 'ready');
+        }
+        if (this.prologueElevatorUnlocked) {
+          this.prologueMap.setDoorOpen('elevator_door', true);
+        }
+        const clueSet = new Set(pData.cluesFound ?? []);
+        this.prologueMap.clues.forEach((c) => {
+          if (clueSet.has(c.id)) {
+            c.found = true;
+            const halo = this.prologueScene.clueMeshes.get(c.id)?.getObjectByName('clueHalo');
+            if (halo) halo.visible = false;
+          }
+        });
+        const noteSet = new Set(pData.notesRead ?? []);
+        this.prologueNoteReadIds = noteSet;
+        this.prologueMap.notes.forEach((n) => {
+          if (noteSet.has(n.id)) n.read = true;
+        });
+        const batSet = new Set(pData.batteriesCollected ?? []);
+        this.prologueMap.batteries.forEach((b) => {
+          if (batSet.has(b.id)) {
+            b.collected = true;
+            const bm = this.prologueScene.batteryMeshes.get(b.id);
+            if (bm) bm.visible = false;
+          }
+        });
+        const tapeSet = new Set(pData.tapesPlayed ?? []);
+        this.prologueTapesPlayed = 0;
+        this.prologueMap.tapes.forEach((t) => {
+          if (tapeSet.has(t.id)) {
+            t.played = true;
+            this.prologueTapesPlayed++;
+            const rig = this.prologueScene.tapeMeshes.get(t.id);
+            if (rig) {
+              rig.ledMat.color.setHex(0x69b88a);
+              rig.ledMat.emissive.setHex(0x3ba86b);
+            }
+          }
+        });
+        this.enterPrologueGameplay(true);
+        if (typeof pData.playerX === 'number' && typeof pData.playerZ === 'number') {
+          this.playerX = pData.playerX;
+          this.playerZ = pData.playerZ;
+        }
+        if (typeof pData.yaw === 'number') this.yaw = pData.yaw;
+        if (typeof pData.battery === 'number') this.battery = THREE.MathUtils.clamp(pData.battery, 10, 100);
+        this.camera.position.set(this.playerX, this.prologueMap.origin.y + this.playerEyeY, this.playerZ);
+        this.camera.rotation.set(this.pitch, this.yaw, 0);
+        this.showSubtitle('Завод', 'Загружено сохранение: Пролог (Проходная Завода №13).');
+        this.emitHud();
+        return;
+      }
       this.startNewGame(false);
       return;
     }
@@ -2058,21 +2221,533 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
-  public startNewGame(withCutscene = true) {
+  public startNewGame(withCutscene = true, skipPrologue = false) {
     this.audio.unlock();
     this.clearSavedRun();
     this.resetWorldState();
     this.keys.clear();
-    if (withCutscene) {
-      this.phase = 'cutscene';
-      this.cutsceneTime = 0;
+    if (skipPrologue) {
+      this.phase = 'playing';
+      this.factory.root.visible = true;
+      if (this.chaseRig) this.chaseRig.root.visible = true;
+      this.prologueScene.root.visible = false;
+      this.factory.setTrenchBreak(1);
+      this.flashlightOn = true;
+      this.radarEquipped = !this.getChallenges().noRadar;
+      this.playerBody.fuelCanGroup.visible = false;
+      this.requestPointerLockSafe();
+    } else if (withCutscene) {
+      this.phase = 'prologue_cutscene';
+      this.prologueTime = 0;
+      this.prologueDoorSlamPlayed = false;
+      this.playerX = this.prologueMap.spawnX;
+      this.playerZ = this.prologueMap.spawnZ;
+      this.factory.root.visible = false;
+      if (this.chaseRig) this.chaseRig.root.visible = false;
+      this.denis.root.visible = false;
+      this.prologueScene.root.visible = true;
+      this.prologueScene.shaftGroup.visible = false;
+      this.prologueScene.setOuterDoorClose(0);
+      this.prologueScene.setDropState(0, 0, 0, 0);
       this.factory.setTrenchBreak(0);
     } else {
-      this.phase = 'playing';
-      this.factory.setTrenchBreak(1);
+      this.enterPrologueGameplay();
+    }
+    this.emitHud();
+  }
+
+  private resetPrologueState() {
+    if (!this.prologueMap || !this.prologueScene) return;
+    this.prologueMap.resetDynamicState();
+    this.prologueTime = 0;
+    this.elevatorDropTime = 0;
+    this.prologueFuelCollected = false;
+    this.prologueGeneratorStarted = false;
+    this.prologueElevatorUnlocked = false;
+    this.prologueKeypadOpen = false;
+    this.prologueKeypadInput = '';
+    this.prologueKeypadError = false;
+    this.prologueKeypadSuccess = false;
+    this.prologueKeypadErrorTimer = 0;
+    this.prologueKeypadSuccessTimer = 0;
+    this.prologueDoorSlamPlayed = false;
+    this.prologueShaftScarePlayed = false;
+    this.prologueShaftGroanPlayed = false;
+    this.prologueSparkPlayed = false;
+    this.prologueCableSnapPlayed = false;
+    this.prologueDropImpactPlayed = false;
+    this.prologueDropWakePlayed = false;
+    this.prologueDropDenisVoicePlayed = false;
+    this.prologueSilhouetteTimer = 0;
+    this.prologueHasFlashlight = false;
+    this.prologueHasRadar = false;
+    this.prologueFlPickupAnim = 0;
+    this.prologueRadarPickupAnim = 0;
+    this.prologueTensionTimer = 18;
+    this.prologueNoteReadIds.clear();
+    this.prologueTapesPlayed = 0;
+    this.prologueScene.clueMeshes.forEach((m) => {
+      m.visible = true;
+      const halo = m.getObjectByName('clueHalo');
+      if (halo) halo.visible = true;
+    });
+    this.prologueScene.noteMeshes.forEach((m) => {
+      m.visible = true;
+    });
+    this.prologueScene.batteryMeshes.forEach((m) => {
+      m.visible = true;
+    });
+    this.prologueScene.tapeMeshes.forEach((t) => {
+      t.ledMat.color.setHex(0xff3b2c);
+      t.ledMat.emissive.setHex(0xdf3022);
+    });
+    this.prologueScene.fuelCanMesh.visible = true;
+    this.prologueScene.flashlightPickupMesh.visible = true;
+    this.prologueScene.radarPickupMesh.visible = true;
+    this.prologueScene.setOuterDoorClose(1);
+    this.prologueScene.shaftGroup.visible = false;
+    this.prologueScene.elevDoorRig.openProgress = 0;
+    this.prologueScene.magDoorRig.openProgress = 0;
+    this.prologueScene.updateKeypadScreen('OFF', 'off');
+    this.prologueScene.setDropState(0, 0, 0, 0);
+  }
+
+  private enterPrologueGameplay(fromSave = false) {
+    this.phase = 'prologue';
+    this.pausedFromPhase = 'prologue';
+    this.factory.root.visible = false;
+    if (this.chaseRig) this.chaseRig.root.visible = false;
+    this.denis.root.visible = false;
+    this.prologueScene.root.visible = true;
+    this.prologueScene.shaftGroup.visible = false;
+    this.prologueScene.setOuterDoorClose(1);
+    this.prologueScene.setDropState(0, 0, 0, 0);
+    this.playerX = this.prologueMap.spawnX;
+    this.playerZ = this.prologueMap.spawnZ;
+    this.playerEyeY = PLAYER_EYE_STAND;
+    this.yaw = this.prologueMap.spawnYaw;
+    this.pitch = 0;
+    this.crouching = false;
+    this.sprinting = false;
+    this.sprintToggled = false;
+    this.flashLagX = 0;
+    this.flashLagY = 0;
+    if (!fromSave) {
+      this.prologueHasFlashlight = false;
+      this.prologueHasRadar = false;
+      this.flashlightOn = false;
+      this.radarEquipped = false;
+      this.battery = 100;
+    } else {
+      this.flashlightOn = this.prologueHasFlashlight;
+      this.radarEquipped = this.prologueHasRadar && !this.getChallenges().noRadar;
+    }
+    this.flashlightBounce.intensity = this.flashlightOn ? 3.1 : 0.12;
+    this.stamina = 100;
+    this.camera.position.set(this.playerX, this.prologueMap.origin.y + this.playerEyeY, this.playerZ);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    this.camera.fov = this.settings.fov ?? 72;
+    this.camera.updateProjectionMatrix();
+    if (!fromSave) {
+      this.showSubtitle('Завод', 'Темно... Забери фонарь на ящике у печки справа и осмотри проходную.');
+    }
+    this.requestPointerLockSafe();
+    this.emitHud();
+  }
+
+  private startElevatorDropCutscene() {
+    this.phase = 'elevator_drop_cutscene';
+    this.elevatorDropTime = 0;
+    this.prologueShaftGroanPlayed = false;
+    this.prologueSparkPlayed = false;
+    this.prologueCableSnapPlayed = false;
+    this.prologueDropImpactPlayed = false;
+    this.prologueDropWakePlayed = false;
+    this.prologueDropDenisVoicePlayed = false;
+    this.introVoiceStage = 0;
+    this.prologueKeypadOpen = false;
+    this.activeNote = null;
+    this.keys.clear();
+    this.audio.stopPlayerFootsteps();
+    this.exitPointerLockSafe();
+    // Lock elevator doors visually behind Sanya during descent
+    this.prologueMap.setDoorOpen('elevator_door', false);
+    this.prologueScene.elevDoorRig.openProgress = 0;
+    this.prologueScene.shaftGroup.visible = true;
+    this.audio.playElevatorStart();
+    this.emitHud();
+  }
+
+  private finishElevatorDropToFactory() {
+    this.audio.stopCharacterVoice();
+    this.lastCutsceneFrame = null;
+    this.phase = 'playing';
+    this.pausedFromPhase = 'playing';
+    this.prologueScene.root.visible = false;
+    this.prologueScene.shaftGroup.visible = false;
+    this.factory.root.visible = true;
+    if (this.chaseRig) this.chaseRig.root.visible = true;
+    this.factory.setTrenchBreak(1);
+    this.factory.emberParticles.visible = true;
+    // Guarantee player enters Main Hall with core gear ready
+    this.prologueHasFlashlight = true;
+    this.prologueHasRadar = true;
+    this.flashlightOn = true;
+    this.battery = Math.max(this.battery, 65);
+    this.radarEquipped = !this.getChallenges().noRadar;
+    try {
+      localStorage.removeItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
+    } catch {
+      // ignore
+    }
+    this.playerX = this.map.spawnX;
+    this.playerZ = this.map.spawnZ;
+    this.playerEyeY = PLAYER_EYE_STAND;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.denisX = this.map.denisSpawnX;
+    this.denisZ = this.map.denisSpawnZ;
+    this.denis.root.visible = true;
+    this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.camera.position.set(this.playerX, this.playerEyeY, this.playerZ);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (Math.abs(this.camera.fov - (this.settings.fov ?? 72)) > 0.1) {
+      this.camera.fov = this.settings.fov ?? 72;
+      this.camera.updateProjectionMatrix();
+    }
+    this.cullFactoryProps(this.playerX, this.playerZ);
+    this.cullAccum = 0;
+    this.shadowRedrawAccum = 0;
+    this.showSubtitle('Денчик', 'Ох, Саня... Знал бы ты, что с прошлым слесарем тут случилось.');
+    this.requestPointerLockSafe();
+    this.emitHud();
+  }
+
+  // --- PROLOGUE KEYPAD PUBLIC API ---
+  public pressKeypadDigit(digit: string) {
+    if (this.phase !== 'prologue' || !this.prologueKeypadOpen || this.prologueKeypadSuccess) return;
+    if (!/^\d$/.test(digit)) return;
+    this.audio.unlock();
+    this.prologueKeypadError = false;
+    if (this.prologueKeypadInput.length >= 4) return;
+    this.prologueKeypadInput += digit;
+    this.audio.playKeypadBeep(Number(digit));
+    this.prologueScene.updateKeypadScreen(this.prologueKeypadInput.padEnd(4, '_'), 'ready');
+    this.emitHud();
+  }
+
+  public clearKeypad() {
+    if (this.phase !== 'prologue' || !this.prologueKeypadOpen || this.prologueKeypadSuccess) return;
+    this.audio.unlock();
+    this.prologueKeypadError = false;
+    this.prologueKeypadInput = this.prologueKeypadInput.slice(0, -1);
+    this.audio.playKeypadBeep();
+    this.prologueScene.updateKeypadScreen(
+      this.prologueKeypadInput.length ? this.prologueKeypadInput.padEnd(4, '_') : '----',
+      'ready',
+    );
+    this.emitHud();
+  }
+
+  public submitKeypad() {
+    if (this.phase !== 'prologue' || !this.prologueKeypadOpen || this.prologueKeypadSuccess) return;
+    this.audio.unlock();
+    if (this.prologueKeypadInput === this.prologueMap.pinCode) {
+      this.prologueKeypadSuccess = true;
+      this.prologueKeypadError = false;
+      this.prologueKeypadSuccessTimer = 1.1;
+      this.prologueElevatorUnlocked = true;
+      this.prologueMap.setDoorOpen('elevator_door', true);
+      this.prologueScene.updateKeypadScreen('OPEN', 'unlocked');
+      this.audio.playKeypadResult(true);
+      this.showSubtitle('Завод', 'Код принят! Двери грузового лифта №13 открываются — зайди внутрь и потяни рычаг спуска.');
+    } else {
+      this.prologueKeypadError = true;
+      this.prologueKeypadErrorTimer = 1.1;
+      this.prologueKeypadInput = '';
+      this.prologueScene.updateKeypadScreen('ERR!', 'error');
+      this.audio.playKeypadResult(false);
+    }
+    this.emitHud();
+  }
+
+  public closeKeypad() {
+    if (!this.prologueKeypadOpen) return;
+    this.prologueKeypadOpen = false;
+    this.prologueKeypadError = false;
+    if (this.phase === 'prologue') {
       this.requestPointerLockSafe();
     }
     this.emitHud();
+  }
+
+  private findPrologueInteractable(): { kind: string; id: string; prompt: string } | null {
+    const px = this.playerX;
+    const pz = this.playerZ;
+    let best: { kind: string; id: string; prompt: string; dist: number } | null = null;
+    const check = (kind: string, id: string, x: number, z: number, prompt: string, maxDist = 2.65) => {
+      const d = Math.hypot(x - px, z - pz);
+      if (d <= maxDist && (!best || d < best.dist)) {
+        best = { kind, id, prompt, dist: d };
+      }
+    };
+
+    for (const c of this.prologueMap.clues) {
+      check('clue', c.id, c.x, c.z, c.found ? `[E] Перечитать: ${c.title}` : `[E] Изучить: ${c.title}`, 2.65);
+    }
+    for (const n of this.prologueMap.notes) {
+      check('note', n.id, n.x, n.z, `[E] Читать: ${n.title}`, 2.65);
+    }
+    for (const b of this.prologueMap.batteries) {
+      if (!b.collected) check('battery', b.id, b.x, b.z, '[E] Взять батарейку', 2.45);
+    }
+    for (const t of this.prologueMap.tapes) {
+      check('tape', t.id, t.x, t.z, t.played ? `[E] Прослушать снова: ${t.title}` : `[E] Включить: ${t.title}`, 2.65);
+    }
+    if (!this.prologueHasFlashlight) {
+      check('flashlight_pickup', 'flashlight_pickup', this.prologueMap.flashlightPickup.x, this.prologueMap.flashlightPickup.z, '[E] Взять советский фонарь', 2.7);
+    }
+    if (!this.prologueHasRadar) {
+      check('radar_pickup', 'radar_pickup', this.prologueMap.radarPickup.x, this.prologueMap.radarPickup.z, '[E] Взять локатор «МД-13»', 2.7);
+    }
+    if (!this.prologueFuelCollected) {
+      check('fuel', 'fuel_can', this.prologueMap.fuelCan.x, this.prologueMap.fuelCan.z, '[E] Взять канистру топлива АИ-92', 2.7);
+    }
+    check(
+      'generator',
+      'generator',
+      this.prologueMap.generator.x,
+      this.prologueMap.generator.z,
+      this.prologueGeneratorStarted
+        ? '[E] Генератор работает (380В)'
+        : this.prologueFuelCollected
+        ? '[E] Заправить и запустить генератор'
+        : '[E] Осмотреть генератор (нужно топливо)',
+      3.0,
+    );
+    check(
+      'keypad',
+      'keypad',
+      this.prologueMap.keypad.x,
+      this.prologueMap.keypad.z,
+      this.prologueElevatorUnlocked
+        ? '[E] Замок КП-13 разблокирован'
+        : this.prologueGeneratorStarted
+        ? '[E] Ввести ПИН-код на терминале «КП-13»'
+        : '[E] Терминал «КП-13» обесточен',
+      2.75,
+    );
+    if (this.prologueElevatorUnlocked) {
+      check(
+        'elevator_lever',
+        'elevator_lever',
+        this.prologueMap.elevatorLever.x,
+        this.prologueMap.elevatorLever.z,
+        '[E] Потянуть рычаг: «Спуск в Цех −1»',
+        3.1,
+      );
+    }
+
+    return best ? { kind: (best as { kind: string }).kind, id: (best as { id: string }).id, prompt: (best as { prompt: string }).prompt } : null;
+  }
+
+  private handlePrologueInteract() {
+    const target = this.findPrologueInteractable();
+    if (!target) return;
+
+    if (target.kind === 'clue') {
+      const c = this.prologueMap.clues.find((item) => item.id === target.id);
+      if (!c) return;
+      const wasNew = !c.found;
+      c.found = true;
+      this.prologueNoteReadIds.add(c.id);
+      this.activeNote = {
+        id: c.id,
+        x: c.x,
+        z: c.z,
+        rotY: c.rotY,
+        zone: c.zone,
+        title: c.title,
+        author: c.author,
+        date: c.date,
+        body: c.body,
+        read: true,
+      };
+      this.exitPointerLockSafe();
+      this.audio.playPickup('note');
+      if (wasNew) {
+        const halo = this.prologueScene.clueMeshes.get(c.id)?.getObjectByName('clueHalo');
+        if (halo) halo.visible = false;
+        this.savePrologueProgress();
+        this.showSubtitle('Завод', `Найдена ${c.digitIndex + 1}-я цифра ПИН-кода: [ ${c.digit} ]`);
+        // Eerie atmospheric scare in Dispatch when finding the final clue!
+        if (c.digitIndex === 3 && !this.prologueShaftScarePlayed) {
+          this.prologueShaftScarePlayed = true;
+          this.prologueSilhouetteTimer = 2.6;
+          this.audio.playDoorSlam();
+          this.showSubtitle('Завод', 'Над шахтой что-то тяжело прошагало... Пора спускаться в лифт!', true);
+        }
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'flashlight_pickup') {
+      this.prologueHasFlashlight = true;
+      this.prologueMap.flashlightPickup.collected = true;
+      this.prologueScene.flashlightPickupMesh.visible = false;
+      this.flashlightOn = true;
+      this.battery = 100;
+      this.flashWarmup = 1.0;
+      this.prologueFlPickupAnim = 1.0;
+      this.audio.playEquipmentPickup('flashlight');
+      this.savePrologueProgress();
+      this.showSubtitle('Завод', 'Найден советский фонарь! [F] — включить/выключить свет.');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'radar_pickup') {
+      this.prologueHasRadar = true;
+      this.prologueMap.radarPickup.collected = true;
+      this.prologueScene.radarPickupMesh.visible = false;
+      this.radarEquipped = !this.getChallenges().noRadar;
+      this.prologueRadarPickupAnim = 1.0;
+      this.audio.playEquipmentPickup('radar');
+      this.savePrologueProgress();
+      this.showSubtitle(
+        'Завод',
+        this.getChallenges().noRadar
+          ? 'Найден локатор «МД-13», но он отключён правилами челленджа.'
+          : 'Найден локатор «МД-13»! [R] — достать/убрать. Под полом слабый сигнал из шахты...',
+      );
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'note') {
+      const n = this.prologueMap.notes.find((item) => item.id === target.id);
+      if (!n) return;
+      n.read = true;
+      this.prologueNoteReadIds.add(n.id);
+      this.activeNote = n;
+      this.exitPointerLockSafe();
+      this.audio.playPickup('note');
+      this.savePrologueProgress();
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'battery') {
+      const b = this.prologueMap.batteries.find((item) => item.id === target.id);
+      if (!b || b.collected) return;
+      b.collected = true;
+      const m = this.prologueScene.batteryMeshes.get(b.id);
+      if (m) m.visible = false;
+      this.battery = Math.min(100, this.battery + 45);
+      this.audio.playPickup('battery');
+      this.savePrologueProgress();
+      this.showSubtitle('Завод', 'Взята батарейка (+45% заряда фонаря).');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'tape') {
+      const t = this.prologueMap.tapes.find((item) => item.id === target.id);
+      if (!t) return;
+      if (!t.played) {
+        t.played = true;
+        this.prologueTapesPlayed++;
+        const rig = this.prologueScene.tapeMeshes.get(t.id);
+        if (rig) {
+          rig.ledMat.color.setHex(0x69b88a);
+          rig.ledMat.emissive.setHex(0x3ba86b);
+        }
+        this.savePrologueProgress();
+      }
+      this.audio.playTapeVoice(t.id, t.transcript);
+      this.showSubtitle('Кассета', t.transcript);
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'fuel') {
+      this.prologueFuelCollected = true;
+      this.prologueMap.fuelCan.collected = true;
+      this.prologueScene.fuelCanMesh.visible = false;
+      this.audio.playPickup('fuse');
+      this.savePrologueProgress();
+      this.showSubtitle('Завод', 'Взята канистра топлива АИ-92! Отнеси её в Электрощитовую (юг) и запусти генератор.');
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'generator') {
+      if (this.prologueGeneratorStarted) {
+        this.showSubtitle('Завод', 'Генератор работает на полную. Терминал «КП-13» и Диспетчерская запитаны.');
+      } else if (!this.prologueFuelCollected) {
+        this.audio.playKeypadResult(false);
+        this.showSubtitle('Завод', 'Бачок сухой! Найди канистру топлива АИ-92 в Мастерской к северу отсюда.');
+      } else {
+        this.prologueGeneratorStarted = true;
+        this.prologueMap.setDoorOpen('mag_door', true);
+        this.prologueScene.updateKeypadScreen('----', 'ready');
+        this.audio.playGeneratorStart();
+        this.audio.playMagUnlock();
+        this.camShake = Math.max(this.camShake, 0.09);
+        this.savePrologueProgress();
+        this.showSubtitle('Завод', 'Генератор запущен! Питание на «КП-13» подано, магнитный замок Диспетчерской (север) открыт!');
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'keypad') {
+      if (this.prologueElevatorUnlocked) {
+        this.showSubtitle('Завод', 'Лифт уже открыт — зайди в кабину и потяни рычаг спуска.');
+        return;
+      }
+      if (!this.prologueGeneratorStarted) {
+        this.audio.playKeypadResult(false);
+        this.showSubtitle('Завод', 'Терминал «КП-13» обесточен! Запусти генератор в Электрощитовой на западе.');
+        return;
+      }
+      this.prologueKeypadOpen = true;
+      this.prologueKeypadInput = '';
+      this.prologueKeypadError = false;
+      this.prologueKeypadSuccess = false;
+      this.keys.clear();
+      this.audio.playFlashlightClick();
+      this.exitPointerLockSafe();
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'elevator_lever') {
+      this.startElevatorDropCutscene();
+    }
+  }
+
+  private getPrologueObjectiveText(): string {
+    const found = this.prologueMap.clues.filter((c) => c.found).length;
+    if (this.prologueElevatorUnlocked) {
+      return 'Зайдите в грузовой лифт №13 и потяните рычаг спуска [E]';
+    }
+    if (!this.prologueHasFlashlight) {
+      return 'Подберите фонарь на ящике у печки справа [E]';
+    }
+    if (!this.prologueFuelCollected && !this.prologueGeneratorStarted) {
+      return `Найдите топливо в Мастерской и соберите цифры кода (${found}/4)`;
+    }
+    if (this.prologueFuelCollected && !this.prologueGeneratorStarted) {
+      return `Запустите генератор в Электрощитовой (цифры кода: ${found}/4)`;
+    }
+    if (found < 4) {
+      return `Найдите оставшиеся цифры ПИН-кода (${found}/4) — Диспетчерская открыта`;
+    }
+    return 'Введите 4-значный ПИН-код на терминале «КП-13» у лифта №13';
   }
 
   private getDevZones(): Array<{ id: ZoneId; label: string; x: number; z: number }> {
@@ -2401,6 +3076,15 @@ export class FactoryGameEngine {
   }
 
   public skipCutscene() {
+    if (this.phase === 'prologue_cutscene') {
+      this.lastCutsceneFrame = null;
+      this.enterPrologueGameplay();
+      return;
+    }
+    if (this.phase === 'elevator_drop_cutscene') {
+      this.finishElevatorDropToFactory();
+      return;
+    }
     if (this.phase === 'chase') {
       this.finishChaseSequence();
       return;
@@ -2412,34 +3096,6 @@ export class FactoryGameEngine {
       this.triggerEscaped(this.activeEndingId);
       return;
     }
-    if (this.phase !== 'cutscene') return;
-    this.audio.unlock();
-    this.audio.stopCharacterVoice();
-    this.phase = 'playing';
-    this.lastCutsceneFrame = null;
-    this.factory.setTrenchBreak(1);
-    this.denisX = this.map.denisSpawnX;
-    this.denisZ = this.map.denisSpawnZ;
-    this.denis.root.visible = true;
-    this.denis.root.position.set(this.denisX, 0, this.denisZ);
-    this.factory.emberParticles.visible = true;
-    this.yaw = 0;
-    this.pitch = 0;
-    this.playerEyeY = PLAYER_EYE_STAND;
-    this.camera.position.set(this.playerX, this.playerEyeY, this.playerZ);
-    this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.set(this.pitch, this.yaw, 0);
-    if (Math.abs(this.camera.fov - (this.settings.fov ?? 72)) > 0.1) {
-      this.camera.fov = this.settings.fov ?? 72;
-      this.camera.updateProjectionMatrix();
-    }
-    // Immediately update frustum visibility for Main Hall so the first frame after skip never stalls!
-    this.cullFactoryProps(this.playerX, this.playerZ);
-    this.cullAccum = 0;
-    this.shadowRedrawAccum = 0;
-    this.showSubtitle('Денчик', 'Саня-а-а... Зря ты приехал. Смена сегодня будет последней.');
-    this.requestPointerLockSafe();
-    this.emitHud();
   }
 
   private startChaseSequence() {
@@ -2612,13 +3268,15 @@ export class FactoryGameEngine {
   }
 
   public pauseGame() {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'prologue') return;
     if (this.cctvActive) {
       this.cctvActive = false;
       this.cctvDenisVisible = false;
       this.cctvScareTimer = 0;
       this.cullFactoryProps(this.playerX, this.playerZ);
     }
+    this.pausedFromPhase = this.phase;
+    this.prologueKeypadOpen = false;
     this.phase = 'paused';
     this.keys.clear();
     this.holdingBreath = false;
@@ -2636,7 +3294,7 @@ export class FactoryGameEngine {
     this.audio.unlock();
     this.audio.setTapeDucked(false);
     this.activeNote = null;
-    this.phase = 'playing';
+    this.phase = this.pausedFromPhase;
     this.requestPointerLockSafe();
     this.emitHud();
   }
@@ -2646,7 +3304,7 @@ export class FactoryGameEngine {
       this.audio.stopCharacterVoice();
     }
     this.activeNote = null;
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' || this.phase === 'prologue') {
       this.requestPointerLockSafe();
     }
     this.emitHud();
@@ -2713,7 +3371,11 @@ export class FactoryGameEngine {
   }
 
   public toggleFlashlight() {
-    if (this.phase !== 'playing' || this.cctvActive || this.mapExpanded) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.cctvActive || this.mapExpanded || this.prologueKeypadOpen) return;
+    if (this.phase === 'prologue' && !this.prologueHasFlashlight) {
+      this.showSubtitle('Завод', 'У тебя пока нет фонаря — забери его на ящике у печки в вестибюле.');
+      return;
+    }
     const nowMs = performance.now();
     if (nowMs < this.flashlightToggleLockUntil) return;
     this.flashlightToggleLockUntil = nowMs + 165;
@@ -2726,7 +3388,7 @@ export class FactoryGameEngine {
   }
 
   public toggleCrouch() {
-    if (this.phase !== 'playing' || this.hidingLocker || this.cctvActive || this.mapExpanded) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.hidingLocker || this.cctvActive || this.mapExpanded || this.prologueKeypadOpen) return;
     this.crouching = !this.crouching;
   }
 
@@ -2829,7 +3491,13 @@ export class FactoryGameEngine {
   }
 
   public triggerInteract() {
-    if (this.phase !== 'playing' || this.activeNote) return;
+    if (this.activeNote || this.prologueKeypadOpen) return;
+    if (this.phase === 'prologue') {
+      this.audio.unlock();
+      this.handlePrologueInteract();
+      return;
+    }
+    if (this.phase !== 'playing') return;
     this.audio.unlock();
     this.handleInteract();
   }
@@ -2884,7 +3552,7 @@ export class FactoryGameEngine {
       const dist =
         speaker === 'Саня'
           ? 0
-          : this.phase === 'cutscene' || this.phase === 'caught' || this.phase === 'jumpscare'
+          : this.phase === 'caught' || this.phase === 'jumpscare'
           ? 0.12
           : Math.min(1, Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ) / 36);
       this.audio.speak(
@@ -2934,8 +3602,16 @@ export class FactoryGameEngine {
       return;
     }
 
-    if ((this.phase === 'cutscene' || this.phase === 'chase' || this.phase === 'descent_cutscene') && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
+    if (
+      (this.phase === 'prologue_cutscene' || this.phase === 'elevator_drop_cutscene' || this.phase === 'chase' || this.phase === 'descent_cutscene') &&
+      (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')
+    ) {
       this.skipCutscene();
+      return;
+    }
+
+    if (this.prologueKeypadOpen) {
+      // Handled cleanly by KeypadOverlay window listener
       return;
     }
 
@@ -2961,8 +3637,36 @@ export class FactoryGameEngine {
         this.closeNote();
         return;
       }
-      if (this.phase === 'playing') this.pauseGame();
+      if (this.phase === 'playing' || this.phase === 'prologue') this.pauseGame();
       else if (this.phase === 'paused') this.resumeGame();
+      return;
+    }
+
+    if (this.phase === 'prologue') {
+      if (e.code === 'KeyE') {
+        if (this.activeNote) this.closeNote();
+        else this.handlePrologueInteract();
+        return;
+      }
+      if (this.activeNote) return;
+      if (e.code === 'KeyF' && !e.repeat) {
+        this.toggleFlashlight();
+      } else if (e.code === 'KeyR' && !e.repeat) {
+        if (!this.prologueHasRadar) {
+          this.showSubtitle('Завод', 'Локатор «МД-13» ещё не найден — проверь стол в КПП охраны.');
+        } else if (this.getChallenges().noRadar) {
+          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
+        } else {
+          this.radarEquipped = !this.radarEquipped;
+          this.audio.playFlashlightClick();
+        }
+      } else if (e.code === 'KeyC' && this.settings.crouchMode === 'toggle' && !e.repeat) {
+        this.crouching = !this.crouching;
+        if (this.crouching) this.sprintToggled = false;
+      } else if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && this.settings.sprintMode === 'toggle' && !e.repeat) {
+        this.sprintToggled = !this.sprintToggled;
+        if (this.sprintToggled) this.crouching = false;
+      }
       return;
     }
 
@@ -3082,7 +3786,7 @@ export class FactoryGameEngine {
   };
 
   private onMouseMove = (e: MouseEvent) => {
-    if (this.phase !== 'playing' || this.activeNote || this.mapExpanded) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.prologueKeypadOpen) return;
     const sens = 0.0022 * this.settings.sensitivity;
     if (this.pointerLocked) {
       this.applyLookDelta(e.movementX * sens, e.movementY * sens);
@@ -3096,7 +3800,7 @@ export class FactoryGameEngine {
   };
 
   private onMouseDown = (e: MouseEvent) => {
-    if (this.phase !== 'playing' || this.activeNote || this.mapExpanded) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.prologueKeypadOpen) return;
     this.audio.unlock();
     if (!this.pointerLocked) {
       this.requestPointerLockSafe();
@@ -3154,7 +3858,7 @@ export class FactoryGameEngine {
   private onVisibilityChange = () => {
     if (document.hidden) {
       this.onWindowBlur();
-      if (this.phase === 'playing') {
+      if (this.phase === 'playing' || this.phase === 'prologue') {
         this.pauseGame();
       }
     }
@@ -5580,7 +6284,7 @@ export class FactoryGameEngine {
 
   private cullFactoryProps(cx: number, cz: number) {
     const isTouch = this.isTouchHardware;
-    const scale2 = this.devMode ? 1.35 : this.phase === 'cutscene' ? 0.72 : 1.0;
+    const scale2 = this.devMode ? 1.35 : 1.0;
     const wallCullEnabled =
       !(this.devMode && this.devNoclip) && !this.map.isSolidWorld(cx, cz, 0.05);
     const cullList = this.factory.cullables;
@@ -5610,7 +6314,7 @@ export class FactoryGameEngine {
     const cx = this.camera.position.x;
     const cz = this.camera.position.z;
     const isTouch = this.isTouchHardware;
-    const inCutscene = this.phase === 'cutscene';
+    const inCutscene = false;
 
     // Cull the embedded 116m chase tunnel rig cleanly when player is far away
     if (this.chaseRig && this.phase !== 'chase') {
@@ -6116,8 +6820,7 @@ export class FactoryGameEngine {
       }
     }
 
-    // Skip deep furnace ember & steam GPU uploads while camera is outside/in lobby during intro cutscene
-    const showEmbers = !(inCutscene && this.cutsceneTime < 10.8);
+    const showEmbers = true;
     if (this.factory.emberParticles.visible !== showEmbers) {
       this.factory.emberParticles.visible = showEmbers;
     }
@@ -6718,9 +7421,17 @@ export class FactoryGameEngine {
   }
 
   private emitHud() {
-    const zoneId = this.map.getZoneAt(this.playerX, this.playerZ);
-    const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
-    const interact = this.phase === 'playing' && !this.activeNote && !this.mapExpanded ? this.findNearestInteractable() : null;
+    const isPrologue = this.phase === 'prologue' || this.phase === 'prologue_cutscene';
+    const zoneId = isPrologue
+      ? this.prologueMap.getZoneAt(this.playerX, this.playerZ)
+      : this.map.getZoneAt(this.playerX, this.playerZ);
+    const denisDist = isPrologue ? 99 : Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
+    const interact =
+      this.phase === 'prologue' && !this.activeNote && !this.prologueKeypadOpen
+        ? this.findPrologueInteractable()
+        : this.phase === 'playing' && !this.activeNote && !this.mapExpanded
+        ? this.findNearestInteractable()
+        : null;
     const showMap = (this.radarMode === 'map' || this.mapExpanded) && this.phase === 'playing';
     const tgt = this.phase === 'playing' ? this.getCurrentObjectiveTarget() : null;
     const objectiveDistance = tgt ? Math.round(Math.hypot(tgt.x - this.playerX, tgt.z - this.playerZ)) : null;
@@ -6732,7 +7443,7 @@ export class FactoryGameEngine {
     this.onHudUpdate({
       phase: this.phase,
       zoneId,
-      zoneName: this.map.getZoneLabel(zoneId),
+      zoneName: ZONE_LABELS[zoneId] ?? this.map.getZoneLabel(zoneId),
       stamina: this.stamina,
       battery: this.battery,
       flashlightOn: this.flashlightOn,
@@ -6805,7 +7516,9 @@ export class FactoryGameEngine {
       interactionPrompt: interact ? interact.prompt : null,
       subtitle: this.subtitle,
       cutscene:
-        this.phase === 'cutscene' || this.phase === 'transform'
+        this.phase === 'transform' ||
+        this.phase === 'prologue_cutscene' ||
+        this.phase === 'elevator_drop_cutscene'
           ? this.lastCutsceneFrame
           : this.phase === 'chase'
           ? this.lastChaseFrame
@@ -6953,7 +7666,7 @@ export class FactoryGameEngine {
         : null,
       waypoint: null,
       pointerLocked: this.pointerLocked,
-      objectiveText: this.getObjectiveText(),
+      objectiveText: isPrologue ? this.getPrologueObjectiveText() : this.getObjectiveText(),
       objectiveDistance,
       hasSave: this.hasSaveFlag,
       shoutCooldown: this.shoutCooldown / SHOUT_COOLDOWN_SEC,
@@ -6981,6 +7694,31 @@ export class FactoryGameEngine {
       unlockedEndingIds: this.unlockedEndings,
       speedrunBestSeconds: this.speedrunBestSeconds,
       challenges: this.getChallenges(),
+      prologue: this.prologueMap
+        ? {
+            pinDigitsFound: this.prologueMap.clues.map((c) => (c.found ? c.digit : null)),
+            cluesFound: this.prologueMap.clues.filter((c) => c.found).length,
+            cluesTotal: this.prologueMap.clues.length,
+            fuelCollected: this.prologueFuelCollected,
+            generatorStarted: this.prologueGeneratorStarted,
+            elevatorUnlocked: this.prologueElevatorUnlocked,
+            keypadOpen: this.prologueKeypadOpen,
+            keypadInput: this.prologueKeypadInput,
+            keypadError: this.prologueKeypadError,
+            keypadSuccess: this.prologueKeypadSuccess,
+            notesRead: this.prologueNoteReadIds.size,
+            notesTotal: this.prologueMap.notes.length + this.prologueMap.clues.length,
+            tapesPlayed: this.prologueTapesPlayed,
+            tapesTotal: this.prologueMap.tapes.length,
+            powerTip: this.prologueGeneratorStarted
+              ? 'ГЕНЕРАТОР 380В · ВКЛ'
+              : this.prologueFuelCollected
+              ? 'ТОПЛИВО В РУКАХ'
+              : 'НЕТ ПИТАНИЯ',
+            hasFlashlight: this.prologueHasFlashlight,
+            hasRadar: this.prologueHasRadar,
+          }
+        : undefined,
       devCoords: this.devMode
         ? {
             x: Math.round(this.playerX * 10) / 10,
@@ -7064,6 +7802,10 @@ export class FactoryGameEngine {
     if (this.phase === 'menu') {
       // Dramatic low-angle diagonal hero shot showcasing exposed twin blast furnaces, bridge crane,
       // glowing molten grates & Denis looming on the right third (clear of left-side title typography!)
+      this.factory.root.visible = true;
+      if (this.chaseRig) this.chaseRig.root.visible = true;
+      this.denis.root.visible = true;
+      if (this.prologueScene) this.prologueScene.root.visible = false;
       const hall = this.map.cellToWorld(14.5, 14.5);
       const sway = Math.sin(this.simTime * 0.22);
       const camX = hall.x - 4.6 + sway * 1.4;
@@ -7079,34 +7821,312 @@ export class FactoryGameEngine {
       this.playerBody.handGroup.visible = false;
       this.updateWorldEffects(dt);
       this.audio.updateAmbience(this.simTime, 0, this.powerRestored, false, true);
-    } else if (this.phase === 'cutscene') {
-      this.cutsceneTime += dt;
-      if (this.cutsceneTime >= 9.6 && !this.trenchGroanPlayed) {
-        this.trenchGroanPlayed = true;
+    } else if (this.phase === 'prologue_cutscene') {
+      this.prologueTime += dt;
+      if (this.prologueTime >= 1.15 && !this.prologueDoorSlamPlayed) {
+        this.prologueDoorSlamPlayed = true;
+        this.audio.playDoorSlam();
+      }
+      this.lastCutsceneFrame = evaluatePrologueOpeningCutscene(
+        this.prologueTime,
+        this.prologueMap,
+        this.camera,
+        this.prologueScene.setOuterDoorClose,
+      );
+      this.flashlight.intensity = 62;
+      this.flashlightBounce.intensity = 1.4;
+      this.flashlight.position.set(0.24, -0.22, -0.64);
+      this.flashlight.target.position.set(0, -0.06, -10);
+      this.flashlightBeamCone.position.copy(this.flashlight.position);
+      this.hemiLight.intensity = 0.28 + this.getEasyAmbientBoost() * 0.45;
+      this.hemiLight.color.setHex(0x6b7078);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(0x0c0f12);
+        this.scene.fog.density = 0.017;
+      }
+      this.playerBody.root.visible = false;
+      this.playerBody.handGroup.visible = false;
+      this.playerBody.fuelCanGroup.visible = false;
+      this.prologueScene.updateEffects(
+        this.simTime,
+        dt,
+        this.prologueGeneratorStarted,
+        this.prologueElevatorUnlocked,
+        this.prologueGeneratorStarted,
+        0,
+      );
+      this.audio.updateAmbience(this.simTime, 0.08, false, false, false);
+      if (this.prologueTime >= PROLOGUE_CUTSCENE_DURATION) {
+        this.enterPrologueGameplay();
+      }
+    } else if (this.phase === 'prologue') {
+      if (this.subtitleTimer > 0) {
+        this.subtitleTimer -= dt;
+        if (this.subtitleTimer <= 0) this.subtitle = null;
+      }
+      if (this.prologueKeypadErrorTimer > 0) {
+        this.prologueKeypadErrorTimer -= dt;
+        if (this.prologueKeypadErrorTimer <= 0 && this.prologueKeypadError) {
+          this.prologueKeypadError = false;
+          this.prologueScene.updateKeypadScreen('----', 'ready');
+          this.emitHud();
+        }
+      }
+      if (this.prologueKeypadSuccessTimer > 0) {
+        this.prologueKeypadSuccessTimer -= dt;
+        if (this.prologueKeypadSuccessTimer <= 0 && this.prologueKeypadOpen) {
+          this.closeKeypad();
+        }
+      }
+      if (this.prologueSilhouetteTimer > 0) {
+        this.prologueSilhouetteTimer = Math.max(0, this.prologueSilhouetteTimer - dt);
+      }
+      const silAlpha = this.prologueSilhouetteTimer > 0 ? Math.min(1, this.prologueSilhouetteTimer / 0.8) : 0;
+
+      // Update player movement inside Prologue
+      const locked = Boolean(this.activeNote) || this.prologueKeypadOpen;
+      if (!locked) {
+        let moveX = this.touchMoveX;
+        let moveZ = this.touchMoveZ;
+        if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveZ -= 1;
+        if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ += 1;
+        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
+        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+        const mag = Math.hypot(moveX, moveZ);
+        if (mag > 0.01) {
+          moveX /= Math.max(1, mag);
+          moveZ /= Math.max(1, mag);
+        }
+
+        const wantSprint =
+          (this.settings.sprintMode === 'toggle' ? this.sprintToggled : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ||
+          this.touchSprint;
+        if (this.settings.crouchMode === 'hold') {
+          this.crouching = this.keys.has('KeyC');
+        }
+        this.sprinting = !this.crouching && wantSprint && mag > 0.1 && this.stamina > 2;
+        if (this.sprinting) {
+          this.stamina = Math.max(0, this.stamina - STAMINA_DRAIN_PER_SEC * dt * 0.75);
+        } else {
+          this.stamina = Math.min(100, this.stamina + STAMINA_RECOVER_PER_SEC * dt);
+        }
+        const speed = this.crouching ? CROUCH_SPEED : this.sprinting ? SPRINT_SPEED * 0.92 : WALK_SPEED;
+
+        const sinY = Math.sin(this.yaw);
+        const cosY = Math.cos(this.yaw);
+        const wx = (moveX * cosY + moveZ * sinY) * speed * dt;
+        const wz = (-moveX * sinY + moveZ * cosY) * speed * dt;
+
+        const nextX = this.playerX + wx;
+        if (!this.prologueMap.isSolidWorld(nextX, this.playerZ, PLAYER_RADIUS)) {
+          this.playerX = nextX;
+        }
+        const nextZ = this.playerZ + wz;
+        if (!this.prologueMap.isSolidWorld(this.playerX, nextZ, PLAYER_RADIUS)) {
+          this.playerZ = nextZ;
+        }
+        const fixed = this.prologueMap.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
+        this.playerX = fixed.x;
+        this.playerZ = fixed.z;
+
+        const moving = mag > 0.12;
+        this.playerMoveSpeed = moving ? speed : 0;
+        if (moving) {
+          this.footstepTimer -= dt;
+          if (this.footstepTimer <= 0) {
+            this.footstepTimer = this.sprinting ? 0.34 : this.crouching ? 0.68 : 0.48;
+            const stepVol = this.sprinting ? 0.96 : this.crouching ? 0.38 : 0.72;
+            this.audio.playFootstep(false, stepVol, false);
+          }
+        }
+      } else {
+        this.playerMoveSpeed = 0;
+      }
+
+      const targetEyeY = this.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
+      this.playerEyeY += (targetEyeY - this.playerEyeY) * Math.min(1, dt * 10);
+      const bobScale = THREE.MathUtils.clamp(this.settings.headBob ?? 0.55, 0, 1.5);
+      const bob = this.playerMoveSpeed > 0.1
+        ? Math.sin(this.simTime * (this.sprinting ? 11.5 : 7.8)) * 0.036 * bobScale
+        : Math.sin(this.simTime * 1.65) * 0.005 * bobScale;
+      const swayX = this.playerMoveSpeed > 0.1
+        ? Math.cos(this.simTime * (this.sprinting ? 5.75 : 3.9)) * 0.009 * bobScale
+        : 0;
+
+      if (this.camShake > 0) this.camShake = Math.max(0, this.camShake - dt * 0.32);
+      const allowShake = this.settings.cameraShake ? this.camShake : 0;
+      const sx = allowShake > 0 ? Math.sin(this.simTime * 52) * allowShake * 0.45 : 0;
+      const sy = allowShake > 0 ? Math.cos(this.simTime * 47) * allowShake * 0.45 : 0;
+
+      this.camera.position.set(
+        this.playerX + sx,
+        this.prologueMap.origin.y + this.playerEyeY + bob + sy,
+        this.playerZ,
+      );
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+
+      // Smooth handheld flashlight sway + low-battery flicker
+      this.flashLagX = THREE.MathUtils.damp(this.flashLagX, 0, 9.5, dt);
+      this.flashLagY = THREE.MathUtils.damp(this.flashLagY, 0, 9.5, dt);
+      const lowFlicker =
+        this.flashlightOn && this.battery < 18
+          ? Math.sin(this.simTime * 32) > -0.35
+            ? 1
+            : 0.2
+          : 1;
+      const styleMult = this.settings.visualStyle === 'retro_ps1' ? 0.92 : 1.0;
+      if (this.flashlightOn && this.battery > 0) {
+        this.battery = Math.max(0, this.battery - FLASHLIGHT_DRAIN_PER_SEC * dt * 0.65);
+        this.flashlight.intensity = 172 * styleMult * lowFlicker;
+        this.flashlightBounce.intensity = 3.1 * lowFlicker;
+      } else {
+        if (this.battery <= 0) this.flashlightOn = false;
+        this.flashlight.intensity = 0;
+        this.flashlightBounce.intensity = 0.04;
+      }
+      this.flashlight.position.set(
+        0.24 + swayX * 0.9 + this.flashLagX * 0.14,
+        -0.22 + bob * 0.45 + this.flashLagY * 0.14,
+        -0.64,
+      );
+      this.flashlight.target.position.set(
+        this.flashLagX * 6.0,
+        -0.06 + this.flashLagY * 5.0,
+        -10,
+      );
+      this.flashlightBeamCone.position.copy(this.flashlight.position);
+      this.flashlightBeamCone.rotation.set(
+        THREE.MathUtils.clamp((this.flashlight.target.position.y - this.flashlight.position.y) * 0.1, -0.25, 0.25),
+        THREE.MathUtils.clamp(-(this.flashlight.target.position.x - this.flashlight.position.x) * 0.1, -0.25, 0.25),
+        0,
+      );
+
+      this.hemiLight.intensity =
+        (this.prologueGeneratorStarted ? 0.34 : 0.24) + this.getEasyAmbientBoost() * 0.45;
+      this.hemiLight.color.setHex(this.prologueGeneratorStarted ? 0x627470 : 0x56544e);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(0x0a0d10);
+        this.scene.fog.density = this.prologueGeneratorStarted ? 0.015 : 0.018;
+      }
+      this.playerBody.root.visible = false;
+      const showPrologueRadar =
+        this.prologueHasRadar &&
+        this.radarEquipped &&
+        !this.getChallenges().noRadar &&
+        !this.activeNote &&
+        !this.prologueKeypadOpen;
+      if (this.prologueFlPickupAnim > 0) {
+        this.prologueFlPickupAnim = Math.max(0, this.prologueFlPickupAnim - dt * 1.45);
+      }
+      if (this.prologueRadarPickupAnim > 0) {
+        this.prologueRadarPickupAnim = Math.max(0, this.prologueRadarPickupAnim - dt * 1.35);
+      }
+      const carryingFuel = this.prologueFuelCollected && !this.prologueGeneratorStarted;
+      this.radarSweepAngle = (this.radarSweepAngle + dt * 2.1) % (Math.PI * 2);
+      const pBlips: RadarBlip[] = [];
+      if (showPrologueRadar) {
+        const dx = this.prologueMap.elevatorCenter.x - this.playerX;
+        const dz = this.prologueMap.elevatorCenter.z - this.playerZ;
+        const d = Math.hypot(dx, dz);
+        const maxRange = 46;
+        const clampedD = Math.min(maxRange, d);
+        const scale = d > 0.01 ? clampedD / (maxRange * d) : 0;
+        const cosY = Math.cos(this.yaw);
+        const sinY = Math.sin(this.yaw);
+        const relX = (dx * cosY - dz * sinY) * scale;
+        const relZ = (dx * sinY + dz * cosY) * scale;
+        // Faint deep-shaft anomaly ping coming from directly under elevator №13!
+        pBlips.push({
+          relX,
+          relZ,
+          strength: 0.48 + 0.14 * Math.sin(this.simTime * 2.4),
+          kind: 'denis',
+        });
+      }
+      this.playerBody.update(
+        this.simTime,
+        this.playerX,
+        this.playerZ,
+        this.yaw,
+        this.pitch,
+        this.playerMoveSpeed,
+        this.crouching ? 1 : 0,
+        this.sprinting,
+        this.prologueHasFlashlight && this.flashlightOn,
+        false,
+        this.simTime * (this.sprinting ? 11.5 : 7.8),
+        {
+          blips: pBlips,
+          sweepAngle: this.radarSweepAngle,
+          danger: this.prologueElevatorUnlocked ? 0.25 : 0.08,
+          denisDist: 28,
+          powerRestored: this.prologueGeneratorStarted,
+          denisOnly: false,
+        },
+        showPrologueRadar,
+        0,
+        dt,
+        carryingFuel,
+        this.prologueFlPickupAnim,
+        this.prologueRadarPickupAnim,
+      );
+      this.playerBody.handGroup.visible =
+        this.prologueHasFlashlight || showPrologueRadar;
+      this.playerBody.fuelCanGroup.visible = carryingFuel;
+
+      // Eerie distant shaft tension events (clangs, structural groans & brief silhouette flicker)
+      this.prologueTensionTimer -= dt;
+      if (this.prologueTensionTimer <= 0 && !this.prologueKeypadOpen) {
+        this.prologueTensionTimer = 16 + Math.random() * 8;
+        const variant = (Math.floor(this.simTime) % 3) as 0 | 1 | 2;
+        this.audio.playDistantShaftTension(variant);
+        if (this.prologueGeneratorStarted && !this.prologueElevatorUnlocked && Math.random() < 0.45) {
+          this.prologueSilhouetteTimer = Math.max(this.prologueSilhouetteTimer, 1.45);
+        }
+      }
+
+      this.prologueScene.updateEffects(
+        this.simTime,
+        dt,
+        this.prologueGeneratorStarted,
+        this.prologueElevatorUnlocked,
+        this.prologueGeneratorStarted,
+        silAlpha,
+      );
+      this.audio.updateAmbience(this.simTime, 0.06, this.prologueGeneratorStarted, false, false);
+    } else if (this.phase === 'elevator_drop_cutscene') {
+      this.elevatorDropTime += dt;
+      if (this.elevatorDropTime >= 3.4 && !this.prologueShaftGroanPlayed) {
+        this.prologueShaftGroanPlayed = true;
         this.audio.playTrenchGroan();
       }
-      if (this.cutsceneTime >= 10.8 && !this.trenchCollapsePlayed) {
-        this.trenchCollapsePlayed = true;
-        this.audio.playTrenchCollapse();
+      if (this.elevatorDropTime >= 4.7 && !this.prologueSparkPlayed) {
+        this.prologueSparkPlayed = true;
+        this.audio.playSparkBurst(1.0);
       }
-      if (this.cutsceneTime >= 11.95 && !this.trenchImpactPlayed) {
-        this.trenchImpactPlayed = true;
+      if (this.elevatorDropTime >= 7.2 && !this.prologueCableSnapPlayed) {
+        this.prologueCableSnapPlayed = true;
+        this.audio.playCableSnap();
+      }
+      if (this.elevatorDropTime >= 9.4 && !this.prologueDropImpactPlayed) {
+        this.prologueDropImpactPlayed = true;
         this.audio.playTrenchImpact();
       }
-      if (this.cutsceneTime >= 13.45 && !this.wakeGroanPlayed) {
-        this.wakeGroanPlayed = true;
-        this.audio.playWakeGroan(0.86);
+      if (this.elevatorDropTime >= 11.85 && !this.prologueDropWakePlayed) {
+        this.prologueDropWakePlayed = true;
+        this.audio.playWakeGroan(0.88);
       }
-      if (this.cutsceneTime >= 17.2 && !this.introDenisVoicePlayed) {
-        this.introDenisVoicePlayed = true;
+      if (this.elevatorDropTime >= 15.0 && !this.prologueDropDenisVoicePlayed) {
+        this.prologueDropDenisVoicePlayed = true;
         this.introVoiceStage = 1;
-        this.audio.playCharacterVoiceKey('denis_intro_1', {
+        this.audio.playCharacterVoiceKey('denis_skip', {
           volume: 0.98,
           dry: 1.0,
           wet: 0.24,
           echo: 0.12,
           onEnded: () => {
-            if (this.phase === 'cutscene') {
+            if (this.phase === 'elevator_drop_cutscene') {
               this.introVoiceStage = 2;
               this.audio.playCharacterVoiceKey('denis_intro_2', {
                 volume: 0.98,
@@ -7114,7 +8134,7 @@ export class FactoryGameEngine {
                 wet: 0.24,
                 echo: 0.12,
                 onEnded: () => {
-                  if (this.phase === 'cutscene') {
+                  if (this.phase === 'elevator_drop_cutscene') {
                     this.introVoiceStage = 0;
                   }
                 },
@@ -7123,34 +8143,60 @@ export class FactoryGameEngine {
           },
         });
       }
-      this.audio.updateAmbience(
-        this.simTime,
-        this.cutsceneTime >= 9.6 && this.cutsceneTime < 22.6 ? 0.36 : 0.08,
-        false,
-        false,
-        false,
-      );
-      this.lastCutsceneFrame = evaluateIntroCutscene(
-        this.cutsceneTime,
+
+      const ev = evaluateElevatorDropCutscene(
+        this.elevatorDropTime,
+        this.prologueMap,
         this.map,
         this.camera,
         this.denis.root,
         this.denis.updateAnimation,
         this.denis.setTransform,
         this.factory.setTrenchBreak,
+        this.prologueScene.setDropState,
         this.introVoiceStage,
       );
-      // Hide Denis's ~48k-tri rig & 2 lights while outside/in lobby/falling (unseen behind walls until Shot 5!)
-      const denisVisibleNow = this.cutsceneTime >= 13.4;
-      if (this.denis.root.visible !== denisVisibleNow) {
-        this.denis.root.visible = denisVisibleNow;
-      }
-      this.flashlight.intensity = 0;
+      this.lastCutsceneFrame = ev.frame;
+      this.prologueScene.root.visible = !ev.inFactory;
+      this.factory.root.visible = ev.inFactory;
+      if (this.chaseRig) this.chaseRig.root.visible = ev.inFactory;
+      this.denis.root.visible = ev.denisVisible;
       this.playerBody.root.visible = false;
       this.playerBody.handGroup.visible = false;
-      this.updateWorldEffects(dt);
-      if (this.cutsceneTime >= CUTSCENE_DURATION) {
-        this.skipCutscene();
+      this.playerBody.fuelCanGroup.visible = false;
+      if (ev.inFactory) {
+        this.flashlight.intensity = 0;
+        this.flashlightBounce.intensity = 0;
+        this.hemiLight.intensity = 0.22 + this.getEasyAmbientBoost() * 0.5;
+        this.hemiLight.color.setHex(0x3f3020);
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.setHex(0x090705);
+          this.scene.fog.density = 0.023;
+        }
+        this.updateWorldEffects(dt);
+      } else {
+        this.flashlight.intensity = 28;
+        this.flashlightBounce.intensity = 0.9;
+        this.flashlight.position.set(0.24, -0.22, -0.64);
+        this.flashlight.target.position.set(0, 0.25, -10);
+        this.flashlightBeamCone.position.copy(this.flashlight.position);
+        this.hemiLight.intensity = 0.28;
+        this.hemiLight.color.setHex(0x5c5044);
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.setHex(0x080707);
+          this.scene.fog.density = 0.011;
+        }
+        this.prologueScene.updateEffects(this.simTime, dt, true, false, true, 0);
+      }
+      this.audio.updateAmbience(
+        this.simTime,
+        this.elevatorDropTime >= 3.4 && this.elevatorDropTime < 18.8 ? 0.42 : 0.1,
+        false,
+        false,
+        false,
+      );
+      if (this.elevatorDropTime >= ELEVATOR_DROP_DURATION) {
+        this.finishElevatorDropToFactory();
       }
     } else if (this.phase === 'transform') {
       this.transformTime += dt;
@@ -7912,7 +8958,14 @@ export class FactoryGameEngine {
     }
 
     // Keep style fog density synchronized cleanly during active gameplay & menu
-    if (this.scene.fog instanceof THREE.FogExp2 && this.phase !== 'transform' && this.phase !== 'cutscene' && this.phase !== 'chase') {
+    if (
+      this.scene.fog instanceof THREE.FogExp2 &&
+      this.phase !== 'transform' &&
+      this.phase !== 'chase' &&
+      this.phase !== 'prologue' &&
+      this.phase !== 'prologue_cutscene' &&
+      this.phase !== 'elevator_drop_cutscene'
+    ) {
       const inPlayableChase = this.powerRestored && !this.puzzleEntered && this.chaseDone;
       const inLongTunnel =
         this.camera.position.x >= CHASE_START_X - 10 &&
@@ -8015,8 +9068,8 @@ export class FactoryGameEngine {
     const emitInterval =
       this.phase === 'jumpscare'
         ? this.isTouchHardware ? 0.066 : 0.05
-        : this.phase === 'cutscene'
-        ? 0.16
+        : this.phase === 'prologue_cutscene' || this.phase === 'elevator_drop_cutscene'
+        ? 0.14
         : 0.1;
     if (this.hudEmitAccum >= emitInterval) {
       this.hudEmitAccum = 0;
@@ -8074,6 +9127,7 @@ export class FactoryGameEngine {
     this.playerBody?.dispose();
     this.factory?.dispose();
     this.chaseRig?.dispose();
+    this.prologueScene?.dispose();
     this.loadedModels?.dispose();
     this.mats?.dispose();
     this.industrialEnv?.dispose();

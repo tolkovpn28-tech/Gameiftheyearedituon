@@ -1,6 +1,8 @@
 export type GamePhase =
   | 'menu'
-  | 'cutscene'
+  | 'prologue_cutscene'
+  | 'prologue'
+  | 'elevator_drop_cutscene'
   | 'transform'
   | 'chase'
   | 'boss_kill'
@@ -44,6 +46,14 @@ export type ZoneId =
   | 'puzzle_wing'
   | 'secret_archive'
   | 'descent_tunnel'
+  | 'prologue_vestibule'
+  | 'prologue_lobby'
+  | 'prologue_guard'
+  | 'prologue_archive'
+  | 'prologue_generator'
+  | 'prologue_workshop'
+  | 'prologue_dispatch'
+  | 'prologue_elevator'
   | 'corridor';
 
 export type GameDifficulty = 'easy' | 'normal' | 'nightmare';
@@ -438,4 +448,25 @@ export interface GameHudState {
   unlockedEndingIds?: EndingId[];
   speedrunBestSeconds?: number | null;
   challenges?: ChallengeModes;
+  prologue?: PrologueHudState;
+}
+
+export interface PrologueHudState {
+  pinDigitsFound: Array<string | null>;
+  cluesFound: number;
+  cluesTotal: number;
+  fuelCollected: boolean;
+  hasFlashlight: boolean;
+  hasRadar: boolean;
+  generatorStarted: boolean;
+  elevatorUnlocked: boolean;
+  keypadOpen: boolean;
+  keypadInput: string;
+  keypadError: boolean;
+  keypadSuccess: boolean;
+  notesRead: number;
+  notesTotal: number;
+  tapesPlayed: number;
+  tapesTotal: number;
+  powerTip: string;
 }

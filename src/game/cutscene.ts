@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { CutsceneFrame } from './types';
 import { CHASE_SHIFT, type FactoryMapData } from './factoryMap';
+import type { PrologueMapData } from './prologueMap';
 
-export const CUTSCENE_DURATION = 25.0;
+export const PROLOGUE_CUTSCENE_DURATION = 12.6;
+export const ELEVATOR_DROP_DURATION = 21.0;
 export const TRANSFORM_DURATION = 5.4;
 
 const _pos = new THREE.Vector3();
@@ -12,300 +14,6 @@ const smooth = (t: number) => {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
 };
-
-/**
- * Chapter 1 Story-Driven Intro Cutscene:
- * Wet street under «ЗАВОД №13» -> past «КПП · КОНТРОЛЬ» & broken barrier into front lobby ->
- * rusted steel grate collapses underfoot -> plunges straight down into Главный цех ->
- * wakes up beneath the blown-open overhead hatch -> confronts Денчик emerging from furnace steam ->
- * seamless hand-off to gameplay POV at the south bay of Главный цех.
- */
-export function evaluateIntroCutscene(
-  t: number,
-  map: FactoryMapData,
-  camera: THREE.PerspectiveCamera,
-  denisRoot: THREE.Group,
-  denisUpdate: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void,
-  denisSetTransform: (amt: number) => void,
-  setTrenchBreak?: (amt: number) => void,
-  introVoiceStage: 0 | 1 | 2 = 0,
-): CutsceneFrame {
-  const progress = Math.min(1, Math.max(0, t / CUTSCENE_DURATION));
-  denisSetTransform(0);
-
-  const trench = map.cellToWorld(14.5, 30.8);
-  const dropSpot = map.cellToWorld(14.5, 20.6);
-  const hallDenisStart = map.cellToWorld(14.5, 13.0);
-
-  // Shot 1 (0–4.0s): Wet night street outside «ЗАВОД №13» arch portal
-  if (t < 4.0) {
-    setTrenchBreak?.(0);
-    const ease = smooth(t / 4.0);
-    _pos.set(
-      map.gate.x + 1.6 - ease * 1.2,
-      2.25 - ease * 0.42 + Math.sin(t * 2.2) * 0.03,
-      map.gate.z + 28.5 - ease * 8.4,
-    );
-    _look.set(map.gate.x, 4.6 - ease * 1.1, map.gate.z + 11.5);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-
-    denisRoot.position.set(hallDenisStart.x, 0, hallDenisStart.z);
-    denisRoot.rotation.y = 0;
-    denisUpdate(t, 0, false, false, 0);
-    return {
-      shotIndex: 0,
-      timecode: '24.10.2007 · 03:17 · УЛИЦА',
-      caption: 'Саня приехал к парадной на ночной контроль. Вокруг ни души — только гудит натриевый фонарь.',
-      progress,
-      fade: t < 0.45 ? 1 - smooth(t / 0.45) : 0,
-    };
-  }
-
-  // Shot 2 (4.0–7.6s): Passing «КПП · КОНТРОЛЬ» booth & broken barrier toward front lobby
-  if (t < 7.6) {
-    setTrenchBreak?.(0);
-    const ease = smooth((t - 4.0) / 3.6);
-    _pos.set(
-      THREE.MathUtils.lerp(map.gate.x - 1.1, map.gate.x + 0.25, ease),
-      1.72 + Math.sin(t * 5.0) * 0.035,
-      THREE.MathUtils.lerp(map.gate.z + 14.8, map.gate.z + 2.4, ease),
-    );
-    _look.set(
-      THREE.MathUtils.lerp(map.gate.x - 5.4, map.gate.x, ease),
-      THREE.MathUtils.lerp(2.15, 2.0, ease),
-      THREE.MathUtils.lerp(map.gate.z + 5.2, map.gate.z - 2.0, ease),
-    );
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-    return {
-      shotIndex: 1,
-      timecode: '03:17:08 · КПП · КОНТРОЛЬ',
-      caption: 'Контрольный пункт пустой, шлагбаум выломан. Вход в парадную открыт — пора проверить цех.',
-      progress,
-    };
-  }
-
-  // Shot 3 (7.6–10.8s): Stepping into the front lobby onto the steel grate that strains & buckles!
-  if (t < 10.8) {
-    const k = (t - 7.6) / 3.2;
-    const ease = smooth(k);
-    // Solid intact grate until t=9.6s, then violently flexes & shudders under boots
-    const strain = t < 9.6 ? 0 : Math.min(1, (t - 9.6) / 1.2);
-    const shudder = strain > 0 ? Math.sin(t * 56) * 0.038 * strain : 0;
-    setTrenchBreak?.(strain * 0.24 + Math.abs(shudder) * 0.35);
-
-    _pos.set(
-      trench.x + Math.sin(t * 4.5) * 0.035 + shudder * 0.75,
-      1.68 + Math.sin(t * 5.6) * 0.024 - strain * 0.14,
-      THREE.MathUtils.lerp(map.gate.z - 1.1, trench.z + 0.16, ease),
-    );
-    const gazeDown = Math.max(0, (k - 0.38) / 0.62);
-    const lookY = THREE.MathUtils.lerp(1.82, 0.02, gazeDown);
-    const lookZ = THREE.MathUtils.lerp(trench.z - 11.0, trench.z - 0.15, gazeDown);
-    _look.set(trench.x, lookY, lookZ);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-    return {
-      shotIndex: 2,
-      timecode: '03:17:15 · ПАРАДНАЯ',
-      caption:
-        strain < 0.05
-          ? 'В парадной глухо тянет гарью и сыростью. Под ногами металлический настил...'
-          : 'Решётка резко прогибается — болты лопаются с треском!',
-      progress,
-    };
-  }
-
-  // Shot 4 (10.8–13.4s): Grate SNAPS OPEN — Sanya plunges straight through the floor into Главный цех below!
-  if (t < 13.4) {
-    const dtFall = t - 10.8;
-    const snapAmt = Math.min(1, 0.24 + (dtFall / 0.25) * 0.76);
-    setTrenchBreak?.(snapAmt);
-
-    if (dtFall < 1.15) {
-      // Plunging downward inside the dark lobby shaft
-      const camY = 1.54 - 0.5 * 19.5 * dtFall * dtFall;
-      const rollZ = dtFall * 0.42 + Math.sin(dtFall * 20) * 0.06;
-      const fade = dtFall > 0.58 ? smooth((dtFall - 0.58) / 0.42) : 0;
-
-      _pos.set(
-        trench.x + Math.sin(dtFall * 13) * 0.12,
-        Math.max(-2.35, camY),
-        trench.z + 0.16 + dtFall * 0.14,
-      );
-      _look.set(
-        trench.x + Math.sin(dtFall * 8) * 0.35,
-        THREE.MathUtils.lerp(-2.5, 4.5, smooth((dtFall - 0.22) / 0.65)),
-        trench.z - 0.4,
-      );
-      camera.position.copy(_pos);
-      camera.lookAt(_look);
-      camera.rotateZ(rollZ);
-
-      return {
-        shotIndex: 3,
-        timecode: '03:17:19 · ОБВАЛ',
-        caption: 'Пол проваливается — падение прямо в Главный цех!',
-        progress,
-        fade,
-      };
-    }
-
-    // Impact & stunned rebound on the wet concrete floor of Главный цех beneath the broken ceiling hatch!
-    const dtHit = dtFall - 1.15;
-    const bounce = Math.abs(Math.sin(dtHit * 14)) * Math.exp(-dtHit * 6.0) * 0.28;
-    const shake = Math.exp(-dtHit * 5.2) * 0.18;
-    const fade = dtHit < 0.22 ? 1.0 - smooth(dtHit / 0.22) * 0.3 : 0.7 * (1 - smooth((dtHit - 0.22) / 0.9));
-
-    _pos.set(
-      dropSpot.x + Math.sin(dtHit * 87.3) * shake * 0.5,
-      0.34 + bounce,
-      dropSpot.z + 0.35 + Math.cos(dtHit * 71.9) * shake * 0.5,
-    );
-    _look.set(dropSpot.x + 0.45, 7.2, dropSpot.z - 0.25);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-    camera.rotateZ(THREE.MathUtils.lerp(0.68, 0.46, smooth(dtHit / 0.9)));
-
-    return {
-      shotIndex: 3,
-      timecode: '03:17:21 · ГЛАВНЫЙ ЦЕХ',
-      caption: 'Глухой удар о бетонный пол. В ушах звенит, сверху сыплется ржавчина...',
-      progress,
-      fade,
-    };
-  }
-
-  // Shot 5 (13.4–17.2s): Waking up on the Main Hall floor beneath the blown-open hatch, pushing up & standing!
-  if (t < 17.2) {
-    setTrenchBreak?.(1.0);
-    const r = t - 13.4; // 0 .. 3.8s
-
-    let camX = dropSpot.x;
-    let camY = 0.34;
-    let camZ = dropSpot.z + 0.35;
-    let lookX = dropSpot.x;
-    let lookY = 7.2;
-    let lookZ = dropSpot.z - 0.4;
-    let rollZ = 0.46;
-    let fade = 0;
-
-    if (r < 1.5) {
-      // Stunned blink looking straight UP at the shattered overhead steel hatch he fell through
-      const k = r / 1.5;
-      const e = smooth(k);
-      if (k > 0.25 && k < 0.58) {
-        fade = Math.sin(((k - 0.25) / 0.33) * Math.PI) * 0.48;
-      }
-      camX = dropSpot.x + Math.sin(k * Math.PI) * 0.08;
-      camY = THREE.MathUtils.lerp(0.34, 0.52, e);
-      camZ = THREE.MathUtils.lerp(dropSpot.z + 0.35, dropSpot.z + 0.42, e);
-      lookX = dropSpot.x + Math.sin(k * Math.PI * 1.4) * 0.45;
-      lookY = THREE.MathUtils.lerp(8.8, 3.2, smooth(Math.max(0, (k - 0.35) / 0.65)));
-      lookZ = THREE.MathUtils.lerp(dropSpot.z - 0.2, dropSpot.z - 8.5, smooth(Math.max(0, (k - 0.35) / 0.65)));
-      rollZ = THREE.MathUtils.lerp(0.46, 0.2, e);
-    } else {
-      // Pushing off wet concrete onto his feet facing North into Главный цех
-      const k = (r - 1.5) / 2.3;
-      const e = smooth(k);
-      const pushDip = -Math.sin(Math.min(1, k / 0.35) * Math.PI) * 0.14;
-      const sway = Math.sin(k * Math.PI * 1.5) * 0.08 * (1 - k);
-      camX = dropSpot.x + sway;
-      camY = THREE.MathUtils.lerp(0.52, 1.72, e) + pushDip;
-      camZ = THREE.MathUtils.lerp(dropSpot.z + 0.42, dropSpot.z + 1.15, e);
-      lookX = dropSpot.x + sway * 0.5;
-      lookY = THREE.MathUtils.lerp(1.4, 1.82, e) - Math.sin(Math.min(1, k / 0.55) * Math.PI) * 0.55;
-      lookZ = hallDenisStart.z + 8.0;
-      rollZ = THREE.MathUtils.lerp(0.2, 0.0, e) + Math.sin(k * Math.PI * 2) * 0.04 * (1 - k);
-    }
-
-    _pos.set(camX, camY, camZ);
-    _look.set(lookX, lookY, lookZ);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-    camera.rotateZ(rollZ);
-
-    denisRoot.position.set(hallDenisStart.x, 0, hallDenisStart.z);
-    denisRoot.rotation.y = 0;
-    denisUpdate(t, 0, false, false, 0);
-
-    return {
-      shotIndex: 4,
-      timecode: '03:17:24 · ГЛАВНЫЙ ЦЕХ',
-      caption:
-        r < 1.8
-          ? 'Наверху зияет пролом в парадную. Обратно уже не залезть...'
-          : 'Саня с трудом поднимается. Из пара между домнами кто-то выходит.',
-      progress,
-      fade,
-    };
-  }
-
-  // Shot 6 (17.2–22.6s): Денчик emerges from blast-furnace steam right in front of Sanya!
-  if (t < 22.6) {
-    setTrenchBreak?.(1.0);
-    const k = (t - 17.2) / 5.4;
-    const ease = smooth(k);
-    // Denis stalks out from behind the twin furnaces up to the drainage grate (clear of the conveyor belt!)
-    denisRoot.position.set(hallDenisStart.x, 0, THREE.MathUtils.lerp(hallDenisStart.z, map.cellToWorld(14.5, 16.5).z, ease));
-    denisRoot.rotation.y = 0;
-    denisUpdate(t, ease > 0.12 && ease < 0.88 ? 2.1 : 0, ease > 0.72, ease > 0.52, 0);
-
-    // Subtle backing-up dread in the south bay of Главный цех
-    _pos.set(
-      dropSpot.x + Math.sin(t * 1.1) * 0.34,
-      1.66 + Math.sin(t * 2.4) * 0.03,
-      THREE.MathUtils.lerp(dropSpot.z + 1.15, map.spawnZ - 0.8, ease),
-    );
-    _look.set(denisRoot.position.x, THREE.MathUtils.lerp(1.55, 1.92, ease), denisRoot.position.z);
-    camera.position.copy(_pos);
-    camera.lookAt(_look);
-
-    const showSecondIntro = introVoiceStage === 2 || (introVoiceStage === 0 && k >= 0.52);
-    return {
-      shotIndex: 5,
-      timecode: '03:17:28 · ДЕНЧИК',
-      caption: showSecondIntro
-        ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
-        : 'Денчик: «Очнулся, Саня? Значит, не зря я этот настил подпилил.»',
-      progress,
-    };
-  }
-
-  // Shot 7 (22.6–25.0s): Seamless hand-off straight into Sanya's exact gameplay spawn POV in Главный цех
-  setTrenchBreak?.(1.0);
-  const k = (t - 22.6) / (CUTSCENE_DURATION - 22.6);
-  const ease = smooth(k);
-  _pos.set(
-    map.spawnX,
-    1.72 + Math.sin(k * Math.PI * 2) * 0.02 * (1 - k),
-    THREE.MathUtils.lerp(map.spawnZ - 0.8, map.spawnZ, ease),
-  );
-  _look.set(map.spawnX, 1.72, map.denisSpawnZ);
-  camera.position.copy(_pos);
-  camera.lookAt(_look);
-
-  // Denis retreats smoothly into the shadowed north bay of Главный цех (ready to start patrol!)
-  denisRoot.position.set(
-    map.denisSpawnX,
-    0,
-    THREE.MathUtils.lerp(map.cellToWorld(14.5, 16.5).z, map.denisSpawnZ, ease),
-  );
-  denisRoot.rotation.y = Math.PI;
-  denisUpdate(t, 1.4, false, false, 0);
-
-  return {
-    shotIndex: 6,
-    timecode: '03:17:33 · СМЕНА НАЧАЛАСЬ',
-    caption:
-      introVoiceStage === 2
-        ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
-        : 'Свет вырублен, выход заперт. Найди 6 предохранителей и вруби Подстанцию на севере!',
-    progress,
-    fade: k > 0.78 ? smooth((k - 0.78) / 0.22) * 0.12 : 0,
-  };
-}
 
 /**
  * Mid-Chapter 1 Monster Mutation sequence (after 2nd fuse)!
@@ -768,3 +476,466 @@ export function evaluateOverloadCutscene(
   };
 }
 
+/**
+ * NEW Opening Cutscene (Prologue — 4 wall-safe cinematic shots):
+ * Shot 0 (0.0–3.2s): Looking SOUTH inside the vestibule as the outer steel door slams shut behind Sanya (with stove embers & impact jolt at 1.15s).
+ * Shot 1 (3.2–6.4s): Sweeping NORTH through the vestibule past «ЛИФТ №13» sign toward Freight Elevator №13.
+ * Shot 2 (6.4–9.6s): Clean mid-lobby framing of the armored red power cable running up into the wall-mounted «КП-13» keypad.
+ * Shot 3 (9.6–12.6s): Pan past the West «ЭЛЕКТРОЩИТОВАЯ» doorway and settle cleanly onto Sanya's spawn POV.
+ */
+export function evaluatePrologueOpeningCutscene(
+  t: number,
+  pmap: PrologueMapData,
+  camera: THREE.PerspectiveCamera,
+  setOuterDoorClose?: (amt: number) => void,
+): CutsceneFrame {
+  const progress = Math.min(1, Math.max(0, t / PROLOGUE_CUTSCENE_DURATION));
+  const oy = pmap.origin.y;
+  const outerDoor = pmap.cellToWorld(11.5, 20.45);
+  const stove = pmap.cellToWorld(10.2, 19.3);
+  const spawnX = pmap.spawnX;
+  const spawnZ = pmap.spawnZ;
+  const lobbyCenter = pmap.cellToWorld(11.5, 13.8);
+  const elev = pmap.elevatorCenter;
+  const elevDoor = pmap.cellToWorld(11.5, 10.45);
+  const keypad = pmap.keypad;
+
+  // Physical outer entrance door swings from ajar (0) and slams shut (1) precisely at t=1.15s!
+  const doorProgress = t < 0.22 ? 0 : Math.min(1, (t - 0.22) / 0.93);
+  setOuterDoorClose?.(doorProgress * doorProgress);
+
+  // Shot 0 (0.0–3.2s): Look SOUTH right at the closing outer steel door & «ВЫХОД ЗАПЕРТ» sign with warm stove embers!
+  if (t < 3.2) {
+    const k = smooth(t / 3.2);
+    // Sharp door-slam impact jolt synced to playDoorSlam() at t=1.15s
+    const slamAge = t >= 1.15 ? t - 1.15 : -1;
+    const slamJolt = slamAge >= 0 && slamAge < 0.45 ? Math.exp(-slamAge * 9.0) * 0.14 : 0;
+    _pos.set(
+      THREE.MathUtils.lerp(spawnX + 0.55, spawnX + 0.2, k) + Math.sin(t * 48) * slamJolt * 0.5,
+      oy + 1.66 + Math.sin(t * 2.1) * 0.02 + Math.cos(t * 53) * slamJolt * 0.6,
+      THREE.MathUtils.lerp(spawnZ - 2.6, spawnZ - 1.6, k),
+    );
+    _look.set(
+      THREE.MathUtils.lerp(stove.x + 0.8, outerDoor.x, k),
+      oy + THREE.MathUtils.lerp(1.35, 2.05, k),
+      outerDoor.z,
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(Math.sin(t * 1.9) * 0.012 + slamJolt * 0.18);
+    camera.fov = THREE.MathUtils.lerp(70, 64, k);
+    camera.updateProjectionMatrix();
+    return {
+      shotIndex: 0,
+      timecode: '24.10.2007 · 03:11 · СЛУЖЕБНЫЙ ВХОД',
+      caption: 'Саня вошёл через старый служебный вход «Завода №13». Сзади с грохотом захлопывается железная дверь.',
+      progress,
+      fade: t < 0.55 ? 1 - smooth(t / 0.55) : 0,
+    };
+  }
+
+  // Shot 1 (3.2–6.4s): Turn NORTH from vestibule toward the towering locked Freight Elevator №13
+  if (t < 6.4) {
+    const k = smooth((t - 3.2) / 3.2);
+    _pos.set(
+      THREE.MathUtils.lerp(spawnX - 0.35, lobbyCenter.x - 0.9, k),
+      oy + THREE.MathUtils.lerp(1.68, 1.82, k),
+      THREE.MathUtils.lerp(pmap.cellToWorld(11.5, 18.0).z, pmap.cellToWorld(11.5, 14.2).z, k),
+    );
+    _look.set(
+      THREE.MathUtils.lerp(lobbyCenter.x, elev.x, k),
+      oy + THREE.MathUtils.lerp(2.4, 2.35, k),
+      THREE.MathUtils.lerp(lobbyCenter.z - 1.5, elevDoor.z, k),
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(Math.sin(t * 1.7) * 0.008);
+    camera.fov = THREE.MathUtils.lerp(72, 68, k);
+    camera.updateProjectionMatrix();
+    return {
+      shotIndex: 1,
+      timecode: '03:11:05 · ВЕСТИБЮЛЬ ЛИФТА №13',
+      caption: 'Впереди — единственный спуск в Главный цех. Створки грузового лифта №13 намертво заблокированы.',
+      progress,
+    };
+  }
+
+  // Shot 2 (6.4–9.6s): Safe mid-lobby push showing the floor power cable rising straight into «КП-13» keypad (well clear of wall!)
+  if (t < 9.6) {
+    const k = smooth((t - 6.4) / 3.2);
+    const camStart = pmap.cellToWorld(11.2, 13.8);
+    const camEnd = pmap.cellToWorld(12.3, 12.1);
+    _pos.set(
+      THREE.MathUtils.lerp(camStart.x, camEnd.x, k),
+      oy + THREE.MathUtils.lerp(1.62, 1.52, k),
+      THREE.MathUtils.lerp(camStart.z, camEnd.z, k),
+    );
+    _look.set(
+      THREE.MathUtils.lerp(elevDoor.x + 1.2, keypad.x, k),
+      oy + THREE.MathUtils.lerp(1.25, 1.48, k),
+      THREE.MathUtils.lerp(elevDoor.z + 1.4, keypad.z - 0.16, k),
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.fov = THREE.MathUtils.lerp(66, 58, k);
+    camera.updateProjectionMatrix();
+    return {
+      shotIndex: 2,
+      timecode: '03:11:10 · ТЕРМИНАЛ «КП-13»',
+      caption: 'Терминал «КП-13» обесточен, а 4 цифры кода разбросаны по постам верхнего яруса.',
+      progress,
+    };
+  }
+
+  // Shot 3 (9.6–12.6s): Pan across the West Generator doorway and settle seamlessly onto Sanya's gameplay spawn POV
+  const k = smooth((t - 9.6) / (PROLOGUE_CUTSCENE_DURATION - 9.6));
+  const genDoor = pmap.cellToWorld(7.2, 13.5);
+  const startPos = pmap.cellToWorld(12.3, 12.1);
+  _pos.set(
+    THREE.MathUtils.lerp(startPos.x, spawnX, k),
+    oy + THREE.MathUtils.lerp(1.56, 1.72, k),
+    THREE.MathUtils.lerp(startPos.z, spawnZ, k),
+  );
+  _look.set(
+    THREE.MathUtils.lerp(genDoor.x, spawnX, k),
+    oy + THREE.MathUtils.lerp(1.45, 1.68, k),
+    THREE.MathUtils.lerp(genDoor.z, lobbyCenter.z, k),
+  );
+  camera.position.copy(_pos);
+  camera.lookAt(_look);
+  camera.fov = THREE.MathUtils.lerp(62, 72, k);
+  camera.updateProjectionMatrix();
+  return {
+    shotIndex: 3,
+    timecode: '03:11:16 · ЦЕЛЬ: ЛИФТ №13',
+    caption: 'Запусти генератор на западе, собери 4 цифры ПИН-кода и открой грузовой лифт.',
+    progress,
+    fade: k > 0.86 ? smooth((k - 0.86) / 0.14) * 0.14 : 0,
+  };
+}
+
+/**
+ * REWRITTEN Elevator Descent & Fall Cutscene (replaces the old street grate collapse!):
+ * Shot 0 (0.0–3.4s): Inside rear of open-cage Freight Elevator №13 looking SOUTH through closing safety grate —
+ *                    real lobby doorway & light visibly rise away above the grate while LCD ticks +1 -> 0!
+ * Shot 1 (3.4–7.2s): Looking forward-up through the open roof grate & caged walls — red emergency strobe flares,
+ *                    sparks pour down onto the cabin floor, hoist cables whip, shaft steel rings rush upward!
+ * Shot 2 (7.2–9.4s): Main hoist cables SNAP overhead! Violent free-fall plunge with ERR indicator -> impact blackout!
+ * Shot 3 (9.4–11.8s): Crashes straight into Главный цех (`dropSpot`) — stunned bounce on wet concrete!
+ * Shot 4 (11.8–15.0s): Waking up beneath the shattered hatch, pushing up onto feet.
+ * Shot 5 (15.0–18.8s): Денчик emerges from furnace steam (subtitle matches actual ElevenLabs denis_intro_1 & denis_intro_2!).
+ * Shot 6 (18.8–21.0s): Seamless hand-off into Main Hall gameplay spawn POV (preserving denis_intro_2 subtitle if still speaking).
+ */
+export function evaluateElevatorDropCutscene(
+  t: number,
+  pmap: PrologueMapData,
+  map: FactoryMapData,
+  camera: THREE.PerspectiveCamera,
+  denisRoot: THREE.Group,
+  denisUpdate: (time: number, speed: number, chasing: boolean, enraged: boolean, lunge: number) => void,
+  denisSetTransform: (amt: number) => void,
+  setTrenchBreak?: (amt: number) => void,
+  setDropState?: (
+    cabinOffsetY: number,
+    snapAmt: number,
+    strobe: number,
+    sparkAmt: number,
+    elapsedSec?: number,
+    floorLabel?: string,
+  ) => void,
+  introVoiceStage: 0 | 1 | 2 = 0,
+): { frame: CutsceneFrame; inFactory: boolean; denisVisible: boolean } {
+  const progress = Math.min(1, Math.max(0, t / ELEVATOR_DROP_DURATION));
+  denisSetTransform(0);
+
+  const oy = pmap.origin.y;
+  const elev = pmap.elevatorCenter;
+  const dropSpot = map.cellToWorld(14.5, 20.6);
+  const hallDenisStart = map.cellToWorld(14.5, 13.0);
+
+  // Shot 0 (0.0–3.4s): Look SOUTH through safety cage grate & live LCD (+1 -> 0) as the real lobby light retreats upward!
+  if (t < 3.4) {
+    const k = t / 3.4;
+    const ease = smooth(k);
+    const cabinOffY = -ease * 5.2;
+    setDropState?.(cabinOffY, 0, 0, 0, t, k < 0.52 ? '+1' : '0');
+    setTrenchBreak?.(0);
+
+    _pos.set(
+      elev.x + Math.sin(t * 2.0) * 0.05,
+      oy + cabinOffY + 1.66 + Math.sin(t * 8.2) * 0.014,
+      elev.z - 2.35,
+    );
+    _look.set(
+      elev.x + Math.sin(t * 0.85) * 0.14,
+      oy + cabinOffY + THREE.MathUtils.lerp(1.95, 2.85, ease),
+      elev.z + 4.8,
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(Math.sin(t * 2.2) * 0.009);
+    camera.fov = 72;
+    camera.updateProjectionMatrix();
+
+    return {
+      frame: {
+        shotIndex: 0,
+        timecode: '03:16:48 · ЛИФТ №13 · СПУСК',
+        caption: 'Клеть дёрнулась и пошла вниз. Сквозь решётку уходит последний свет вестибюля...',
+        progress,
+        fade: t < 0.35 ? 1 - smooth(t / 0.35) : 0,
+      },
+      inFactory: false,
+      denisVisible: false,
+    };
+  }
+
+  // Shot 1 (3.4–7.2s): Open-cage descent — red strobe flares, sparks pour through skylight roof, hoist cables whip & rings rush upward!
+  if (t < 7.2) {
+    const k = (t - 3.4) / 3.8;
+    const cabinOffY = -5.2 - k * 15.3;
+    const strain = smooth(k);
+    const strobe = Math.sin(t * 14) > 0.2 ? 0.55 + strain * 0.45 : 0.1;
+    const shake = strain * 0.085;
+    setDropState?.(cabinOffY, strain * 0.42, strobe, strain * 0.9, t, k < 0.45 ? '0' : '−1');
+    setTrenchBreak?.(0);
+
+    _pos.set(
+      elev.x + THREE.MathUtils.lerp(0.55, -0.35, strain) + Math.sin(t * 48) * shake,
+      oy + cabinOffY + 1.56 + Math.cos(t * 54) * shake,
+      elev.z + THREE.MathUtils.lerp(1.45, 0.85, strain),
+    );
+    _look.set(
+      elev.x + Math.sin(t * 14) * 0.14,
+      oy + cabinOffY + THREE.MathUtils.lerp(3.15, 4.95, strain),
+      elev.z - THREE.MathUtils.lerp(0.9, 0.2, strain),
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(Math.sin(t * 16) * 0.028 * strain);
+    camera.fov = THREE.MathUtils.lerp(72, 82, strain);
+    camera.updateProjectionMatrix();
+
+    return {
+      frame: {
+        shotIndex: 1,
+        timecode: '03:16:54 · АВАРИЯ · ТРОС',
+        caption: k < 0.5 ? 'Сквозь крышу сыплются искры — трос начинает выть!' : 'Крепления не выдерживают! Защёлка срывается!',
+        progress,
+      },
+      inFactory: false,
+      denisVisible: false,
+    };
+  }
+
+  // Shot 2 (7.2–9.4s): CABLES SNAP overhead! Look up at snapping cables then whip down in free-fall with ERR!
+  if (t < 9.4) {
+    const dtFall = t - 7.2;
+    const k = dtFall / 2.2;
+    const cabinOffY = -20.5 - dtFall * dtFall * 8.5;
+    const strobe = Math.sin(t * 28) > 0 ? 1.0 : 0.22;
+    const shake = 0.13 + k * 0.15;
+    setDropState?.(cabinOffY, Math.min(1, 0.5 + k * 0.5), strobe, 1.0, t, 'ERR');
+    setTrenchBreak?.(0);
+
+    _pos.set(
+      elev.x + Math.sin(t * 62) * shake,
+      oy + cabinOffY + 1.52 + Math.cos(t * 71) * shake,
+      elev.z + 1.1,
+    );
+    // Start staring up at the snapping hoist cables (0..0.38s), then violently plunge gaze toward the falling shaft!
+    const snapLook = smooth(Math.min(1, dtFall / 0.95));
+    _look.set(
+      elev.x + Math.sin(t * 12) * 0.38,
+      oy + cabinOffY + THREE.MathUtils.lerp(5.8, -0.5, snapLook),
+      elev.z - THREE.MathUtils.lerp(0.1, 1.2, snapLook),
+    );
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(dtFall * 0.28 + Math.sin(t * 20) * 0.055);
+    camera.fov = THREE.MathUtils.lerp(82, 94, k);
+    camera.updateProjectionMatrix();
+
+    return {
+      frame: {
+        shotIndex: 2,
+        timecode: '03:17:00 · ОБРЫВ ТРОСА',
+        caption: 'Трос лопается! Кабина летит прямо в шахту Главного цеха!',
+        progress,
+        fade: dtFall > 1.52 ? smooth((dtFall - 1.52) / 0.62) : 0,
+      },
+      inFactory: false,
+      denisVisible: false,
+    };
+  }
+
+  // Shot 3 (9.4–11.8s): Crashes straight into Главный цех below the blown-open overhead hatch!
+  if (t < 11.8) {
+    const dtHit = t - 9.4;
+    setTrenchBreak?.(1.0);
+    const bounce = Math.abs(Math.sin(dtHit * 13)) * Math.exp(-dtHit * 5.2) * 0.3;
+    const shake = Math.exp(-dtHit * 4.5) * 0.2;
+    const fade = dtHit < 0.25 ? 1.0 - smooth(dtHit / 0.25) * 0.35 : 0.65 * (1 - smooth((dtHit - 0.25) / 0.95));
+
+    _pos.set(
+      dropSpot.x + Math.sin(dtHit * 87.3) * shake * 0.5,
+      0.34 + bounce,
+      dropSpot.z + 0.35 + Math.cos(dtHit * 71.9) * shake * 0.5,
+    );
+    _look.set(dropSpot.x + 0.4, 7.6, dropSpot.z - 0.25);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(THREE.MathUtils.lerp(0.66, 0.44, smooth(dtHit / 1.2)));
+    camera.fov = THREE.MathUtils.lerp(82, 72, smooth(dtHit / 1.0));
+    camera.updateProjectionMatrix();
+
+    denisRoot.position.set(hallDenisStart.x, 0, hallDenisStart.z);
+    denisRoot.rotation.y = 0;
+    denisUpdate(t, 0, false, false, 0);
+
+    return {
+      frame: {
+        shotIndex: 3,
+        timecode: '03:17:04 · ГЛАВНЫЙ ЦЕХ',
+        caption: 'Оглушительный удар о бетонный пол. Клеть проломила люк прямо в Главный цех...',
+        progress,
+        fade,
+      },
+      inFactory: true,
+      denisVisible: true,
+    };
+  }
+
+  // Shot 4 (11.8–15.0s): Waking up beneath the shattered overhead hatch & standing up
+  if (t < 15.0) {
+    const r = t - 11.8;
+    setTrenchBreak?.(1.0);
+    let camX = dropSpot.x;
+    let camY = 0.34;
+    let camZ = dropSpot.z + 0.35;
+    let lookX = dropSpot.x;
+    let lookY = 7.6;
+    let lookZ = dropSpot.z - 0.4;
+    let rollZ = 0.44;
+    let fade = 0;
+
+    if (r < 1.35) {
+      const k = r / 1.35;
+      const e = smooth(k);
+      if (k > 0.2 && k < 0.55) {
+        fade = Math.sin(((k - 0.2) / 0.35) * Math.PI) * 0.45;
+      }
+      camY = THREE.MathUtils.lerp(0.34, 0.52, e);
+      lookY = THREE.MathUtils.lerp(8.8, 3.0, smooth(Math.max(0, (k - 0.35) / 0.65)));
+      lookZ = THREE.MathUtils.lerp(dropSpot.z - 0.2, dropSpot.z - 8.5, smooth(Math.max(0, (k - 0.35) / 0.65)));
+      rollZ = THREE.MathUtils.lerp(0.44, 0.18, e);
+    } else {
+      const k = (r - 1.35) / 1.85;
+      const e = smooth(k);
+      const pushDip = -Math.sin(Math.min(1, k / 0.35) * Math.PI) * 0.14;
+      camX = dropSpot.x + Math.sin(k * Math.PI * 1.5) * 0.08 * (1 - k);
+      camY = THREE.MathUtils.lerp(0.52, 1.72, e) + pushDip;
+      camZ = THREE.MathUtils.lerp(dropSpot.z + 0.42, dropSpot.z + 1.15, e);
+      lookY = THREE.MathUtils.lerp(1.4, 1.82, e);
+      lookZ = hallDenisStart.z + 8.0;
+      rollZ = THREE.MathUtils.lerp(0.18, 0.0, e);
+    }
+
+    _pos.set(camX, camY, camZ);
+    _look.set(lookX, lookY, lookZ);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+    camera.rotateZ(rollZ);
+    camera.fov = 72;
+    camera.updateProjectionMatrix();
+
+    denisRoot.position.set(hallDenisStart.x, 0, hallDenisStart.z);
+    denisRoot.rotation.y = 0;
+    denisUpdate(t, 0, false, false, 0);
+
+    return {
+      frame: {
+        shotIndex: 4,
+        timecode: '03:17:09 · ГЛАВНЫЙ ЦЕХ',
+        caption: r < 1.5 ? 'Наверху зияет облом шахты. Обратно уже не выбраться...' : 'Из пара между домнами выходит силуэт.',
+        progress,
+        fade,
+      },
+      inFactory: true,
+      denisVisible: true,
+    };
+  }
+
+  // Shot 5 (15.0–18.8s): Денчик confronts Sanya — subtitle accurately matches ElevenLabs denis_intro_1 & denis_intro_2!
+  if (t < 18.8) {
+    setTrenchBreak?.(1.0);
+    const k = (t - 15.0) / 3.8;
+    const ease = smooth(k);
+    denisRoot.position.set(
+      hallDenisStart.x,
+      0,
+      THREE.MathUtils.lerp(hallDenisStart.z, map.cellToWorld(14.5, 16.5).z, ease),
+    );
+    denisRoot.rotation.y = 0;
+    denisUpdate(t, ease > 0.1 && ease < 0.88 ? 2.1 : 0, ease > 0.72, ease > 0.5, 0);
+
+    _pos.set(
+      dropSpot.x + Math.sin(t * 1.1) * 0.3,
+      1.66 + Math.sin(t * 2.4) * 0.03,
+      THREE.MathUtils.lerp(dropSpot.z + 1.15, map.spawnZ - 0.8, ease),
+    );
+    _look.set(denisRoot.position.x, THREE.MathUtils.lerp(1.55, 1.92, ease), denisRoot.position.z);
+    camera.position.copy(_pos);
+    camera.lookAt(_look);
+
+    const showSecond = introVoiceStage === 2 || (introVoiceStage === 0 && k >= 0.52);
+    return {
+      frame: {
+        shotIndex: 5,
+        timecode: '03:17:14 · ДЕНЧИК',
+        caption: showSecond
+          ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
+          : 'Денчик: «Саня-а-а... Зря ты приехал. Смена сегодня будет последней.»',
+        progress,
+      },
+      inFactory: true,
+      denisVisible: true,
+    };
+  }
+
+  // Shot 6 (18.8–21.0s): Seamless hand-off straight into Main Hall gameplay spawn
+  setTrenchBreak?.(1.0);
+  const k = (t - 18.8) / (ELEVATOR_DROP_DURATION - 18.8);
+  const ease = smooth(k);
+  _pos.set(
+    map.spawnX,
+    1.72,
+    THREE.MathUtils.lerp(map.spawnZ - 0.8, map.spawnZ, ease),
+  );
+  _look.set(map.spawnX, 1.72, map.denisSpawnZ);
+  camera.position.copy(_pos);
+  camera.lookAt(_look);
+
+  denisRoot.position.set(
+    map.denisSpawnX,
+    0,
+    THREE.MathUtils.lerp(map.cellToWorld(14.5, 16.5).z, map.denisSpawnZ, ease),
+  );
+  denisRoot.rotation.y = Math.PI;
+  denisUpdate(t, 1.4, false, false, 0);
+
+  return {
+    frame: {
+      shotIndex: 6,
+      timecode: '03:17:17 · СМЕНА НАЧАЛАСЬ',
+      caption:
+        introVoiceStage === 2
+          ? 'Денчик: «Смена ещё не закрыта. Попробуешь сбежать — найду.»'
+          : 'Свет вырублен, выход заперт. Найди 6 предохранителей и вруби Подстанцию на севере!',
+      progress,
+      fade: k > 0.78 ? smooth((k - 0.78) / 0.22) * 0.14 : 0,
+    },
+    inFactory: true,
+    denisVisible: true,
+  };
+}

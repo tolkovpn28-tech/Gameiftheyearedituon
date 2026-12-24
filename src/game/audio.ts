@@ -2074,6 +2074,150 @@ export class HorrorAudioEngine {
     });
   }
 
+  public playKeypadBeep(digit?: number) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    const base = typeof digit === 'number' && Number.isFinite(digit) ? 620 + digit * 48 : 540;
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(base, now);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(g);
+    this.route(g, 0.14);
+    osc.start(now);
+    osc.stop(now + 0.075);
+  }
+
+  public playKeypadResult(ok: boolean) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const seq = ok ? [523, 659, 784, 1046] : [220, 175];
+    seq.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t0 = now + i * (ok ? 0.085 : 0.14);
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = ok ? 'triangle' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(ok ? 0.16 : 0.14, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (ok ? 0.22 : 0.18));
+      osc.connect(g);
+      this.route(g, 0.24);
+      osc.start(t0);
+      osc.stop(t0 + (ok ? 0.24 : 0.2));
+    });
+    if (ok) {
+      this.playBlastDoorOpen();
+    }
+  }
+
+  public playMagUnlock() {
+    this.playSample('lockerOpen', { volume: 0.72, rate: 0.85, wet: 0.35 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.18);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    this.route(g, 0.22);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playGeneratorStart() {
+    this.playSample('powerWindup', { volume: 0.78, rate: 0.86, wet: 0.42 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Sputtering ignition coughs
+    for (const [offset, freq] of [
+      [0.05, 58],
+      [0.24, 66],
+      [0.45, 74],
+    ] as const) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.35, now + offset + 0.14);
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(0.14, now + offset + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.17);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 340;
+      osc.connect(lp);
+      lp.connect(g);
+      this.route(g, 0.25);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.19);
+    }
+    // Steady warm low-end hum spool-up
+    const hum = this.ctx.createOscillator();
+    const hg = this.ctx.createGain();
+    hum.type = 'triangle';
+    hum.frequency.setValueAtTime(48, now + 0.52);
+    hum.frequency.exponentialRampToValueAtTime(84, now + 1.35);
+    hg.gain.setValueAtTime(0.001, now + 0.52);
+    hg.gain.linearRampToValueAtTime(0.13, now + 0.85);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
+    hum.connect(hg);
+    this.route(hg, 0.28);
+    hum.start(now + 0.52);
+    hum.stop(now + 1.95);
+  }
+
+  public playElevatorStart() {
+    this.playSample('breakerSlam', { volume: 0.72, rate: 0.78, wet: 0.45 });
+    this.playSample('powerWindup', { volume: 0.82, rate: 0.74, wet: 0.55, delay: 0.12 });
+    this.playSample('trenchGroan', { volume: 0.65, rate: 0.72, wet: 0.6, delay: 0.42 });
+  }
+
+  public playEquipmentPickup(kind: 'flashlight' | 'radar') {
+    if (kind === 'flashlight') {
+      this.playSample('pickupBattery', { volume: 0.8, rate: 0.94, wet: 0.18 });
+      this.playSample('flashlightClick', { volume: 0.92, rate: 1.0, wet: 0.16, delay: 0.24 });
+      return;
+    }
+    this.playSample('tapeClick', { volume: 0.86, rate: 0.92, wet: 0.22 });
+    this.playSample('radarSoft', { volume: 0.78, rate: 1.02, wet: 0.3, delay: 0.28 });
+    this.playSample('radarSoft', { volume: 0.52, rate: 1.18, wet: 0.32, delay: 0.56 });
+  }
+
+  public playDistantShaftTension(variant: 0 | 1 | 2) {
+    if (variant === 0) {
+      this.playSample('distantClang', { volume: 0.46, rate: 0.74, wet: 0.68 });
+    } else if (variant === 1) {
+      this.playSample('structuralGroan', { volume: 0.44, rate: 0.82, wet: 0.7 });
+    } else {
+      this.playSample('trenchGroan', { volume: 0.36, rate: 0.68, wet: 0.72 });
+      this.playSample('boltClang', { volume: 0.3, rate: 0.78, wet: 0.64, delay: 0.45 });
+    }
+  }
+
+  public playCableSnap() {
+    this.playSample('trenchCollapse', { volume: 1.0, rate: 0.88, wet: 0.62 });
+    this.playSample('spark', { volume: 0.86, rate: 0.9, wet: 0.45, delay: 0.08 });
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const whip = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    whip.type = 'sawtooth';
+    whip.frequency.setValueAtTime(1480, now);
+    whip.frequency.exponentialRampToValueAtTime(72, now + 0.42);
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    whip.connect(g);
+    this.route(g, 0.52);
+    whip.start(now);
+    whip.stop(now + 0.52);
+  }
+
   private createDistortionCurve(amount = 42): Float32Array<ArrayBuffer> {
     const n = 256;
     const buffer = new ArrayBuffer(n * 4);

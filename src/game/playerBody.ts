@@ -28,6 +28,8 @@ export interface PlayerBodyRig {
   root: THREE.Group;
   /** Camera-space right forearm (flashlight) + left forearm (live Soviet CRT radar «МД-13») + throw hand. */
   handGroup: THREE.Group;
+  /** Camera-space held red fuel canister (shown in Prologue while carrying АИ-92 to the generator). */
+  fuelCanGroup: THREE.Group;
   update: (
     time: number,
     playerX: number,
@@ -44,6 +46,9 @@ export interface PlayerBodyRig {
     radarEquipped?: boolean,
     throwProgress?: number,
     dt?: number,
+    carryingFuel?: boolean,
+    flPickupAnim?: number,
+    radarPickupAnim?: number,
   ) => void;
   applySanyaModel: (
     rawScene: THREE.Group,
@@ -106,6 +111,8 @@ function disposeObjectSubtree(obj: THREE.Object3D) {
 export function createPlayerBody(): PlayerBodyRig {
   const root = new THREE.Group();
   const handGroup = new THREE.Group();
+  const fuelCanGroup = new THREE.Group();
+  fuelCanGroup.visible = false;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -1191,6 +1198,20 @@ export function createPlayerBody(): PlayerBodyRig {
   };
   drawRadarScreen(0);
 
+  // Build compact camera-space Soviet red steel jerrycan (АИ-92) carried in left-lower view during Prologue
+  const fuelRedMat = tMat(new THREE.MeshStandardMaterial({ color: 0x9b241b, roughness: 0.44, metalness: 0.42 }));
+  const fuelDarkMat = tMat(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.56, metalness: 0.65 }));
+  const fuelBrassMat = tMat(new THREE.MeshStandardMaterial({ color: 0xc29c4a, roughness: 0.34, metalness: 0.85 }));
+  const fcBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.16, 0.25, 0.22)), fuelRedMat);
+  const fcRib = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.172, 0.14, 0.03)), fuelRedMat);
+  fcRib.position.set(0, 0, 0.03);
+  const fcHandle = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.036, 0.04, 0.14)), fuelDarkMat);
+  fcHandle.position.set(0, 0.145, -0.02);
+  const fcSpout = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.022, 0.026, 0.065, 10)), fuelBrassMat);
+  fcSpout.position.set(0, 0.145, 0.085);
+  fcSpout.rotation.x = 0.48;
+  fuelCanGroup.add(fcBody, fcRib, fcHandle, fcSpout);
+
   const update = (
     time: number,
     playerX: number,
@@ -1207,11 +1228,15 @@ export function createPlayerBody(): PlayerBodyRig {
     radarEquipped = true,
     throwProgress = 0,
     dt = 0.016,
+    carryingFuel = false,
+    flPickupAnim = 0,
+    radarPickupAnim = 0,
   ) => {
     const usingSanyaModel = sanyaRigCtrl !== null;
     root.visible = visible;
     handGroup.visible = visible && !usingSanyaModel;
     sanyaPropsGroup.visible = visible && usingSanyaModel;
+    fuelCanGroup.visible = visible && carryingFuel;
     if (!visible) return;
 
     root.position.set(playerX, 0, playerZ);
@@ -1238,6 +1263,26 @@ export function createPlayerBody(): PlayerBodyRig {
     const breathY = Math.sin(time * 2.2) * 0.008;
     const bobX = Math.cos(bobPhase * 0.5) * (sprinting ? 0.026 : 0.012) * moveFactor;
     const bobY = Math.abs(Math.sin(bobPhase)) * (sprinting ? 0.028 : 0.014) * moveFactor;
+
+    // One-shot pickup raise/inspect curves (1 -> 0)
+    const flLift = flPickupAnim > 0.001 ? Math.sin(flPickupAnim * Math.PI) : 0;
+    const flRise = flPickupAnim > 0.001 ? Math.pow(flPickupAnim, 1.5) : 0;
+    const radLift = radarPickupAnim > 0.001 ? Math.sin(radarPickupAnim * Math.PI) : 0;
+    const radRise = radarPickupAnim > 0.001 ? Math.pow(radarPickupAnim, 1.5) : 0;
+
+    if (fuelCanGroup.visible) {
+      const canSide = radarDeploy > 0.2 ? -0.34 : -0.26;
+      fuelCanGroup.position.set(
+        canSide + bobX * 0.65,
+        -0.31 + breathY * 0.9 - bobY * 0.95 - crouchAmount * 0.04,
+        -0.46,
+      );
+      fuelCanGroup.rotation.set(
+        -0.08 + Math.sin(bobPhase) * 0.045 * moveFactor,
+        0.42 + bobX * 0.9,
+        -0.06 + Math.cos(bobPhase * 0.5) * 0.03 * moveFactor,
+      );
+    }
 
     if (sanyaRigCtrl) {
       // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam.
@@ -1279,9 +1324,9 @@ export function createPlayerBody(): PlayerBodyRig {
         _armIK.rightWristRoot = _rightWristTarget;
       } else if (flashlightDeploy > 0.03) {
         _rightWristTarget.set(
-          0.265 + bobX + flHideEase * 0.06,
-          1.435 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34,
-          -0.315 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          0.265 + bobX + flHideEase * 0.06 - flLift * 0.075,
+          1.435 - crouchDrop + breathY - bobY + pitchFollow * 0.16 - (sprinting ? 0.03 : 0) - flHideEase * 0.34 - flRise * 0.24 + flLift * 0.085,
+          -0.315 + flHideEase * 0.22 + Math.abs(pitchFollow) * 0.04 - flLift * 0.06,
         );
         _armIK.rightWristRoot = _rightWristTarget;
         heldBolt.visible = false;
@@ -1295,9 +1340,11 @@ export function createPlayerBody(): PlayerBodyRig {
         0.05 +
         THREE.MathUtils.clamp(pitch * 0.42, -0.32, 0.36) +
         (sprinting ? -0.14 : 0) +
-        Math.sin(bobPhase) * 0.025 * moveFactor;
-      const flYaw = 0.16 + bobX * 0.9;
-      const flRoll = 0.02;
+        Math.sin(bobPhase) * 0.025 * moveFactor +
+        flLift * 0.28 -
+        flRise * 0.22;
+      const flYaw = 0.16 + bobX * 0.9 - flLift * 0.22;
+      const flRoll = 0.02 + flLift * 0.32;
       flGroup.rotation.set(flPitch, flYaw, flRoll);
       _flLocalQ.setFromEuler(flGroup.rotation);
       _flRight.set(1, 0, 0).applyQuaternion(_flLocalQ);
@@ -1321,9 +1368,9 @@ export function createPlayerBody(): PlayerBodyRig {
       // Left wrist IK target: comfortably lower-left to frame the enlarged CRT «МД-13» screen cleanly
       if (radarDeploy > 0.03) {
         _leftWristTarget.set(
-          -0.21 + bobX * 0.7 - radHideEase * 0.06,
-          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05,
-          -0.33 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04,
+          -0.21 + bobX * 0.7 - radHideEase * 0.06 + radLift * 0.085,
+          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05 - radRise * 0.26 + radLift * 0.11,
+          -0.33 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04 - radLift * 0.04,
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
@@ -1444,26 +1491,26 @@ export function createPlayerBody(): PlayerBodyRig {
 
       rightHandRig.visible = flashlightDeploy > 0.02;
       rightHandRig.position.set(
-        0.245 + bobX + flHideEase * 0.14 + throwDip * 0.075,
-        -0.24 + breathY - bobY - (sprinting ? 0.035 : 0) - crouchAmount * 0.065 - flHideEase * 0.34 - throwDip * 0.09,
-        -0.41 + crouchAmount * 0.04 + flHideEase * 0.16,
+        0.245 + bobX + flHideEase * 0.14 + throwDip * 0.075 - flLift * 0.075,
+        -0.24 + breathY - bobY - (sprinting ? 0.035 : 0) - crouchAmount * 0.065 - flHideEase * 0.34 - throwDip * 0.09 - flRise * 0.22 + flLift * 0.08,
+        -0.41 + crouchAmount * 0.04 + flHideEase * 0.16 - flLift * 0.05,
       );
       rightHandRig.rotation.set(
-        (sprinting ? -0.2 : 0) - crouchAmount * 0.07 + Math.sin(bobPhase) * 0.028 * moveFactor - flHideEase * 0.92 - throwDip * 0.25,
-        bobX * 1.25 - flHideEase * 0.42,
-        -flHideEase * 0.38,
+        (sprinting ? -0.2 : 0) - crouchAmount * 0.07 + Math.sin(bobPhase) * 0.028 * moveFactor - flHideEase * 0.92 - throwDip * 0.25 + flLift * 0.28 - flRise * 0.3,
+        bobX * 1.25 - flHideEase * 0.42 - flLift * 0.24,
+        -flHideEase * 0.38 + flLift * 0.26,
       );
 
       leftRadarRig.visible = radarDeploy > 0.02;
       leftRadarRig.position.set(
-        -0.255 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04,
-        -0.172 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.05 : 0) - crouchAmount * 0.07 - radHideEase * 0.36 - throwDip * 0.05,
-        -0.395 + crouchAmount * 0.04 + radHideEase * 0.18,
+        -0.255 + bobX * 0.72 - radHideEase * 0.16 - throwDip * 0.04 + radLift * 0.11,
+        -0.172 + breathY * 0.8 - bobY * 0.85 - (sprinting ? 0.05 : 0) - crouchAmount * 0.07 - radHideEase * 0.36 - throwDip * 0.05 - radRise * 0.24 + radLift * 0.095,
+        -0.395 + crouchAmount * 0.04 + radHideEase * 0.18 + radLift * 0.05,
       );
       leftRadarRig.rotation.set(
-        -0.16 - (sprinting ? 0.18 : 0) - crouchAmount * 0.06 + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05,
-        0.34 - bobX * 0.8 + radHideEase * 0.48,
-        -0.04 + radHideEase * 0.34,
+        -0.16 - (sprinting ? 0.18 : 0) - crouchAmount * 0.06 + Math.sin(bobPhase) * 0.02 * moveFactor - radHideEase * 1.05 + radLift * 0.16 - radRise * 0.35,
+        0.34 - bobX * 0.8 + radHideEase * 0.48 - radLift * 0.22,
+        -0.04 + radHideEase * 0.34 - radLift * 0.1,
       );
 
       throwHandRig.visible = throwing;
@@ -1652,6 +1699,7 @@ export function createPlayerBody(): PlayerBodyRig {
   return {
     root,
     handGroup,
+    fuelCanGroup,
     update,
     applySanyaModel,
     hasLoadedModel: () => loadedSanyaScene !== null,

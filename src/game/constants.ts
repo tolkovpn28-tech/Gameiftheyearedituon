@@ -122,6 +122,14 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   puzzle_wing: 'Узел КИПиА (Изолятор)',
   secret_archive: 'Сектор-0 · Архив',
   descent_tunnel: 'Шахта −2 · Глубина',
+  prologue_vestibule: 'Служебный вход',
+  prologue_lobby: 'Вестибюль лифта №13',
+  prologue_guard: 'КПП охраны',
+  prologue_archive: 'Архив смены',
+  prologue_generator: 'Электрощитовая',
+  prologue_workshop: 'Мастерская',
+  prologue_dispatch: 'Диспетчерская лифта',
+  prologue_elevator: 'Лифт №13 · Кабина',
   corridor: 'Технический коридор',
 };
 
@@ -148,6 +156,14 @@ export const ZONE_COLORS: Record<ZoneId, string> = {
   puzzle_wing: '#a58bd9',
   secret_archive: '#68b8c9',
   descent_tunnel: '#bf2c24',
+  prologue_vestibule: '#c49650',
+  prologue_lobby: '#9eb8c2',
+  prologue_guard: '#69b88a',
+  prologue_archive: '#8aa4c8',
+  prologue_generator: '#d9783e',
+  prologue_workshop: '#b89f68',
+  prologue_dispatch: '#68b8c9',
+  prologue_elevator: '#e6a64e',
   corridor: '#728c9c',
 };
 

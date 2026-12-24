@@ -8094,10 +8094,10 @@ export function buildFactoryScene(
 
     // 4. РАЗДЕВАЛКА И ДУШЕВАЯ (11..22, -8..-2; walls W=10.5, E=22.5, N=-8.5, S=-1.5)
     addRoomSign(16.5 * CELL_SIZE, 4.0, -8.45 * CELL_SIZE, 0, 'РАЗДЕВАЛКА · ДУШЕВАЯ', 'СМЕНА №1–3', '#889db8');
-    // Grounded wooden changing benches aligned neatly in two rows
+    // Grounded wooden changing benches tucked north into the changing area (well clear of corridor z = -5.5..-3.5!)
     for (const bx of [13.5, 17.5]) {
       const wx = bx * CELL_SIZE;
-      const wz = -5.6 * CELL_SIZE;
+      const wz = -6.9 * CELL_SIZE;
       const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.12, 0.62)), mats.woodPlank);
       seat.position.set(wx, 0.52, wz);
       root.add(seat);
@@ -8109,58 +8109,523 @@ export function buildFactoryScene(
       addGroundShadow(wx, wz, 4.6, 0.9);
       addCollider(wx, wz, 2.25, 0.4);
     }
-    // Tiled shower stalls confined to solid North-East wall segment (z = -8.2..-5.9), clear of open corridor z = -5..-4!
+    // Detailed 4-stall Soviet tiled shower bay anchored flush in North-East corner (z = -33.90..-25.58, 3.58m north of corridor!)
     {
-      const stallCenterZ = -7.05 * CELL_SIZE;
-      const stallLen = 9.0;
-      const backX = 22.44 * CELL_SIZE;
-      const backTile = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 2.55, stallLen)), tileMat);
-      backTile.position.set(backX, 1.275, stallCenterZ);
-      const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.45, 0.1, stallLen)), mats.wallConcrete);
-      curb.position.set(22.5 * CELL_SIZE - 1.23, 0.05, stallCenterZ);
-      const rail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, stallLen - 0.6, 8)), chromeMat);
-      rail.rotation.x = Math.PI / 2;
-      rail.position.set(22.5 * CELL_SIZE - 2.34, 2.18, stallCenterZ);
-      root.add(backTile, curb, rail);
-      // Horizontal hot/cold feed pipes along solid East wall connecting shower risers
-      for (const py of [1.14, 1.42]) {
-        const hPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, stallLen - 0.8, 8)), chromeMat);
+      const wallE = 22.5 * CELL_SIZE; // 90.0
+      const stallCount = 4;
+      const stallPitch = 2.08;
+      const stallLen = stallCount * stallPitch; // 8.32
+      const stallDepth = 1.92;
+      const zNorth = -33.9;
+      const zSouth = zNorth + stallLen; // -25.58 (3.58m north of corridor edge -22.0!)
+      const stallCenterZ = (zNorth + zSouth) * 0.5;
+      const frontX = wallE - stallDepth; // 88.08
+      const backX = wallE - 0.06;
+
+      // Crisp wet glazed sea-green Soviet shower tile texture with wainscot band & water grime
+      const showerTileTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#252c29';
+        ctx.fillRect(0, 0, 256, 256);
+        const grid = 8;
+        const step = 256 / grid;
+        let seed = 4109;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        for (let gy = 0; gy < grid; gy++) {
+          for (let gx = 0; gx < grid; gx++) {
+            const x = gx * step;
+            const y = gy * step;
+            const isBorder = gy === 2;
+            const isLower = gy >= 5;
+            const tint = Math.round((rand() - 0.5) * 16);
+            const r = isBorder ? 48 + tint : isLower ? 76 + tint : 98 + tint;
+            const g = isBorder ? 76 + tint : isLower ? 98 + tint : 118 + tint;
+            const b = isBorder ? 70 + tint : isLower ? 90 + tint : 109 + tint;
+            ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r))},${Math.max(0, Math.min(255, g))},${Math.max(0, Math.min(255, b))})`;
+            ctx.fillRect(x + 1.5, y + 1.5, step - 3, step - 3);
+            const grad = ctx.createLinearGradient(0, y + 1.5, 0, y + step - 1.5);
+            grad.addColorStop(0, 'rgba(255,255,255,0.09)');
+            grad.addColorStop(0.7, 'rgba(0,0,0,0.02)');
+            grad.addColorStop(1, 'rgba(18,24,20,0.34)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x + 1.5, y + 1.5, step - 3, step - 3);
+            if (rand() > 0.74) {
+              ctx.fillStyle = 'rgba(78,52,32,0.24)';
+              ctx.fillRect(x + 4 + rand() * 14, y + 3, 2 + rand() * 5, 10 + rand() * 18);
+            }
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(2, 2);
+        tex.anisotropy = 4;
+        signTextures.push(tex);
+        return tex;
+      })();
+
+      // Dark wet mosaic floor pan texture
+      const showerFloorTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#1f2523';
+        ctx.fillRect(0, 0, 256, 256);
+        const grid = 12;
+        const step = 256 / grid;
+        let seed = 7331;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        for (let gy = 0; gy < grid; gy++) {
+          for (let gx = 0; gx < grid; gx++) {
+            const v = Math.round(62 + (rand() - 0.5) * 28);
+            const gShift = rand() > 0.5 ? 6 : 2;
+            ctx.fillStyle = `rgb(${v},${v + gShift},${v + 2})`;
+            ctx.fillRect(gx * step + 1.2, gy * step + 1.2, step - 2.4, step - 2.4);
+          }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(2, 4);
+        tex.anisotropy = 4;
+        signTextures.push(tex);
+        return tex;
+      })();
+
+      // Dirty frosted Soviet PVC shower curtain texture with vertical pleats & mildew bottom hem
+      const showerCurtainTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d')!;
+        const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+        vGrad.addColorStop(0, '#c2bda6');
+        vGrad.addColorStop(0.55, '#ada891');
+        vGrad.addColorStop(0.84, '#7d7a64');
+        vGrad.addColorStop(1, '#4f4c3c');
+        ctx.fillStyle = vGrad;
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 16; i++) {
+          const x = (i / 16) * 256;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,245,0.08)' : 'rgba(28,26,20,0.14)';
+          ctx.fillRect(x, 0, 8, 256);
+        }
+        // Subtle water-line grime & rust specks
+        let seed = 8219;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        for (let i = 0; i < 42; i++) {
+          ctx.fillStyle = `rgba(62,48,32,${0.08 + rand() * 0.16})`;
+          ctx.fillRect(rand() * 250, 150 + rand() * 102, 2 + rand() * 10, 4 + rand() * 18);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        signTextures.push(tex);
+        return tex;
+      })();
+
+      // Tiny brushed enamel texture for cold-water valve handles & ceramic soap dishes
+      const enamelGrainTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 64;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#cfcfcf';
+        ctx.fillRect(0, 0, 64, 64);
+        let seed = 9923;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+        for (let i = 0; i < 120; i++) {
+          const a = rand() > 0.5 ? 0.08 : 0.06;
+          ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(20,24,26,${a})`;
+          ctx.fillRect(rand() * 64, rand() * 64, 3 + rand() * 12, 1 + rand() * 2);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        signTextures.push(tex);
+        return tex;
+      })();
+
+      const showerTileMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: showerTileTex,
+          color: 0xc8d2cd,
+          roughness: 0.36,
+          metalness: 0.08,
+        }),
+      );
+      const showerFloorMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: showerFloorTex,
+          color: 0xaab4b0,
+          roughness: 0.28,
+          metalness: 0.14,
+        }),
+      );
+      const showerCurtainMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: showerCurtainTex,
+          color: 0xd9d4c2,
+          roughness: 0.54,
+          metalness: 0.02,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+        }),
+      );
+      const valveBlueMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: enamelGrainTex,
+          color: 0x316fa0,
+          roughness: 0.42,
+          metalness: 0.25,
+        }),
+      );
+      const soapCeramicMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: enamelGrainTex,
+          color: 0xbec5be,
+          roughness: 0.34,
+          metalness: 0.06,
+        }),
+      );
+      const soapBarMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: enamelGrainTex,
+          color: 0xc9b898,
+          roughness: 0.68,
+          metalness: 0.0,
+        }),
+      );
+      const towelMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: corpseFabricTex,
+          color: 0x7e8a88,
+          roughness: 0.92,
+          metalness: 0.0,
+        }),
+      );
+      const showerSprayMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: showerFloorTex,
+          color: 0x262928,
+          roughness: 0.55,
+          metalness: 0.72,
+        }),
+      );
+
+      const makeStallPlaqueMat = (num: string) => {
+        const c = document.createElement('canvas');
+        c.width = 96;
+        c.height = 64;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#1f4160';
+        ctx.fillRect(0, 0, 96, 64);
+        ctx.strokeStyle = '#d8e0e6';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(4, 4, 88, 56);
+        ctx.fillStyle = '#e7edf2';
+        ctx.font = 'bold 34px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(num, 48, 34);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        signTextures.push(tex);
+        return trackMat(
+          new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.38,
+            metalness: 0.18,
+          }),
+        );
+      };
+
+      // Pleated shower curtain geometry factory (subtle natural hanging wave folds)
+      const makePleatedCurtainGeo = (width: number, height: number, pleats: number, depth = 0.048) => {
+        const geo = trackGeo(new THREE.PlaneGeometry(width, height, 14, 1));
+        const pos = geo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          const u = pos.getX(i) / width + 0.5;
+          pos.setZ(i, Math.sin(u * Math.PI * pleats * 2) * depth);
+        }
+        geo.computeVertexNormals();
+        return geo;
+      };
+
+      // Tiled back wall + recessed dark mosaic shower pan + outer concrete curb lip with wet steel trim
+      const backTile = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 2.75, stallLen + 0.14)), showerTileMat);
+      backTile.position.set(backX, 1.375, stallCenterZ);
+      const backCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.2, 0.08, stallLen + 0.22)), mats.steelDark);
+      backCap.position.set(backX, 2.76, stallCenterZ);
+      const dadoTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.06, stallLen + 0.04)), mats.steelDark);
+      dadoTrim.position.set(wallE - 0.13, 1.88, stallCenterZ);
+      const showerPan = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(stallDepth - 0.14, 0.08, stallLen)), showerFloorMat);
+      showerPan.position.set(wallE - (stallDepth - 0.14) * 0.5, 0.04, stallCenterZ);
+      const curbLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.12, stallLen + 0.14)), mats.wallConcrete);
+      curbLip.position.set(frontX + 0.08, 0.06, stallCenterZ);
+      const curbCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.025, stallLen + 0.16)), mats.steelDark);
+      curbCap.position.set(frontX + 0.08, 0.125, stallCenterZ);
+      // Continuous overhead transom fascia beam & chrome curtain rod
+      const headerBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.28, stallLen + 0.16)), mats.steelDark);
+      headerBeam.position.set(frontX, 2.52, stallCenterZ);
+      const curtainRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, stallLen - 0.06, 10)), chromeMat);
+      curtainRod.rotation.x = Math.PI / 2;
+      curtainRod.position.set(frontX + 0.06, 2.26, stallCenterZ);
+      root.add(backTile, backCap, dadoTrim, showerPan, curbLip, curbCap, headerBeam, curtainRod);
+
+      // Enamel bay header sign mounted on a solid steel fascia backing above the transom beam
+      const signBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.02, 4.12)), mats.steelDark);
+      signBack.position.set(frontX - 0.02, 3.16, stallCenterZ);
+      root.add(signBack);
+      addRoomSign(frontX - 0.065, 3.16, stallCenterZ, -Math.PI / 2, 'ДУШЕВАЯ', 'ГОРЯЧАЯ · ХОЛОДНАЯ', '#7ec4b0');
+
+      // Continuous horizontal hot & cold supply manifold pipes + main shutoff valves at south end
+      for (const [py, vMat] of [[1.14, valveRedMat], [1.38, valveBlueMat]] as Array<[number, THREE.Material]>) {
+        const hPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.026, stallLen - 0.25, 8)), chromeMat);
         hPipe.rotation.x = Math.PI / 2;
-        hPipe.position.set(22.36 * CELL_SIZE, py, stallCenterZ);
+        hPipe.position.set(wallE - 0.16, py, stallCenterZ);
         root.add(hPipe);
+        // Main wheel shutoff valve near south edge of pipe run
+        const shutoff = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.085, 0.016, 6, 12)), vMat);
+        shutoff.rotation.y = Math.PI / 2;
+        shutoff.position.set(wallE - 0.24, py, zSouth - 0.18);
+        root.add(shutoff);
       }
-      // Subtle top cap strip finishing tiled backing wall cleanly
-      const capStrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.08, stallLen + 0.08)), mats.steelDark);
-      capStrip.position.set(backX, 2.56, stallCenterZ);
-      root.add(capStrip);
-    }
-    // Shower divider walls anchored solidly into East wall face (22.5 * CELL_SIZE), clear of corridor z = -5..-4
-    for (const sz of [-8.12, -7.05, -5.98]) {
-      const divX = 22.5 * CELL_SIZE - 1.22;
-      const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.44, 2.28, 0.16)), tileMat);
-      div.position.set(divX, 1.14, sz * CELL_SIZE);
-      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.48, 0.08, 0.2)), mats.steelDark);
-      trim.position.set(divX, 2.3, sz * CELL_SIZE);
-      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 2.32, 0.2)), mats.steelDark);
-      post.position.set(22.5 * CELL_SIZE - 2.42, 1.16, sz * CELL_SIZE);
-      root.add(div, trim, post);
-      addGroundShadow(divX, sz * CELL_SIZE, 2.55, 0.42);
-      addCollider(divX, sz * CELL_SIZE, 1.22, 0.16);
-    }
-    // Shower riser pipes, brass showerheads & floor drain grates flush on East wall
-    for (const sz of [-7.58, -6.52]) {
-      const sx = 22.38 * CELL_SIZE;
-      const wz = sz * CELL_SIZE;
-      const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 2.22, 8)), chromeMat);
-      riser.position.set(sx, 1.11, wz);
-      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.44, 8)), chromeMat);
-      arm.rotation.z = Math.PI / 2;
-      arm.position.set(sx - 0.19, 2.18, wz);
-      const head = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.13, 0.15, 12)), brassMat);
-      head.position.set(sx - 0.38, 2.06, wz);
-      const drain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 12)), mats.steelDark);
-      drain.position.set(sx - 0.85, 0.11, wz);
-      root.add(riser, arm, head, drain);
+
+      // 5 framed glazed-tile divider walls with steel posts, floor anchor flanges & pipe brackets
+      for (let i = 0; i <= stallCount; i++) {
+        const divZ = zNorth + i * stallPitch;
+        const divX = wallE - stallDepth * 0.5;
+        const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(stallDepth, 2.38, 0.14)), showerTileMat);
+        div.position.set(divX, 1.19, divZ);
+        const topTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(stallDepth + 0.04, 0.06, 0.18)), mats.steelDark);
+        topTrim.position.set(divX, 2.4, divZ);
+        const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 2.66, 0.18)), mats.steelDark);
+        post.position.set(frontX, 1.33, divZ);
+        const flange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.04, 0.28)), mats.steelRusted);
+        flange.position.set(frontX, 0.02, divZ);
+        const pipeClamp = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.36, 0.06)), brassMat);
+        pipeClamp.position.set(wallE - 0.16, 1.26, divZ + (i === stallCount ? -0.14 : 0.14));
+        root.add(div, topTrim, post, flange, pipeClamp);
+        addGroundShadow(divX, divZ, stallDepth + 0.16, 0.38);
+        addCollider(divX, divZ, stallDepth * 0.5, 0.1);
+      }
+
+      // Reusable fixture geometries
+      const drainRingGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.018, 12));
+      const drainBarGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.012, 0.016));
+      const duckSlatGeo = trackGeo(new THREE.BoxGeometry(0.09, 0.028, 1.18));
+      const duckRailGeo = trackGeo(new THREE.BoxGeometry(0.86, 0.024, 0.06));
+      const curtainRingGeo = trackGeo(new THREE.TorusGeometry(0.036, 0.007, 6, 10));
+      const armCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(-0.08, 0.12, 0),
+        new THREE.Vector3(-0.28, 0.16, 0),
+        new THREE.Vector3(-0.42, 0.04, 0),
+      ]);
+      const gooseneckGeo = trackGeo(new THREE.TubeGeometry(armCurve, 8, 0.022, 7, false));
+
+      // Per-stall curtains, plumbing, mixers, soap niches, duckboards, drains, plaques & drips
+      const curtainSpecs: Array<{ width: number; offsetZ: number; pleats: number; skewZ?: number }> = [
+        { width: 0.92, offsetZ: -0.46, pleats: 4 },          // Stall 01: half-open
+        { width: 1.84, offsetZ: 0.0, pleats: 7 },            // Stall 02: pulled shut (eerie!)
+        { width: 0.52, offsetZ: -0.68, pleats: 3 },          // Stall 03: mostly open
+        { width: 0.72, offsetZ: 0.58, pleats: 4, skewZ: 0.07 }, // Stall 04: torn/bunched askew
+      ];
+
+      for (let i = 0; i < stallCount; i++) {
+        const cz = zNorth + (i + 0.5) * stallPitch;
+        const sx = wallE - 0.17;
+        const stallGrp = new THREE.Group();
+
+        // Enamel stall number plaque above front transom bar
+        const plaque = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.03, 0.2, 0.3)),
+          makeStallPlaqueMat(`0${i + 1}`),
+        );
+        plaque.position.set(frontX - 0.07, 2.52, cz);
+        stallGrp.add(plaque);
+
+        // Vertical chrome riser pipe, mounting flange & bent gooseneck showerhead
+        const riser = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.96, 8)), chromeMat);
+        riser.position.set(sx, 1.72, cz);
+        const wallCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 10)), chromeMat);
+        wallCollar.rotation.z = Math.PI / 2;
+        wallCollar.position.set(wallE - 0.12, 2.16, cz);
+        const gooseneck = new THREE.Mesh(gooseneckGeo, chromeMat);
+        gooseneck.position.set(sx, 2.16, cz);
+        const headBell = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.115, 0.13, 12)), brassMat);
+        headBell.position.set(sx - 0.42, 2.14, cz);
+        const headDisc = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.105, 0.014, 12)), showerSprayMat);
+        headDisc.position.set(sx - 0.42, 2.075, cz);
+        stallGrp.add(riser, wallCollar, gooseneck, headBell, headDisc);
+
+        // Classic Soviet two-valve wall mixer (red hot / blue cold cross handles + diverter)
+        const mixerBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.12, 0.34)), brassMat);
+        mixerBody.position.set(sx - 0.04, 1.26, cz);
+        stallGrp.add(mixerBody);
+        for (const [dz, vMat] of [[-0.12, valveRedMat], [0.12, valveBlueMat]] as Array<[number, THREE.Material]>) {
+          const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8)), chromeMat);
+          stem.rotation.z = Math.PI / 2;
+          stem.position.set(sx - 0.12, 1.26, cz + dz);
+          const knob = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.036, 0.028, 8)), vMat);
+          knob.rotation.z = Math.PI / 2;
+          knob.position.set(sx - 0.17, 1.26, cz + dz);
+          stallGrp.add(stem, knob);
+        }
+
+        // Ceramic soap shelf + soap bar (plus rusty enamel mug in Stall 02)
+        const soapShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.035, 0.34)), soapCeramicMat);
+        soapShelf.position.set(wallE - 0.22, 1.04, cz + 0.44);
+        const soapBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.09, 0.032, 0.13)), soapBarMat);
+        soapBar.position.set(wallE - 0.22, 1.072, cz + 0.41);
+        soapBar.rotation.y = i * 0.35;
+        stallGrp.add(soapShelf, soapBar);
+        if (i === 1) {
+          const mug = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.05, 0.12, 10)), mats.steelRusted);
+          mug.position.set(wallE - 0.22, 1.12, cz + 0.54);
+          stallGrp.add(mug);
+        }
+
+        // Towel hook on inner north divider face + damp hanging grey towel in Stall 03
+        const hook = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.09, 6)), chromeMat);
+        hook.rotation.x = Math.PI / 2;
+        hook.position.set(frontX + 0.38, 1.64, cz - stallPitch * 0.5 + 0.11);
+        stallGrp.add(hook);
+        if (i === 2) {
+          const towel = new THREE.Mesh(makePleatedCurtainGeo(0.32, 0.72, 2, 0.025), towelMat);
+          towel.position.set(frontX + 0.38, 1.28, cz - stallPitch * 0.5 + 0.16);
+          stallGrp.add(towel);
+        }
+
+        // Slatted wooden duckboard raised cleanly on the wet mosaic pan (clear of curb & drain)
+        const duckGrp = new THREE.Group();
+        duckGrp.position.set(sx - 1.05, 0.092, cz);
+        duckGrp.rotation.y = i === 3 ? 0.14 : i === 1 ? -0.04 : 0.02;
+        for (const rz of [-0.46, 0.46]) {
+          const rail = new THREE.Mesh(duckRailGeo, mats.woodDark);
+          rail.position.set(0, 0, rz);
+          duckGrp.add(rail);
+        }
+        for (let s = 0; s < 6; s++) {
+          const slat = new THREE.Mesh(duckSlatGeo, mats.woodPlank);
+          slat.position.set(-0.375 + s * 0.15, 0.022, 0);
+          duckGrp.add(slat);
+        }
+        stallGrp.add(duckGrp);
+
+        // Recessed cast-iron slotted floor drain beneath showerhead arc
+        const drainX = sx - 0.36;
+        const drainRing = new THREE.Mesh(drainRingGeo, mats.steelDark);
+        drainRing.position.set(drainX, 0.088, cz);
+        stallGrp.add(drainRing);
+        for (let g = -2; g <= 2; g++) {
+          const bar = new THREE.Mesh(drainBarGeo, mats.steelRusted);
+          bar.position.set(drainX, 0.095, cz + g * 0.036);
+          stallGrp.add(bar);
+        }
+
+        // Pleated hanging PVC shower curtain + brass rings along overhead chrome rod
+        const cSpec = curtainSpecs[i];
+        const curtain = new THREE.Mesh(
+          makePleatedCurtainGeo(cSpec.width, 1.98, cSpec.pleats),
+          showerCurtainMat,
+        );
+        curtain.rotation.y = -Math.PI / 2;
+        if (cSpec.skewZ) curtain.rotation.x = cSpec.skewZ;
+        curtain.position.set(frontX + 0.06, 1.24, cz + cSpec.offsetZ);
+        stallGrp.add(curtain);
+        const ringCount = Math.max(3, Math.round(cSpec.width / 0.24));
+        for (let r = 0; r < ringCount; r++) {
+          const t = ringCount === 1 ? 0.5 : r / (ringCount - 1);
+          const rz = cz + cSpec.offsetZ - cSpec.width * 0.46 + t * cSpec.width * 0.92;
+          const ring = new THREE.Mesh(curtainRingGeo, brassMat);
+          ring.position.set(frontX + 0.06, 2.24, rz);
+          stallGrp.add(ring);
+        }
+
+        // Soft wet puddle decals inside stalls + spilling slightly onto concrete outside Stalls 02 & 03
+        const inPuddle = new THREE.Mesh(puddleGeo, mats.puddleDecal);
+        inPuddle.rotation.x = -Math.PI / 2;
+        inPuddle.position.set(sx - 0.55, 0.086, cz);
+        inPuddle.scale.set(1.35, 1.35, 1);
+        inPuddle.receiveShadow = false;
+        stallGrp.add(inPuddle);
+        if (i === 1 || i === 2) {
+          const outPuddle = new THREE.Mesh(puddleGeo, mats.puddleDecal);
+          outPuddle.rotation.x = -Math.PI / 2;
+          outPuddle.position.set(frontX - 0.58, 0.012, cz + (i === 1 ? 0.14 : -0.18));
+          outPuddle.scale.set(1.5, 1.9, 1);
+          outPuddle.receiveShadow = false;
+          stallGrp.add(outPuddle);
+        }
+
+        // Live animated dripping water from Stall 02 & Stall 04 showerheads (zero extra lights!)
+        if (i === 1 || i === 3) {
+          const drop = new THREE.Mesh(dripGeo, dripMat);
+          drop.position.set(sx - 0.42, 2.04, cz);
+          const rippleMat = trackMat(
+            new THREE.MeshBasicMaterial({
+              color: 0xb7d9e8,
+              transparent: true,
+              opacity: 0.0,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            }),
+          );
+          const ripple = new THREE.Mesh(rippleGeo, rippleMat);
+          ripple.rotation.x = -Math.PI / 2;
+          ripple.position.set(sx - 0.42, 0.098, cz);
+          root.add(drop, ripple);
+          waterDrips.push({
+            drop,
+            ripple,
+            rippleMat,
+            ceilY: 2.22,
+            phase: i === 1 ? 0.12 : 0.61,
+            speed: i === 1 ? 0.62 : 0.44,
+          });
+        }
+
+        root.add(stallGrp);
+      }
+
+      // Relocated ribbed rubber bath mat flush outside Stall 02–03 + rusted bucket & leaning mop beside Stall 04
+      const bathMat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 0.032, 4.4)), mats.rubber);
+      bathMat.position.set(frontX - 0.78, 0.016, stallCenterZ);
+      root.add(bathMat);
+      for (let r = -4; r <= 4; r++) {
+        const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.035, 0.014, 4.15)), mats.steelDark);
+        rib.position.set(frontX - 0.78 + r * 0.11, 0.036, stallCenterZ);
+        root.add(rib);
+      }
+      const bucketX = frontX - 0.45;
+      const bucketZ = zSouth + 0.52; // -25.06 (3.06m north of corridor!)
+      const bucket = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.17, 0.42, 12)), mats.steelRusted);
+      bucket.position.set(bucketX, 0.21, bucketZ);
+      const mopHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 1.55, 6)), mats.woodPlank);
+      mopHandle.position.set(bucketX + 0.14, 0.74, bucketZ - 0.08);
+      mopHandle.rotation.set(-0.08, 0, -0.2);
+      const mopHead = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.09, 0.16)), towelMat);
+      mopHead.position.set(bucketX, 0.08, bucketZ);
+      root.add(bucket, mopHandle, mopHead);
+      addCollider(bucketX, bucketZ, 0.26, 0.26);
     }
     // Secondary locker-room dressing: worker locker banks FLUSH against North wall (-8.5)
     for (const lx of [12.5, 15.2, 17.9, 20.4]) {
@@ -8192,13 +8657,6 @@ export function buildFactoryScene(
       mirror.position.set(10.53 * CELL_SIZE, 1.66, sinkZ);
       root.add(trough, stand, mirror);
       addCollider(sinkX, sinkZ, 0.42, 1.82);
-    }
-    {
-      const mat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.03, 1.3)), mats.rubber);
-      mat.position.set(20.6 * CELL_SIZE, 0.015, -7.05 * CELL_SIZE);
-      const bucket = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.18, 0.42, 12)), mats.steelRusted);
-      bucket.position.set(20.9 * CELL_SIZE, 0.21, -7.95 * CELL_SIZE);
-      root.add(mat, bucket);
     }
 
     // 5. СТОЛОВАЯ №13 (24..34, -8..-2): dining tables + serving counter
@@ -9807,8 +10265,28 @@ export function buildFactoryScene(
   // =========================================================================
   {
     const safeClear = (x: number, z: number, hx: number, hz: number, wallFlush = false): boolean => {
-      const probe = wallFlush ? Math.max(0.08, Math.min(hx, hz) - 0.14) : Math.max(hx, hz) + 0.14;
-      if (map.isSolidWorld(x, z, probe)) return false;
+      if (wallFlush) {
+        const probe = Math.max(0.08, Math.min(hx, hz) - 0.14);
+        if (map.isSolidWorld(x, z, probe)) return false;
+      } else {
+        // Test true AABB center + 4 corners + edge midpoints instead of an over-inflated circle of radius max(hx, hz)!
+        const pad = 0.18;
+        const px = hx + pad;
+        const pz = hz + pad;
+        if (
+          map.isSolidWorld(x, z, 0.14) ||
+          map.isSolidWorld(x - px, z - pz, 0.08) ||
+          map.isSolidWorld(x + px, z - pz, 0.08) ||
+          map.isSolidWorld(x - px, z + pz, 0.08) ||
+          map.isSolidWorld(x + px, z + pz, 0.08) ||
+          map.isSolidWorld(x - px, z, 0.08) ||
+          map.isSolidWorld(x + px, z, 0.08) ||
+          map.isSolidWorld(x, z - pz, 0.08) ||
+          map.isSolidWorld(x, z + pz, 0.08)
+        ) {
+          return false;
+        }
+      }
       for (const c of map.propColliders) {
         if (x + hx + 0.08 > c.minX && x - hx - 0.08 < c.maxX && z + hz + 0.08 > c.minZ && z - hz - 0.08 < c.maxZ) {
           return false;
@@ -10842,81 +11320,132 @@ export function buildFactoryScene(
     };
 
     // Place verified massive machinery & landmark structures across EVERY large factory wing
+    // 1. Узел КИПиА (puzzle_wing)
     addKipiaInstrumentIsland(36.2, 17.6, 0);
     addHeavySteelStockRack(31.8, 17.6, Math.PI / 2);
     addKipiaWallConsole(38.6, 14.6, -Math.PI / 2);
-    addAssemblyConveyorLine(33.8, 15.6, 0, 6.4);
+    addKipiaWallConsole(32.8, 14.8, 0);
+    addCompressorSkid(36.2, 14.0, 0);
 
+    // 2. Главный цех (main_hall — clearly framed on BOTH flanks of the central aisle!)
+    placeHeavyMachine('cnc', 11.4, 14.0, Math.PI / 2);
+    placeHeavyMachine('mill', 17.6, 14.0, -Math.PI / 2);
+    addAssemblyConveyorLine(14.5, 20.6, 0, 7.2);
+    placeHeavyMachine('grinder', 11.4, 19.2, Math.PI / 2);
+    placeHeavyMachine('shear', 17.6, 19.2, -Math.PI / 2);
+    addHvSwitchgearBay(11.6, 11.0, Math.PI / 2);
+    addHvSwitchgearBay(17.4, 11.0, -Math.PI / 2);
+
+    // 3. Компрессорная (compressor)
     placeHeavyMachine('cnc', -4.2, 13.0, Math.PI / 2);
     placeHeavyMachine('shear', -6.8, 19.6, Math.PI);
     placeHeavyMachine('mill', -5.4, 16.4, -Math.PI / 2);
-    addCompressorSkid(-9.4, 14.0, Math.PI / 2);
-    addCompressorSkid(-9.4, 18.6, Math.PI / 2);
+    addCompressorSkid(-8.2, 14.2, 0);
+    addCompressorSkid(-4.2, 19.2, Math.PI);
     addHeavySteelStockRack(-10.8, 16.4, Math.PI / 2);
 
+    // 4. Гараж и погрузка (garage)
     addHeavySteelStockRack(-8.8, 2.4, 0);
     placeHeavyMachine('shear', -4.2, 5.4, -Math.PI / 2);
     addHorizontalVesselSkid(-10.8, 4.8, Math.PI / 2);
-    addAssemblyConveyorLine(-7.2, 6.2, 0, 7.2);
+    addAssemblyConveyorLine(-6.2, 2.4, 0, 6.4);
+    placeHeavyMachine('mill', -6.2, 7.2, 0);
 
-    placeHeavyMachine('mill', 11.8, 16.8, Math.PI / 2);
-    placeHeavyMachine('grinder', 17.2, 17.2, -Math.PI / 2);
-    addAssemblyConveyorLine(14.5, 19.2, 0, 7.2);
-
+    // 5. РМЦ (rmc)
     placeHeavyMachine('cnc', 23.2, 13.2, 0);
-    placeHeavyMachine('grinder', 23.6, 19.8, Math.PI);
-    addAssemblyConveyorLine(25.0, 17.6, 0, 6.2);
+    placeHeavyMachine('grinder', 25.2, 12.2, Math.PI);
+    placeHeavyMachine('mill', 21.8, 17.6, Math.PI / 2);
+    addAssemblyConveyorLine(25.0, 16.2, 0, 6.2);
+    addHeavySteelStockRack(21.8, 20.6, 0);
 
-    addHeavySteelStockRack(22.8, 3.0, 0);
-    placeHeavyMachine('shear', 26.8, 5.8, -Math.PI / 2);
+    // 6. Склад металла (storage)
+    addHeavySteelStockRack(23.2, 3.4, 0);
+    addAssemblyConveyorLine(25.0, 6.6, 0, 6.0);
 
+    // 7. Котельная (boiler) & Насосная (pump)
     addHorizontalVesselSkid(7.4, 19.4, Math.PI / 2);
-    addCompressorSkid(3.4, 14.6, 0);
+    addCompressorSkid(7.6, 15.8, Math.PI / 2);
+    addHorizontalVesselSkid(5.2, 21.0, 0);
     placeHeavyMachine('cnc', 7.6, 8.2, -Math.PI / 2);
-    addCompressorSkid(3.2, 4.6, 0);
+    addCompressorSkid(3.4, 7.0, 0);
+
+    // 8. Лаборатория ОТК (otk_lab)
     placeHeavyMachine('grinder', 4.2, -6.2, 0);
     addHeavySteelStockRack(-5.4, -3.8, 0);
     addKipiaWallConsole(0.2, -3.8, Math.PI);
+    addKipiaInstrumentIsland(-3.2, -5.2, 0);
+    addKipiaWallConsole(3.2, -3.0, Math.PI);
 
+    // 9. Столовая №13 (canteen) & Диспетчерская (dispatch)
+    addHeavySteelStockRack(28.2, -3.0, 0);
+    addKipiaWallConsole(32.0, -4.0, -Math.PI / 2);
+    addKipiaInstrumentIsland(-9.0, 25.4, 0);
+    addKipiaWallConsole(-3.2, 27.0, -Math.PI / 2);
+    addHvSwitchgearBay(-9.8, 29.0, 0);
+    addAssemblyConveyorLine(-4.2, 29.2, 0, 6.4);
+
+    // 10. Подстанция (substation)
     addHvSwitchgearBay(11.8, 2.2, 0);
     addHvSwitchgearBay(17.0, 2.2, 0);
     addCompressorSkid(14.5, 4.2, 0);
 
+    // 11. Слесарный (fitters)
     placeHeavyMachine('cnc', 44.2, 6.8, Math.PI / 2);
+    addAssemblyConveyorLine(48.2, 6.2, 0, 7.2);
+    addCompressorSkid(52.4, 6.2, 0);
+    addHeavySteelStockRack(44.2, 3.8, Math.PI / 2);
+
+    // 12. Токарный (lathe)
     placeHeavyMachine('mill', 44.2, 17.6, Math.PI / 2);
-    addAssemblyConveyorLine(49.4, 14.4, 0, 7.2);
-    addAssemblyConveyorLine(49.4, 19.6, 0, 7.2);
+    addAssemblyConveyorLine(48.2, 14.4, 0, 7.2);
+    addAssemblyConveyorLine(48.2, 19.4, 0, 7.2);
+    addAssemblyConveyorLine(52.6, 17.0, Math.PI / 2, 6.4);
     addHeavySteelStockRack(55.2, 13.4, Math.PI / 2);
 
+    // 13. Прессово-термический зал (press_hall)
     placeHeavyMachine('shear', 45.2, 24.4, 0);
     placeHeavyMachine('cnc', 45.2, 29.8, Math.PI);
     addArcFurnace(52.0, 26.8, -Math.PI / 2);
-    addAssemblyConveyorLine(48.0, 24.4, 0, 6.8);
+    addAssemblyConveyorLine(49.2, 24.2, 0, 6.8);
+    addHeavySteelStockRack(48.4, 30.0, 0);
+    addCompressorSkid(53.0, 29.6, Math.PI);
 
+    // 14. Литейный пролёт (foundry)
     placeHeavyMachine('shear', 60.8, 9.2, Math.PI);
     placeHeavyMachine('mill', 70.2, 3.6, -Math.PI / 2);
     addArcFurnace(62.5, 4.6, 0);
     addArcFurnace(69.2, 8.6, Math.PI);
-    addAssemblyConveyorLine(65.8, 6.4, 0, 7.2);
+    addAssemblyConveyorLine(64.4, 9.8, 0, 7.2);
+    addHeavySteelStockRack(69.0, 5.8, Math.PI / 2);
+    addHorizontalVesselSkid(60.4, 6.2, Math.PI / 2);
 
+    // 15. Инструментальная (tool_crib)
     placeHeavyMachine('cnc', 64.4, 19.6, Math.PI);
     addHeavySteelStockRack(61.2, 15.6, Math.PI / 2);
     addAssemblyConveyorLine(66.2, 15.8, 0, 7.2);
     placeHeavyMachine('mill', 69.4, 19.4, -Math.PI / 2);
+    addHeavySteelStockRack(69.2, 15.0, Math.PI / 2);
+    placeHeavyMachine('grinder', 62.2, 19.2, Math.PI / 2);
 
+    // 16. Венткамера (vent_hall) & Сектор-0 (secret_archive)
     addHorizontalVesselSkid(47.4, -2.2, 0);
     addCompressorSkid(52.8, -3.8, 0);
     addHorizontalVesselSkid(55.6, -4.4, Math.PI / 2);
+    addCompressorSkid(49.8, -4.4, 0);
     addKipiaWallConsole(36.0, 27.2, 0);
+    addKipiaInstrumentIsland(35.0, 24.4, 0);
 
     // Overhead double-girder bridge cranes across high-ceiling halls (non-blocking!)
     addOverheadBridgeCrane(14.5, 16.0, 8.2, 8.2, true, -0.18);
+    addOverheadBridgeCrane(14.5, 20.4, 8.2, 8.2, true, 0.22);
     addOverheadBridgeCrane(35.5, 16.2, 9.6, 5.55, true, 0.24);
+    addOverheadBridgeCrane(49.5, 6.2, 13.0, 5.55, true, 0.16);
     addOverheadBridgeCrane(49.5, 16.6, 13.0, 5.55, true, -0.22);
     addOverheadBridgeCrane(49.5, 27.0, 13.0, 5.55, true, 0.14);
     addOverheadBridgeCrane(65.5, 6.5, 13.2, 5.55, true, -0.12);
     addOverheadBridgeCrane(-7.5, 16.0, 9.6, 5.55, true, 0.2);
     addOverheadBridgeCrane(65.0, 17.0, 12.2, 5.55, true, -0.26);
+    addOverheadBridgeCrane(-6.0, 27.2, 11.4, 5.55, true, 0.18);
 
     // Wall-mounted Soviet power boxes flanking key doors, breaker, relays & maintenance bays
     const isClearOfWallFixtures = (x: number, z: number, minDist = 2.6) => {

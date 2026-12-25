@@ -123,7 +123,7 @@ export function GameHud({
       : '#c49650';
     const fadeOpacity = Math.max(0, Math.min(1, hud.cutscene.fade ?? 0));
     return (
-      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between">
         {isDropAlarm && (
           <div
             className="pointer-events-none fixed inset-0"
@@ -214,8 +214,16 @@ export function GameHud({
                 {hud.chasePrompt.status === 'active' ? (
                   <button
                     type="button"
-                    onClick={onTriggerChasePrompt}
-                    className="flex flex-col items-center gap-1.5 px-6 py-2.5 border-2 border-[#f0c078] bg-[#140d09]/92 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onTriggerChasePrompt?.();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onTriggerChasePrompt?.();
+                    }}
+                    className="flex flex-col items-center gap-1.5 px-7 py-3 min-h-[54px] border-2 border-[#f0c078] bg-[#140d09]/95 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl touch-none select-none"
                   >
                     <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-display tracking-wider uppercase">
                       {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
@@ -281,7 +289,7 @@ export function GameHud({
 
     return (
       <div
-        className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+        className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between"
         style={{
           paddingTop: 'max(1rem, env(safe-area-inset-top))',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
@@ -652,7 +660,7 @@ export function GameHud({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+      className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between"
       style={{
         paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.85rem, env(safe-area-inset-bottom))',
@@ -1113,49 +1121,6 @@ export function GameHud({
         {!isTouch && <div className="w-24 shrink-0" />}
 
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
-          {hud.chasePrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
-            <div
-              className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center"
-              style={{
-                bottom: isTouch
-                  ? 'max(6.2rem, calc(env(safe-area-inset-bottom) + 5.6rem))'
-                  : 'max(4.1rem, calc(env(safe-area-inset-bottom) + 3.5rem))',
-              }}
-            >
-              {hud.chasePrompt.status === 'active' ? (
-                <button
-                  type="button"
-                  onClick={onTriggerChasePrompt}
-                  className="flex flex-col items-center gap-1.5 px-6 py-2.5 border-2 border-[#f0c078] bg-[#140d09]/92 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl"
-                >
-                  <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-display tracking-wider uppercase whitespace-nowrap">
-                    {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
-                    <span>{hud.chasePrompt.label}</span>
-                  </span>
-                  <span className="w-40 sm:w-48 h-1.5 bg-white/15 overflow-hidden block">
-                    <span
-                      className="block h-full origin-left"
-                      style={{
-                        transform: `scaleX(${Math.max(0, Math.min(1, hud.chasePrompt.progress))})`,
-                        backgroundColor: hud.chasePrompt.progress < 0.35 ? '#d4493b' : '#f0c078',
-                      }}
-                    />
-                  </span>
-                </button>
-              ) : (
-                <span
-                  className={`px-4 py-1 text-xs font-mono-num tracking-widest uppercase border whitespace-nowrap ${
-                    hud.chasePrompt.status === 'hit'
-                      ? 'border-[#6fe39c] bg-[#0b1f14]/92 text-[#9df5be]'
-                      : 'border-[#d4493b] bg-[#240a08]/92 text-[#ff9f96]'
-                  }`}
-                >
-                  {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
-                </span>
-              )}
-            </div>
-          )}
-
           {hud.subtitle && (
             <div
               className={`fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-white leading-snug ${
@@ -1328,6 +1293,58 @@ export function GameHud({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Chase QTE overlay rendered above MobileControls (z-25) and bottom row (z-20) so mobile taps never get swallowed */}
+      {hud.chasePrompt && !hud.hiding && !hud.activeNote && !hud.mapExpanded && (
+        <div
+          className="pointer-events-auto fixed left-1/2 -translate-x-1/2 z-40 flex flex-col items-center touch-none select-none"
+          style={{
+            bottom: isTouch
+              ? 'max(6.4rem, calc(env(safe-area-inset-bottom) + 5.8rem))'
+              : 'max(4.4rem, calc(env(safe-area-inset-bottom) + 3.8rem))',
+          }}
+        >
+          {hud.chasePrompt.status === 'active' ? (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onTriggerChasePrompt?.();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTriggerChasePrompt?.();
+              }}
+              className="flex flex-col items-center gap-1.5 px-7 py-3 min-h-[56px] border-2 border-[#f0c078] bg-[#140d09]/95 text-[#fff4de] hover:bg-[#26160d] active:scale-95 transition-transform cursor-pointer shadow-2xl touch-none select-none animate-pulse"
+            >
+              <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-display tracking-wider uppercase whitespace-nowrap">
+                {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
+                <span>{hud.chasePrompt.label}</span>
+              </span>
+              <span className="w-44 sm:w-52 h-2 bg-white/15 overflow-hidden block">
+                <span
+                  className="block h-full origin-left"
+                  style={{
+                    transform: `scaleX(${Math.max(0, Math.min(1, hud.chasePrompt.progress))})`,
+                    backgroundColor: hud.chasePrompt.progress < 0.35 ? '#d4493b' : '#f0c078',
+                  }}
+                />
+              </span>
+            </button>
+          ) : (
+            <span
+              className={`px-4 py-1.5 text-xs font-mono-num tracking-widest uppercase border whitespace-nowrap ${
+                hud.chasePrompt.status === 'hit'
+                  ? 'border-[#6fe39c] bg-[#0b1f14]/94 text-[#9df5be]'
+                  : 'border-[#d4493b] bg-[#240a08]/94 text-[#ff9f96]'
+              }`}
+            >
+              {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
+            </span>
+          )}
         </div>
       )}
 

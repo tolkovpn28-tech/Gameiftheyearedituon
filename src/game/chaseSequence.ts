@@ -117,6 +117,31 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     return m;
   };
 
+  const bakeBoxUVs = (geo: THREE.BoxGeometry, tileU = 3.8, tileV = 3.8) => {
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const ax = Math.abs(norm.getX(i));
+      const ay = Math.abs(norm.getY(i));
+      if (ax > 0.5) {
+        // Side wall faces (±X): tile horizontally along Z, vertically along Y
+        uv.setXY(i, z / tileU, y / tileV);
+      } else if (ay > 0.5) {
+        // Top/bottom faces (±Y): tile along X and Z
+        uv.setXY(i, x / tileU, z / tileV);
+      } else {
+        // End cap faces (±Z): tile along X and Y
+        uv.setXY(i, x / tileU, y / tileV);
+      }
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
+
   // Floor slab raised slightly above y=0 factory floor to avoid z-fighting + center diamond walkway + hazard curbing
   const floorGeo = trackGeo(new THREE.PlaneGeometry(TUNNEL_W + 0.8, TUNNEL_LEN));
   const chFloorUv = floorGeo.getAttribute('uv') as THREE.BufferAttribute;
@@ -131,41 +156,34 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   floor.position.set(0, 0.015, TUNNEL_LEN * 0.5);
   root.add(floor);
 
-  const grateGeo = trackGeo(new THREE.BoxGeometry(2.05, 0.04, TUNNEL_LEN - 2));
+  const grateGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(2.05, 0.04, TUNNEL_LEN - 2)), 1.8, 1.8);
   const grate = new THREE.Mesh(grateGeo, mats.diamondPlate);
   grate.position.set(0, 0.032, TUNNEL_LEN * 0.5);
   root.add(grate);
 
-  const curbGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.14, TUNNEL_LEN));
+  const curbGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, 0.14, TUNNEL_LEN)), 1.6, 0.4);
   for (const sx of [-1, 1]) {
     const curb = new THREE.Mesh(curbGeo, mats.hazard);
     curb.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.08, TUNNEL_LEN * 0.5);
     root.add(curb);
   }
 
-  // Side concrete walls & heavy industrial ceiling (outer flanges bridge neatly to 8m carved corridor width)
-  const wallGeo = trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, TUNNEL_LEN));
+  // Side concrete walls & heavy industrial ceiling (world-scale UVs stop 120m smear stretching!)
+  const wallGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, TUNNEL_LEN)), 4.0, TUNNEL_H);
   for (const sx of [-1, 1]) {
     const wall = new THREE.Mesh(wallGeo, sx < 0 ? mats.wallConcrete : mats.wallTeal);
     wall.position.set(sx * (TUNNEL_W * 0.5 + 0.7), TUNNEL_H * 0.5, TUNNEL_LEN * 0.5);
     root.add(wall);
   }
 
-  const ceilGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.8, 0.45, TUNNEL_LEN));
-  const chCeilUv = ceilGeo.getAttribute('uv') as THREE.BufferAttribute;
-  const chCeilRepX = (TUNNEL_W + 2.8) / 4.0;
-  const chCeilRepY = TUNNEL_LEN / 4.0;
-  for (let i = 0; i < chCeilUv.count; i++) {
-    chCeilUv.setXY(i, chCeilUv.getX(i) * chCeilRepX, chCeilUv.getY(i) * chCeilRepY);
-  }
-  chCeilUv.needsUpdate = true;
+  const ceilGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.8, 0.45, TUNNEL_LEN)), 4.0, 4.0);
   const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
   ceil.position.set(0, TUNNEL_H + 0.22, TUNNEL_LEN * 0.5);
   root.add(ceil);
 
   // Entry overhead steel header framing the transition from РМЦ straight into the long chase tunnel
   const entryHeader = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.6, 1.8, 0.55)),
+    bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.6, 1.8, 0.55)), 2.8, 1.8),
     mats.steelDark,
   );
   entryHeader.position.set(0, TUNNEL_H + 0.85, 0.2);
@@ -190,9 +208,15 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
 
   // Steel rib arches + overhead pipes + cable trays every 4.5m for roaring parallax speed sense!
   const ribCount = Math.floor(TUNNEL_LEN / 4.5);
-  const sideRibGeo = trackGeo(new THREE.BoxGeometry(0.28, TUNNEL_H, 0.34));
-  const topRibGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W, 0.32, 0.36));
+  const sideRibGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, TUNNEL_H, 0.34)), 1.6, 2.2);
+  const topRibGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W, 0.32, 0.36)), 2.4, 1.2);
   const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, TUNNEL_LEN - 2, 10));
+  const pipeUv = pipeGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const pipeRepV = (TUNNEL_LEN - 2) / 3.2;
+  for (let i = 0; i < pipeUv.count; i++) {
+    pipeUv.setY(i, pipeUv.getY(i) * pipeRepV);
+  }
+  pipeUv.needsUpdate = true;
   pipeGeo.rotateX(Math.PI / 2);
 
   for (const sx of [-1, 1]) {
@@ -205,7 +229,7 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     root.add(pHigh);
 
     const tray = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.32, 0.08, TUNNEL_LEN - 2)),
+      bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.32, 0.08, TUNNEL_LEN - 2)), 2.2, 2.2),
       mats.steelDark,
     );
     tray.position.set(sx * (TUNNEL_W * 0.5 - 0.68), TUNNEL_H - 0.42, TUNNEL_LEN * 0.5);

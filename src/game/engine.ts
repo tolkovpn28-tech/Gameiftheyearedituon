@@ -1242,10 +1242,10 @@ export class FactoryGameEngine {
     const dpr = window.devicePixelRatio || 1;
     const scale = THREE.MathUtils.clamp(this.settings.renderScale ?? 1.0, 0.5, 1.25) * this.drsScale;
     if (this.isTouchHardware) {
-      const base = this.settings.quality === 'low' ? 0.9 : this.settings.quality === 'medium' ? 1.2 : 1.5;
-      return Math.min(1.6, Math.max(0.75, Math.min(base, dpr) * scale));
+      const base = this.settings.quality === 'low' ? 0.72 : this.settings.quality === 'medium' ? 0.9 : 1.08;
+      return Math.min(1.15, Math.max(0.62, Math.min(base, dpr) * scale));
     }
-    const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.90 : 1.0;
+    const base = this.settings.quality === 'low' ? 0.78 : this.settings.quality === 'medium' ? 0.9 : 1.0;
     return Math.min(1.15, Math.max(0.45, Math.min(base, dpr) * scale));
   }
 
@@ -3679,6 +3679,11 @@ export class FactoryGameEngine {
 
   public triggerInteract() {
     if (this.activeNote || this.prologueKeypadOpen) return;
+    if (this.phase === 'playing' && this.chasePrompt?.status === 'active') {
+      this.audio.unlock();
+      this.triggerChasePrompt();
+      return;
+    }
     if (this.phase === 'prologue') {
       this.audio.unlock();
       this.handlePrologueInteract();
@@ -6328,7 +6333,12 @@ export class FactoryGameEngine {
             progress,
             status: 'active',
           };
-          if (!prev || prev.id !== activeStation.id || prev.status !== 'active') {
+          if (
+            !prev ||
+            prev.id !== activeStation.id ||
+            prev.status !== 'active' ||
+            Math.abs(prev.progress - progress) >= 0.035
+          ) {
             this.emitHud();
           }
         } else {
@@ -6592,9 +6602,8 @@ export class FactoryGameEngine {
 
   private cullFactoryProps(cx: number, cz: number) {
     const isTouch = this.isTouchHardware;
-    const scale2 = this.devMode ? 1.35 : 1.0;
-    const wallCullEnabled =
-      !(this.devMode && this.devNoclip) && !this.map.isSolidWorld(cx, cz, 0.05);
+    const scale2 = this.devMode ? (isTouch ? 1.0 : 1.2) : 1.0;
+    const wallCullEnabled = !this.map.isSolidWorld(cx, cz, 0.05);
     const cullList = this.factory.cullables;
     for (let i = 0; i < cullList.length; i++) {
       const c = cullList[i];
@@ -6657,7 +6666,7 @@ export class FactoryGameEngine {
       inLongTunnel
         ? isTouch ? 128 : 148
         : this.devMode && this.devFullbright
-        ? isTouch ? 88 : 120
+        ? isTouch ? 58 : 96
         : this.phase === 'menu'
         ? isTouch ? 62 : 84
         : inCutscene

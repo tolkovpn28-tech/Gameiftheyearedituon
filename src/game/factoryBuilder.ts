@@ -18,7 +18,11 @@ import {
   spawnDetailedHexBolt,
 } from './propModels';
 import { createWallSignTexture } from './signTextures';
-import { createBatteryLabelTexture, createBoneTextures } from './textures';
+import {
+  createBatteryLabelTexture,
+  createBoneTextures,
+  createCompartmentDoorTextures,
+} from './textures';
 import type { CctvCameraDef } from './types';
 
 export interface AnimatedLightEntry {
@@ -5574,6 +5578,21 @@ export function buildFactoryScene(
   const trapPartMeshes = new Map<string, THREE.Group>();
   const installedPartMeshes = new Map<string, THREE.Mesh>();
 
+  // Shared crisp painted Soviet industrial steel door PBR texture set (used by blast doors & compartment doors)
+  const sharedDoorTex = createCompartmentDoorTextures(isSoftwareGl ? 2 : 4);
+  signTextures.push(sharedDoorTex.map, sharedDoorTex.normalMap, sharedDoorTex.roughnessMap);
+  const blastLeafMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: sharedDoorTex.map,
+      normalMap: sharedDoorTex.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: sharedDoorTex.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.56,
+      color: 0x9aa4a0,
+    }),
+  );
+
   // 9A. 3 Sealed Steel Blast Doors (Гермодвери) leading into East Wing
   for (const door of map.blastDoors) {
     const dg = new THREE.Group();
@@ -5590,9 +5609,9 @@ export function buildFactoryScene(
       dg.add(jamb);
     }
 
-    // Sliding armored door leaf
+    // Sliding armored door leaf using shared painted steel PBR door texture
     const panel = new THREE.Group();
-    const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 5.1, 7.9)), mats.steelDark);
+    const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 5.1, 7.9)), blastLeafMat);
     slab.position.set(0, 2.55, 0);
     slab.castShadow = !isSoftwareGl;
     slab.receiveShadow = true;
@@ -5601,7 +5620,7 @@ export function buildFactoryScene(
     hazBand.position.set(0, 0.65, 0);
     panel.add(hazBand);
     for (const ry of [1.8, 3.2, 4.4]) {
-      const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.22, 7.6)), mats.steelRusted);
+      const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.22, 7.6)), mats.steelDark);
       rib.position.set(0, ry, 0);
       panel.add(rib);
     }
@@ -5655,14 +5674,36 @@ export function buildFactoryScene(
   }
 
   const compartmentDoorRigs: BuiltFactory['compartmentDoorRigs'] = [];
+  const cdLeafMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: sharedDoorTex.map,
+      normalMap: sharedDoorTex.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: sharedDoorTex.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.44,
+      color: 0xc2ccc7,
+    }),
+  );
   const cdHeaderGeo = trackGeo(new THREE.BoxGeometry(0.95, 1.8, 8.6));
   const cdJambGeo = trackGeo(new THREE.BoxGeometry(0.95, 7.2, 0.42));
   const cdLeafGeo = trackGeo(new THREE.BoxGeometry(0.18, 4.9, 3.82));
-  const cdRibGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.16, 3.65));
-  const cdPushBarGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.08, 2.2));
-  const cdSlitGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.72, 1.35));
+  const cdRibGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.14, 3.74));
+  const cdPushBarGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.065, 2.05));
+  const cdPushBracketGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.14, 0.12));
+  const cdWinGlassGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.78, 1.38));
+  const cdWinFrameHGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.08, 1.54));
+  const cdWinFrameVGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.94, 0.08));
+  const cdWinBarGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.78, 6));
+  const cdWinCrossGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.032, 1.38));
   const cdGlassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b484e, emissive: 0x0c161a, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.25 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x162426,
+      emissive: 0x0b191c,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
+      metalness: 0.78,
+    }),
   );
   const cdBeaconGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.2, 0.9));
   for (const cd of map.compartmentDoors) {
@@ -5680,26 +5721,66 @@ export function buildFactoryScene(
     const buildLeaf = (side: -1 | 1) => {
       const pivot = new THREE.Group();
       pivot.position.set(0, 0, side * 3.84);
-      const leaf = new THREE.Mesh(cdLeafGeo, mats.steelRusted);
+      const leaf = new THREE.Mesh(cdLeafGeo, cdLeafMat);
       leaf.position.set(0, 2.45, -side * 1.92);
       leaf.castShadow = !isSoftwareGl;
       leaf.receiveShadow = true;
       pivot.add(leaf);
-      for (const ry of [0.95, 2.45, 4.15]) {
+      for (const ry of [0.95, 2.45, 4.18]) {
         const rib = new THREE.Mesh(cdRibGeo, mats.steelDark);
         rib.position.set(0, ry, -side * 1.92);
         pivot.add(rib);
       }
-      const haz = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.42, 3.65)), mats.hazard);
-      haz.position.set(0, 0.42, -side * 1.92);
+      const haz = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.38, 3.66)), mats.hazard);
+      haz.position.set(0, 0.38, -side * 1.92);
       pivot.add(haz);
-      const slit = new THREE.Mesh(cdSlitGeo, cdGlassMat);
-      slit.position.set(0, 3.25, -side * 2.1);
-      pivot.add(slit);
+      // Real recessed steel-framed observation window with tinted glass & safety bars (both faces!)
+      const winZ = -side * 2.15;
+      const winGlass = new THREE.Mesh(cdWinGlassGeo, cdGlassMat);
+      winGlass.position.set(0, 3.28, winZ);
+      pivot.add(winGlass);
+      for (const wy of [-0.43, 0.43]) {
+        const fh = new THREE.Mesh(cdWinFrameHGeo, mats.steelDark);
+        fh.position.set(0, 3.28 + wy, winZ);
+        pivot.add(fh);
+      }
+      for (const wz of [-0.73, 0.73]) {
+        const fv = new THREE.Mesh(cdWinFrameVGeo, mats.steelDark);
+        fv.position.set(0, 3.28, winZ + wz);
+        pivot.add(fv);
+      }
+      const cross = new THREE.Mesh(cdWinCrossGeo, mats.steelDark);
+      cross.position.set(0, 3.28, winZ);
+      pivot.add(cross);
+      for (const bz of [-0.36, 0, 0.36]) {
+        for (const bx of [-0.11, 0.11]) {
+          const bar = new THREE.Mesh(cdWinBarGeo, chromeMat);
+          bar.position.set(bx, 3.28, winZ + bz);
+          pivot.add(bar);
+        }
+      }
+      // Small enamel stencil badge identifying door side
+      const badgeTex = createWallSignTexture('СЕКТОР', cd.label.toUpperCase().slice(0, 12), '#d8a64b', 'none');
+      signTextures.push(badgeTex);
+      const badgeMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: badgeTex, roughness: 0.48, metalness: 0.2 }),
+      );
+      for (const bx of [-0.098, 0.098]) {
+        const badge = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.24)), badgeMat);
+        badge.position.set(bx, 2.02, -side * 1.92);
+        badge.rotation.y = bx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        pivot.add(badge);
+      }
+      // Chrome panic push-bars with bolted mounting brackets
       for (const sx of [-0.14, 0.14]) {
         const bar = new THREE.Mesh(cdPushBarGeo, chromeMat);
-        bar.position.set(sx, 1.35, -side * 2.15);
+        bar.position.set(sx, 1.35, -side * 2.05);
         pivot.add(bar);
+        for (const bz of [-0.95, 0.95]) {
+          const brk = new THREE.Mesh(cdPushBracketGeo, mats.steelDark);
+          brk.position.set(sx * 0.72, 1.35, -side * 2.05 + bz);
+          pivot.add(brk);
+        }
       }
       return pivot;
     };
@@ -8385,22 +8466,323 @@ export function buildFactoryScene(
       addCollider(cx, cz, 0.48, 0.48);
     }
 
-    // 4. РАЗДЕВАЛКА И ДУШЕВАЯ (11..22, -8..-2; walls W=10.5, E=22.5, N=-8.5, S=-1.5)
+    // 4. РАЗДЕВАЛКА И ДУШЕВАЯ (11..22, -8..-2; walls W=10.5=42m, E=22.5=90m, N=-8.5=-34m, S=-1.5=-6m)
     addRoomSign(16.5 * CELL_SIZE, 4.0, -8.45 * CELL_SIZE, 0, 'РАЗДЕВАЛКА · ДУШЕВАЯ', 'СМЕНА №1–3', '#889db8');
-    // Grounded wooden changing benches tucked north into the changing area (well clear of corridor z = -5.5..-3.5!)
-    for (const bx of [13.5, 17.5]) {
-      const wx = bx * CELL_SIZE;
-      const wz = -6.9 * CELL_SIZE;
-      const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.12, 0.62)), mats.woodPlank);
-      seat.position.set(wx, 0.52, wz);
-      root.add(seat);
-      for (const dx of [-1.8, 1.8]) {
-        const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.5, 0.56)), mats.steelDark);
-        leg.position.set(wx + dx, 0.25, wz);
-        root.add(leg);
+    {
+      // Reuse full PBR lockerDoor/lockerBody materials (zero extra texture uploads & crisp normals/roughness!)
+      const lockerSteelMat = mats.lockerDoor;
+      const lockerBodyMat = mats.lockerBody;
+      const mirrorGlassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x7a8a8e,
+          emissive: 0x162226,
+          emissiveIntensity: 0.32,
+          roughness: 0.08,
+          metalness: 0.92,
+        }),
+      );
+      const sinkEnamelMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xadb8b5,
+          roughness: 0.32,
+          metalness: 0.25,
+        }),
+      );
+      const hardhatMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.38, metalness: 0.08 }),
+      );
+      const towelHangMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x7b898c, roughness: 0.92, metalness: 0.0 }),
+      );
+      const overallMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x3b4958, roughness: 0.9, metalness: 0.0 }),
+      );
+      const lockerDoorFrontGeo = trackGeo(new THREE.BoxGeometry(0.66, 1.88, 0.045));
+      const lockerVentGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.055, 0.06));
+      const lockerHandleGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.16, 0.05));
+      const benchLegGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.44, 0.44));
+      const benchSlatGeo = trackGeo(new THREE.BoxGeometry(1, 0.055, 0.16));
+      const rubberRunnerMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x1c1f21, roughness: 0.88, metalness: 0.05 }),
+      );
+
+      // Helper: build a slatted Soviet wooden changing bench with steel legs & optional overhead coat rail
+      const addChangingBench = (cx: number, cz: number, lenX: number, withCoatRack = false) => {
+        const bg = new THREE.Group();
+        bg.position.set(cx, 0, cz);
+        for (const dz of [-0.17, 0, 0.17]) {
+          const slat = new THREE.Mesh(benchSlatGeo, mats.woodPlank);
+          slat.scale.x = lenX;
+          slat.position.set(0, 0.46, dz);
+          bg.add(slat);
+        }
+        const legCount = Math.max(2, Math.round(lenX / 1.8) + 1);
+        for (let i = 0; i < legCount; i++) {
+          const lx = -lenX * 0.5 + 0.25 + (i / (legCount - 1)) * (lenX - 0.5);
+          const leg = new THREE.Mesh(benchLegGeo, mats.steelDark);
+          leg.position.set(lx, 0.22, 0);
+          bg.add(leg);
+        }
+        if (withCoatRack) {
+          for (const px of [-lenX * 0.42, 0, lenX * 0.42]) {
+            const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.48, 0.06)), mats.steelDark);
+            post.position.set(px, 1.18, 0);
+            bg.add(post);
+          }
+          const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(lenX * 0.92, 0.07, 0.14)), mats.steelRusted);
+          rail.position.set(0, 1.88, 0);
+          bg.add(rail);
+          const topShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(lenX * 0.92, 0.045, 0.34)), mats.woodDark);
+          topShelf.position.set(0, 1.94, 0);
+          bg.add(topShelf);
+          // Hanging towels / work overalls + yellow worker hardhat resting on bench
+          const jacket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.82, 0.14)), overallMat);
+          jacket.position.set(-lenX * 0.2, 1.42, 0.09);
+          jacket.rotation.z = 0.06;
+          bg.add(jacket);
+          const towel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 0.62, 0.06)), towelHangMat);
+          towel.position.set(lenX * 0.24, 1.54, -0.09);
+          towel.rotation.z = -0.04;
+          bg.add(towel);
+          const helm = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)), hardhatMat);
+          helm.position.set(lenX * 0.12, 0.5, 0.04);
+          bg.add(helm);
+        }
+        root.add(bg);
+        addGroundShadow(cx, cz, lenX + 0.3, 0.95);
+        addCollider(cx, cz, lenX * 0.5, 0.32);
+      };
+
+      // Helper: build a double-sided (or single-sided) bank of authentic Soviet steel worker lockers
+      const addLockerBank = (cx: number, cz: number, count: number, doubleSided: boolean, rotY = 0, ajarIdx = -1) => {
+        const pitch = 0.72;
+        const len = count * pitch;
+        const depth = doubleSided ? 1.06 : 0.54;
+        const grp = new THREE.Group();
+        grp.position.set(cx, 0, cz);
+        grp.rotation.y = rotY;
+
+        // Concrete plinth base + dark steel sloped dust cap
+        const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len + 0.1, 0.12, depth + 0.06)), mats.wallConcrete);
+        plinth.position.set(0, 0.06, 0);
+        const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len, 1.98, depth)), lockerBodyMat);
+        body.position.set(0, 1.11, 0);
+        const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len + 0.08, 0.08, depth + 0.06)), mats.steelDark);
+        cap.position.set(0, 2.14, 0);
+        grp.add(plinth, body, cap);
+
+        const sides = doubleSided ? [-1, 1] : [1];
+        for (const side of sides) {
+          for (let i = 0; i < count; i++) {
+            const lx = -len * 0.5 + (i + 0.5) * pitch;
+            const doorPivot = new THREE.Group();
+            doorPivot.position.set(lx - 0.33, 1.1, side * (depth * 0.5 + 0.02));
+            const door = new THREE.Mesh(lockerDoorFrontGeo, lockerSteelMat);
+            door.position.set(0.33, 0, 0);
+            doorPivot.add(door);
+            for (const vy of [0.72, -0.74]) {
+              const vent = new THREE.Mesh(lockerVentGeo, mats.steelDark);
+              vent.position.set(0.33, vy, side * 0.015);
+              doorPivot.add(vent);
+            }
+            const handle = new THREE.Mesh(lockerHandleGeo, chromeMat);
+            handle.position.set(0.58, 0.04, side * 0.022);
+            doorPivot.add(handle);
+            if (side === 1 && i === ajarIdx) {
+              doorPivot.rotation.y = 0.58;
+            } else if (side === -1 && i === ajarIdx - 2) {
+              doorPivot.rotation.y = -0.35;
+            }
+            grp.add(doorPivot);
+          }
+        }
+        root.add(grp);
+        addGroundShadow(cx, cz, (rotY ? depth : len) + 0.4, (rotY ? len : depth) + 0.4);
+        const hx = Math.abs(Math.sin(rotY)) > 0.5 ? depth * 0.5 + 0.05 : len * 0.5 + 0.05;
+        const hz = Math.abs(Math.sin(rotY)) > 0.5 ? len * 0.5 + 0.05 : depth * 0.5 + 0.05;
+        addCollider(cx, cz, hx, hz);
+      };
+
+      // --- WEST CHANGING BAYS (fills the vast empty space visible straight from X 57, Z -13.1!) ---
+      // Bay A: North-west double-sided locker bank + flanking benches
+      addLockerBank(49.5, -28.4, 9, true, 0, 4);
+      addChangingBench(49.5, -26.85, 5.8, false);
+      addChangingBench(49.5, -29.95, 5.8, false);
+
+      // Bay B: Central-north double-sided locker bank + flanking benches
+      addLockerBank(61.5, -28.4, 10, true, 0, 2);
+      addChangingBench(61.5, -26.85, 6.4, false);
+      addChangingBench(61.5, -29.95, 6.4, false);
+
+      // Bay C: Mid-west aisle bank (separates west lockers from south entry foyer)
+      addLockerBank(48.2, -16.8, 8, true, 0, 6);
+      addChangingBench(48.2, -15.25, 5.0, false);
+      addChangingBench(48.2, -18.35, 5.0, false);
+
+      // Bay D: Flush locker row against South-West wall (west of door x=54)
+      addLockerBank(47.8, -6.7, 9, false, Math.PI, 3);
+      addChangingBench(47.8, -8.35, 5.4, false);
+
+      // Bay E: Flush locker row against South-East wall (east of door x=62, clear of bat_locker at x=76, z=-12!)
+      addLockerBank(70.5, -6.7, 10, false, Math.PI, 7);
+      addChangingBench(70.5, -8.35, 6.0, false);
+
+      // --- CENTRAL CHANGING ISLANDS (with overhead coat racks & hanging overalls, wide clear promenade!) ---
+      // Leaves z = -20..-15.5 (including test point x=68, z=-18) AND x=76, z=-12 (bat_locker) 100% open!
+      addChangingBench(62.2, -22.2, 6.2, true);
+      addChangingBench(68.2, -12.6, 4.6, true);
+      // West-wall vertical coat-hook bench bay
+      addLockerBank(42.75, -23.0, 5, false, Math.PI / 2, 1);
+
+      // Anti-slip rubber walkway runners down the main changing aisles
+      const addRunner = (x: number, z: number, sx: number, sz: number) => {
+        const m = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(sx, sz)), rubberRunnerMat);
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(x, 0.014, z);
+        m.receiveShadow = true;
+        root.add(m);
+      };
+      addRunner(58.0, -18.0, 2.2, 18.0);
+      addRunner(66.5, -25.4, 24.0, 1.5);
+      addRunner(66.5, -10.8, 22.0, 1.4);
+
+      // --- COMMUNAL WASHBASIN TROUGH & GRIMY MIRRORS (North wall, x = 70.5..80.5, z = -33.2) ---
+      {
+        const wx = 75.5;
+        const wz = -33.25;
+        const wLen = 9.2;
+        const backSplash = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wLen + 0.2, 1.85, 0.14)), mats.wallTeal);
+        backSplash.position.set(wx, 1.38, -33.86);
+        const trough = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wLen, 0.34, 0.72)), sinkEnamelMat);
+        trough.position.set(wx, 0.86, wz);
+        const troughRim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wLen + 0.06, 0.06, 0.78)), mats.steelDark);
+        troughRim.position.set(wx, 1.03, wz);
+        const drainPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.72, 8)), mats.steelRusted);
+        drainPipe.position.set(wx, 0.36, wz);
+        root.add(backSplash, trough, troughRim, drainPipe);
+        for (const lx of [-4.0, -1.4, 1.4, 4.0]) {
+          const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.72, 0.56)), mats.steelDark);
+          leg.position.set(wx + lx, 0.36, wz);
+          root.add(leg);
+        }
+        // 6 chrome gooseneck faucets + soap bars + framed grimy wall mirrors
+        for (let f = 0; f < 6; f++) {
+          const fx = wx - 3.6 + f * 1.44;
+          const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6)), chromeMat);
+          stem.position.set(fx, 1.15, -33.58);
+          const spout = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.24, 6)), chromeMat);
+          spout.rotation.x = Math.PI / 2;
+          spout.position.set(fx, 1.24, -33.46);
+          const valve = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 6)), f % 2 === 0 ? valveRedMat : mats.pipeCool);
+          valve.position.set(fx + 0.08, 1.12, -33.56);
+          root.add(stem, spout, valve);
+          if (f < 5) {
+            const mFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.88, 0.04)), mats.steelDark);
+            mFrame.position.set(fx + 0.72, 1.78, -33.76);
+            const mGlass = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.06, 0.76)), mirrorGlassMat);
+            mGlass.position.set(fx + 0.72, 1.78, -33.735);
+            root.add(mFrame, mGlass);
+          }
+        }
+        const sinkPuddle = new THREE.Mesh(puddleGeo, mats.puddleDecal);
+        sinkPuddle.rotation.x = -Math.PI / 2;
+        sinkPuddle.position.set(wx + 0.4, 0.015, wz + 0.75);
+        sinkPuddle.scale.set(2.4, 1.2, 1);
+        sinkPuddle.receiveShadow = false;
+        root.add(sinkPuddle);
+        addRoomSign(wx, 2.75, -33.86, 0, 'УМЫВАЛЬНИК', 'САНИТАРНЫЙ УЗЕЛ', '#7ec4b0');
+        addGroundShadow(wx, wz, wLen + 0.5, 1.1);
+        addCollider(wx, wz, wLen * 0.5, 0.46);
       }
-      addGroundShadow(wx, wz, 4.6, 0.9);
-      addCollider(wx, wz, 2.25, 0.4);
+
+      // --- SHOWER VESTIBULE PRIVACY SCREEN & DRYING BENCH (x = 82.8, z = -33.8..-25.2) ---
+      {
+        const div = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 2.15, 7.6)), mats.wallTeal);
+        div.position.set(82.4, 1.075, -30.0);
+        const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 7.7)), mats.steelDark);
+        cap.position.set(82.4, 2.18, -30.0);
+        const postS = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 2.38, 0.26)), mats.steelDark);
+        postS.position.set(82.4, 1.19, -26.2);
+        root.add(div, cap, postS);
+        addGroundShadow(82.4, -30.0, 0.6, 8.0);
+        addCollider(82.4, -30.0, 0.22, 3.85);
+        // Drying bench tucked inside the vestibule facing the shower stalls
+        const dryBench = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.08, 4.6)), mats.woodPlank);
+        dryBench.position.set(84.4, 0.46, -29.8);
+        root.add(dryBench);
+        for (const dz of [-1.8, 0, 1.8]) {
+          const dl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.44, 0.1)), mats.steelDark);
+          dl.position.set(84.4, 0.22, -29.8 + dz);
+          root.add(dl);
+        }
+        addCollider(84.4, -29.8, 0.34, 2.3);
+      }
+
+      // --- JANITOR CORNER, LAUNDRY CART & OVERHEAD STEAM PIPING ---
+      // Wire mesh laundry cart tucked near SE corner (clear of East exit z=-22..-14 & bat_locker x=76, z=-12)
+      {
+        const lx = 86.4;
+        const lz = -9.6;
+        const cart = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.72, 0.92)), mats.steelRusted);
+        cart.position.set(lx, 0.56, lz);
+        const linen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 0.26, 0.78)), towelHangMat);
+        linen.position.set(lx, 0.94, lz);
+        root.add(cart, linen);
+        for (const [dx, dz] of [[-0.6, -0.35], [0.6, -0.35], [-0.6, 0.35], [0.6, 0.35]]) {
+          const wh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8)), rubberRunnerMat);
+          wh.rotation.x = Math.PI / 2;
+          wh.position.set(lx + dx, 0.11, lz + dz);
+          root.add(wh);
+        }
+        addGroundShadow(lx, lz, 1.8, 1.2);
+        addCollider(lx, lz, 0.8, 0.52);
+      }
+      // Trash bins beside locker aisles
+      for (const [tx, tz] of [[54.4, -28.4], [69.2, -32.8], [80.8, -32.8], [76.2, -7.2]] as const) {
+        const bin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.2, 0.68, 10)), mats.steelDark);
+        bin.position.set(tx, 0.34, tz);
+        const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.025, 6, 12)), chromeMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(tx, 0.68, tz);
+        root.add(bin, rim);
+        addCollider(tx, tz, 0.28, 0.28);
+      }
+      // Overhead hot/cold main feed pipes spanning from West wall across the room into the NE showers
+      for (const [py, pMat] of [[3.95, mats.pipeWarm], [4.25, mats.pipeCool]] as Array<[number, THREE.Material]>) {
+        const mainPipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 47.4, 8)), pMat);
+        mainPipe.rotation.z = Math.PI / 2;
+        mainPipe.position.set(66.0, py, -31.8);
+        root.add(mainPipe);
+      }
+      // Notice board & fire extinguisher on North wall near entry axis
+      const boardTex = createWallSignTexture('ГРАФИК СМЕН', '#d8a64b', 'СМЕНА 1: 07:00 · 2: 15:00 · 3: 23:00', 'none');
+      signTextures.push(boardTex);
+      const board = new THREE.Mesh(
+        trackGeo(new THREE.PlaneGeometry(2.8, 1.15)),
+        trackMat(new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.7 })),
+      );
+      board.position.set(55.5, 2.05, -33.85);
+      root.add(board);
+      const extBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.13, 0.62, 10)), valveRedMat);
+      extBody.position.set(63.4, 1.25, -33.65);
+      const extTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.14, 0.12)), mats.steelDark);
+      extTop.position.set(63.4, 1.61, -33.65);
+      root.add(extBody, extTop);
+      // Warm overhead tube bounce strips along the new locker aisles (emissive + floor pool, ZERO extra PointLights!)
+      const tubeGeo = trackGeo(new THREE.BoxGeometry(2.8, 0.08, 0.24));
+      const tubeMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xdbe0d4,
+          emissive: 0xffe4b0,
+          emissiveIntensity: 1.65,
+          roughness: 0.3,
+        }),
+      );
+      for (const [lx, lz] of [[50.0, -23.0], [61.5, -23.0], [75.5, -32.2], [50.0, -11.5], [70.5, -11.5]] as const) {
+        const fix = new THREE.Mesh(tubeGeo, tubeMat);
+        fix.position.set(lx, 4.45, lz);
+        root.add(fix);
+      }
     }
     // Detailed 4-stall Soviet tiled shower bay anchored flush in North-East corner (z = -33.90..-25.58, 3.58m north of corridor!)
     {
@@ -9964,19 +10346,22 @@ export function buildFactoryScene(
 
     // Слесарный цех (walls W=42.5, E=56.5, N=1.5, S=10.5)
     addPartsRack(ex(45.2), 1.61, 0);
-    addPartsRack(ex(48.8), 1.61, 0);
-    addPartsRack(ex(52.2), 1.61, 0);
+    // Shifted clear of Fitters-Vent west doorway (ex(47..48), -1..2) onto the solid north wall bay
+    addPartsRack(ex(50.6), 1.61, 0);
+    addPartsRack(ex(52.4), 1.61, 0);
     addControlCabinet(ex(56.40), 7.4, -Math.PI / 2);
     addControlCabinet(ex(42.60), 6.4, Math.PI / 2);
     addCargoCart(ex(49.6), 6.3, 0.08);
-    addIBeamStack(ex(54.4), 9.85, 0);
+    // Moved clear of the east doorway (carve ex(53..54), 10..12) onto the solid south wall bay
+    addIBeamStack(ex(51.1), 9.85, 0);
     addPressureTank(ex(43.05), 9.95, mats.pipeWarm);
 
     // Токарный цех (walls W=42.5, E=56.5, N=11.5, S=21.5)
     addPartsRack(ex(44.8), 11.61, 0);
     addPartsRack(ex(52.0), 11.61, 0);
     addControlCabinet(ex(56.40), 14.8, -Math.PI / 2);
-    addIBeamStack(ex(53.4), 21.1, 0);
+    // Moved clear of the east doorway (carve ex(53..54), 21..23) onto the solid south wall bay
+    addIBeamStack(ex(51.1), 20.95, 0);
     addCargoCart(ex(43.9), 16.5, 0.0);
     addPressureTank(ex(55.95), 20.95, oxygenBlueMat);
 

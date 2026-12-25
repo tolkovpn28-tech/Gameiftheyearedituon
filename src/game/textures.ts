@@ -1292,6 +1292,161 @@ export function createGateTexture(anisotropy: number): THREE.CanvasTexture {
   return finalizeTexture(c, true, anisotropy);
 }
 
+/** High-detail painted Soviet industrial steel door texture set (panel seams, rivets, wear, kick plate, stencil). */
+export function createCompartmentDoorTextures(anisotropy: number): PBRTextureSet {
+  const size = 512;
+  const [ac, actx] = makeCanvas(size);
+  const [nc, nctx] = makeCanvas(size);
+  const [rc, rctx] = makeCanvas(size);
+  const rng = mulberry32(7717);
+
+  // Base painted Soviet blue-grey/olive industrial steel
+  const bg = actx.createLinearGradient(0, 0, size, size);
+  bg.addColorStop(0, '#495651');
+  bg.addColorStop(0.5, '#3e4a46');
+  bg.addColorStop(1, '#313b38');
+  actx.fillStyle = bg;
+  actx.fillRect(0, 0, size, size);
+
+  // Neutral normal base & medium-matte painted steel roughness
+  nctx.fillStyle = 'rgb(128,128,255)';
+  nctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = 'rgb(148,148,148)';
+  rctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical brushed sheet-metal variation
+  for (let i = 0; i < 420; i++) {
+    const x = rng() * size;
+    const w = 1 + rng() * 4;
+    const dark = rng() > 0.5;
+    actx.fillStyle = dark ? `rgba(12,16,15,${0.03 + rng() * 0.06})` : `rgba(210,224,218,${0.02 + rng() * 0.04})`;
+    actx.fillRect(x, 0, w, size);
+    rctx.fillStyle = dark ? 'rgba(185,185,185,0.22)' : 'rgba(115,115,115,0.18)';
+    rctx.fillRect(x, 0, w, size);
+  }
+
+  // Heavy stamped steel perimeter frame & recessed upper/lower panels
+  const drawPanel = (x: number, y: number, w: number, h: number) => {
+    actx.fillStyle = 'rgba(0,0,0,0.24)';
+    actx.fillRect(x, y, w, h);
+    actx.strokeStyle = 'rgba(20,25,24,0.85)';
+    actx.lineWidth = 5;
+    actx.strokeRect(x, y, w, h);
+    actx.strokeStyle = 'rgba(195,210,204,0.2)';
+    actx.lineWidth = 2;
+    actx.strokeRect(x + 6, y + 6, w - 12, h - 12);
+
+    // Beveled normal edges
+    nctx.strokeStyle = 'rgb(96,128,255)';
+    nctx.lineWidth = 6;
+    nctx.strokeRect(x, y, w, h);
+    nctx.strokeStyle = 'rgb(160,128,255)';
+    nctx.lineWidth = 2;
+    nctx.strokeRect(x + 6, y + 6, w - 12, h - 12);
+
+    // Smooth inner recess edge wear
+    rctx.strokeStyle = 'rgb(88,88,88)';
+    rctx.lineWidth = 4;
+    rctx.strokeRect(x + 5, y + 5, w - 10, h - 10);
+  };
+  drawPanel(28, 30, size - 56, 200);
+  drawPanel(28, 256, size - 56, 152);
+
+  // Dark bolted steel kick-plate along the bottom (above hazard trim)
+  actx.fillStyle = '#262b2c';
+  actx.fillRect(0, 422, size, 90);
+  actx.strokeStyle = 'rgba(210,218,214,0.16)';
+  actx.lineWidth = 2;
+  actx.beginPath();
+  actx.moveTo(0, 422);
+  actx.lineTo(size, 422);
+  actx.stroke();
+  rctx.fillStyle = 'rgb(112,112,112)';
+  rctx.fillRect(0, 422, size, 90);
+
+  // Rivets running along frame border & horizontal stiffening seams
+  const rivet = (rx: number, ry: number) => {
+    actx.fillStyle = 'rgba(18,22,22,0.85)';
+    actx.beginPath();
+    actx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+    actx.fill();
+    actx.fillStyle = 'rgba(210,220,214,0.38)';
+    actx.beginPath();
+    actx.arc(rx - 1.2, ry - 1.2, 1.8, 0, Math.PI * 2);
+    actx.fill();
+    nctx.fillStyle = 'rgb(172,172,255)';
+    nctx.beginPath();
+    nctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    nctx.fill();
+  };
+  for (let x = 20; x <= size - 20; x += 48) {
+    rivet(x, 16);
+    rivet(x, 242);
+    rivet(x, 434);
+    rivet(x, 496);
+  }
+  for (let y = 64; y <= 400; y += 56) {
+    rivet(16, y);
+    rivet(size - 16, y);
+  }
+
+  // Painted industrial wear, oil streaks & localized corner rust (restrained, crisp — NOT flat mud!)
+  for (let i = 0; i < 62; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const h = 18 + rng() * 68;
+    const w = 2 + rng() * 5;
+    const g = actx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, 'rgba(72,38,18,0.38)');
+    g.addColorStop(1, 'rgba(72,38,18,0)');
+    actx.fillStyle = g;
+    actx.fillRect(x, y, w, h);
+    rctx.fillStyle = 'rgba(220,220,220,0.45)';
+    rctx.fillRect(x, y, w, h * 0.7);
+  }
+  for (let i = 0; i < 110; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const lw = 6 + rng() * 34;
+    const lh = 2 + rng() * 7;
+    const rust = rng() > 0.45;
+    actx.fillStyle = rust ? `rgba(104,52,24,${0.25 + rng() * 0.3})` : `rgba(26,30,30,${0.22 + rng() * 0.25})`;
+    actx.fillRect(x, y, lw, lh);
+    if (rust) {
+      rctx.fillStyle = 'rgba(232,232,232,0.6)';
+      rctx.fillRect(x, y, lw, lh);
+    }
+  }
+  // Scratches around push-bar handle height
+  for (let i = 0; i < 48; i++) {
+    const sx = 80 + rng() * (size - 160);
+    const sy = 250 + rng() * 115;
+    actx.strokeStyle = 'rgba(182,190,186,0.28)';
+    actx.lineWidth = 1.2;
+    actx.beginPath();
+    actx.moveTo(sx, sy);
+    actx.lineTo(sx + (rng() - 0.5) * 32, sy + (rng() - 0.5) * 14);
+    actx.stroke();
+  }
+
+  // Subtle horizontal lower louver slots for authentic Soviet fire-door detail
+  for (let s = 0; s < 5; s++) {
+    const ly = 330 + s * 14;
+    actx.fillStyle = 'rgba(10,14,14,0.72)';
+    actx.fillRect(108, ly, size - 216, 6);
+    actx.fillStyle = 'rgba(185,200,194,0.16)';
+    actx.fillRect(108, ly + 6, size - 216, 2);
+    nctx.fillStyle = 'rgb(128,88,255)';
+    nctx.fillRect(108, ly, size - 216, 5);
+  }
+
+  return {
+    map: finalizeTexture(ac, true, anisotropy),
+    normalMap: finalizeTexture(nc, false, anisotropy),
+    roughnessMap: finalizeTexture(rc, false, anisotropy),
+  };
+}
+
 export function createContactShadowTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(128);
   const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);

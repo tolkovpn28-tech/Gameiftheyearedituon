@@ -4,6 +4,7 @@ import type { PrologueMapData } from './prologueMap';
 import { PROLOGUE_WALL_HEIGHT } from './prologueMap';
 import { createExtinguisherLabelTexture, createVuMeterTexture } from './propModels';
 import { createWallSignTexture } from './signTextures';
+import { createAnalogGaugeTexture } from './textures';
 
 export interface PrologueTrackers {
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
@@ -1195,26 +1196,26 @@ export function buildPrologueArchitecturalDetails(
 
   populateShelf(2.1, 6.6, Math.PI * 0.5);
 
-  // --- 7. DISPATCH: Giant Backlit Shaft Schematic Panel, Overhead Alarm Beacon, Hanging Data Cables ---
+  // --- 7. DISPATCH: Full Soviet Elevator Control & Telemetry Room (replaces barren empty box!) ---
   const shaftSchTex = createShaftSchematicTexture(trackTex);
   const dSchPos = map.cellToWorld(11.5, 0.54);
   const dSchGroup = new THREE.Group();
-  dSchGroup.position.set(dSchPos.x, oy + 2.38, dSchPos.z);
-  dSchGroup.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.42, 1.72, 0.08)), mats.steelDark));
+  dSchGroup.position.set(dSchPos.x, oy + 2.48, dSchPos.z);
+  dSchGroup.add(new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.85, 1.92, 0.12)), mats.steelDark));
   const dSchFace = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(3.26, 1.56)),
+    trackGeo(new THREE.PlaneGeometry(3.64, 1.72)),
     trackMat(
       new THREE.MeshStandardMaterial({
         map: shaftSchTex,
         emissiveMap: shaftSchTex,
         emissive: new THREE.Color(0x88dce8),
-        emissiveIntensity: 0.42,
-        roughness: 0.35,
+        emissiveIntensity: 0.48,
+        roughness: 0.32,
         metalness: 0.14,
       }),
     ),
   );
-  dSchFace.position.z = 0.046;
+  dSchFace.position.z = 0.066;
   dSchGroup.add(dSchFace);
   root.add(dSchGroup);
 
@@ -1235,7 +1236,6 @@ export function buildPrologueArchitecturalDetails(
   const dBeaconDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.14, 12, 10)), dBeaconMat);
   dBeaconDome.position.set(dBeaconPos.x, oy + WH - 0.2, dBeaconPos.z);
   root.add(dBeaconDome);
-  // Virtual pooled light state (driven via engine's dynamicLights pool — zero extra shader lights!)
   const beaconLight: PrologueVirtualLightState = {
     x: dBeaconPos.x,
     y: oy + WH - 0.45,
@@ -1245,21 +1245,240 @@ export function buildPrologueArchitecturalDetails(
     distance: 12,
   };
 
-  // Draped ceiling data cables connecting down behind the Dispatch twin CRT stations
-  const addDrapedCable = (cx0: number, cz0: number, cx1: number, cz1: number, sag: number) => {
-    const a = map.cellToWorld(cx0, cz0);
-    const b = map.cellToWorld(cx1, cz1);
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(a.x, oy + WH - 0.2, a.z),
-      new THREE.Vector3((a.x + b.x) / 2, oy + 2.2 - sag, (a.z + b.z) / 2),
-      new THREE.Vector3(b.x, oy + 1.15, b.z),
-    ]);
-    const mesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 18, 0.028, 6, false)), mats.rubber);
-    root.add(mesh);
+  // Shared materials for Dispatch Control Room console & relay racks
+  const consolePaintMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x394542, roughness: 0.56, metalness: 0.38 }),
+  );
+  const consoleTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x222829, roughness: 0.62, metalness: 0.52 }),
+  );
+  const deskTopMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x5c4732, roughness: 0.68, metalness: 0.08 }),
+  );
+  const ledGreenMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x244230, emissive: 0x52eb94, emissiveIntensity: 1.6, roughness: 0.2 }),
+  );
+  const ledAmberMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x4b3518, emissive: 0xf2b046, emissiveIntensity: 1.5, roughness: 0.2 }),
+  );
+  const ledRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x4d1814, emissive: 0xff4538, emissiveIntensity: 1.7, roughness: 0.2 }),
+  );
+  const dGaugeTex = trackTex(createAnalogGaugeTexture(4));
+  const dGaugeMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: dGaugeTex, roughness: 0.25, metalness: 0.1 }),
+  );
+  const matRubber = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1a1d1f, roughness: 0.88, metalness: 0.05 }),
+  );
+
+  // 7A. Wide Continuous Multi-Bay Operator Control Console Desk flanking the central clue table (cx=11.6, cz=2.0)
+  const addConsoleWing = (cx: number, cz: number, width: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const wg = new THREE.Group();
+    wg.position.set(p.x, oy, p.z);
+    wg.rotation.y = rotY;
+    // Kick plinth + steel cabinet pedestal + laminated tabletop flush at y = 0.78m (matches clue table!)
+    const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width - 0.1, 0.1, 0.86)), consoleTrimMat);
+    plinth.position.set(0, 0.05, 0);
+    const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, 0.64, 0.9)), consolePaintMat);
+    cab.position.set(0, 0.42, 0);
+    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width + 0.12, 0.06, 1.04)), deskTopMat);
+    top.position.set(0, 0.77, 0);
+    wg.add(plinth, cab, top);
+    // Front cabinet doors & brass handles facing operator (south / +Z)
+    const bays = Math.max(2, Math.round(width / 1.1));
+    for (let i = 0; i < bays; i++) {
+      const bx = -width * 0.5 + (i + 0.5) * (width / bays);
+      const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width / bays - 0.12, 0.52, 0.03)), consoleTrimMat);
+      door.position.set(bx, 0.42, 0.455);
+      const handle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.025, 0.04)), mats.brass);
+      handle.position.set(bx, 0.56, 0.478);
+      wg.add(door, handle);
+    }
+    // Raised slanted instrument fascia strip along rear edge of desk wing
+    const fascia = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width - 0.08, 0.36, 0.34)), consolePaintMat);
+    fascia.position.set(0, 0.94, -0.34);
+    fascia.rotation.x = 0.38;
+    wg.add(fascia);
+    // Analog dial gauges & glowing pilot lamp row along fascia
+    const gaugeCount = Math.max(2, Math.round(width / 0.82));
+    for (let g = 0; g < gaugeCount; g++) {
+      const gx = -width * 0.4 + (g / Math.max(1, gaugeCount - 1)) * (width * 0.8);
+      const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 12)), dGaugeMat);
+      dial.rotation.x = Math.PI / 2 + 0.38;
+      dial.position.set(gx, 0.98, -0.17);
+      const led = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.055, 0.035, 0.035)),
+        g % 3 === 0 ? ledRedMat : g % 2 === 0 ? ledAmberMat : ledGreenMat,
+      );
+      led.position.set(gx + 0.13, 0.95, -0.155);
+      wg.add(dial, led);
+    }
+    // Heavy red emergency lift stop button box
+    const stopBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.08, 0.16)), mats.craneYellow);
+    stopBox.position.set(width * 0.34, 0.835, 0.2);
+    const stopBtn = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.055, 0.06, 10)), ledRedMat);
+    stopBtn.position.set(width * 0.34, 0.895, 0.2);
+    wg.add(stopBox, stopBtn);
+    root.add(wg);
   };
-  addDrapedCable(9.4, 0.9, 10.2, 1.3, 0.35);
-  addDrapedCable(13.6, 0.9, 13.0, 1.3, 0.28);
-  addDrapedCable(11.5, 0.8, 10.3, 1.3, 0.18);
+  // Left & Right console wings wrapping cleanly onto both sides of the central clue table (cx=11.6, cz=2.0)
+  addConsoleWing(10.52, 1.98, 2.55, 0.12);
+  addConsoleWing(12.68, 1.98, 2.55, -0.12);
+  // Central back instrument bridge joining the two wings behind the red phone & clue log
+  addConsoleWing(11.6, 1.62, 1.9, 0);
+
+  // Two Soviet operator swivel chairs pushed back/angled naturally in front of the console
+  const addOperatorChair = (cx: number, cz: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const ch = new THREE.Group();
+    ch.position.set(p.x, oy, p.z);
+    ch.rotation.y = rotY;
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.04, 0.44, 8)), mats.steelDark);
+    pole.position.y = 0.24;
+    ch.add(pole);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.04, 0.34)), mats.steelDark);
+      leg.position.set(Math.sin(ang) * 0.16, 0.05, Math.cos(ang) * 0.16);
+      leg.rotation.y = ang;
+      ch.add(leg);
+    }
+    const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.075, 0.46)), matRubber);
+    seat.position.y = 0.48;
+    const spine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.44, 0.05)), mats.steelDark);
+    spine.position.set(0, 0.68, 0.21);
+    const back = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.34, 0.06)), matRubber);
+    back.position.set(0, 0.88, 0.19);
+    ch.add(seat, spine, back);
+    root.add(ch);
+  };
+  addOperatorChair(10.68, 2.52, -0.52);
+  addOperatorChair(12.56, 2.66, 0.68);
+
+  // 7B. Full Rear Wall Master Relay / Telemetry Rack Banks flanking the backlit shaft schematic!
+  const addRelayRack = (cx: number, cz: number, count: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const rg = new THREE.Group();
+    rg.position.set(p.x, oy, p.z);
+    rg.rotation.y = rotY;
+    const rw = 1.02;
+    const totalW = count * rw;
+    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(totalW + 0.12, 0.12, 0.72)), consoleTrimMat);
+    base.position.set(0, 0.06, 0);
+    rg.add(base);
+    for (let i = 0; i < count; i++) {
+      const rx = -totalW * 0.5 + (i + 0.5) * rw;
+      const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rw - 0.06, 2.38, 0.66)), consolePaintMat);
+      cab.position.set(rx, 1.31, 0);
+      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rw - 0.18, 2.18, 0.04)), consoleTrimMat);
+      face.position.set(rx, 1.31, 0.335);
+      rg.add(cab, face);
+      // Horizontal relay module stripes, voltmeters & glowing status LEDs
+      for (const my of [0.75, 1.25, 1.75, 2.12]) {
+        const slot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rw - 0.28, 0.14, 0.03)), mats.steelRusted);
+        slot.position.set(rx, my, 0.36);
+        rg.add(slot);
+        const led = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.055, 0.035, 0.03)),
+          (i + Math.round(my * 10)) % 3 === 0 ? ledAmberMat : (i + Math.round(my * 10)) % 5 === 0 ? ledRedMat : ledGreenMat,
+        );
+        led.position.set(rx - 0.24, my, 0.378);
+        rg.add(led);
+      }
+      // Vertical steel conduit rising neatly into overhead cable tray
+      const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 1.28, 6)), mats.steelRusted);
+      pipe.position.set(rx, 3.1, -0.1);
+      rg.add(pipe);
+    }
+    root.add(rg);
+  };
+  addRelayRack(9.55, 0.72, 3, 0);
+  addRelayRack(13.45, 0.72, 3, 0);
+
+  // Overhead horizontal galvanized steel cable tray linking both relay banks above the schematic
+  const trayPos = map.cellToWorld(11.5, 0.75);
+  const trayBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16.8, 0.1, 0.42)), consoleTrimMat);
+  trayBar.position.set(trayPos.x, oy + 3.45, trayPos.z);
+  root.add(trayBar);
+
+  // West wall filing cabinets & radiator + East wall archive rack & fire extinguisher + Round Soviet clock!
+  const addFilingCabinet = (cx: number, cz: number, rotY: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const fg = new THREE.Group();
+    fg.position.set(p.x, oy, p.z);
+    fg.rotation.y = rotY;
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 1.48, 0.56)), consolePaintMat);
+    body.position.y = 0.74;
+    fg.add(body);
+    for (let d = 0; d < 4; d++) {
+      const dr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.28, 0.03)), consoleTrimMat);
+      dr.position.set(0, 0.24 + d * 0.34, 0.285);
+      const hdl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.03, 0.04)), mats.brass);
+      hdl.position.set(0, 0.28 + d * 0.34, 0.305);
+      fg.add(dr, hdl);
+    }
+    root.add(fg);
+  };
+  addFilingCabinet(8.72, 1.85, Math.PI / 2);
+  addFilingCabinet(8.72, 2.22, Math.PI / 2);
+
+  // Wall clock (stopped at 03:17) on the East wall above the archive rack
+  const clkPos = map.cellToWorld(14.44, 1.95);
+  const clkRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 16)), consoleTrimMat);
+  clkRim.rotation.z = Math.PI / 2;
+  clkRim.position.set(clkPos.x, oy + 2.55, clkPos.z);
+  const clkFace = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 16)), dGaugeMat);
+  clkFace.rotation.z = Math.PI / 2;
+  clkFace.position.set(clkPos.x - 0.005, oy + 2.55, clkPos.z);
+  root.add(clkRim, clkFace);
+
+  // Grounded anti-static rubber mats + thick armored floor cables tying rear racks straight into the console
+  const addDispatchMat = (cx: number, cz: number, sx: number, sz: number) => {
+    const p = map.cellToWorld(cx, cz);
+    const m = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(sx, sz)), matRubber);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(p.x, oy + 0.014, p.z);
+    root.add(m);
+  };
+  addDispatchMat(11.6, 2.55, 8.8, 2.2);
+  addDispatchMat(11.5, 3.35, 3.6, 1.6);
+
+  for (const [cx0, cx1] of [[9.8, 10.5], [13.2, 12.6]] as const) {
+    const a = map.cellToWorld(cx0, 0.92);
+    const b = map.cellToWorld(cx1, 1.82);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(a.x, oy + 0.04, a.z),
+      new THREE.Vector3((a.x + b.x) * 0.5, oy + 0.04, (a.z + b.z) * 0.5 + 0.22),
+      new THREE.Vector3(b.x, oy + 0.04, b.z),
+    ]);
+    const cab = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(curve, 12, 0.045, 6, false)), mats.rubber);
+    root.add(cab);
+  }
+
+  // Hanging overhead fluorescent hood bar directly above the operator console for dramatic control-room focus
+  const hoodPos = map.cellToWorld(11.6, 1.98);
+  const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.6, 0.14, 0.42)), consoleTrimMat);
+  hood.position.set(hoodPos.x, oy + 3.25, hoodPos.z);
+  const tube = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.2, 0.06, 0.2)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd0efe8,
+        emissive: 0x8fe8d2,
+        emissiveIntensity: 1.55,
+        roughness: 0.25,
+      }),
+    ),
+  );
+  tube.position.set(hoodPos.x, oy + 3.16, hoodPos.z);
+  root.add(hood, tube);
+  for (const hx of [-3.4, 3.4]) {
+    const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 1.25, 6)), mats.steelDark);
+    rod.position.set(hoodPos.x + hx, oy + 3.85, hoodPos.z);
+    root.add(rod);
+  }
 
   // --- 8. Directional Stencil Signs inside corridors for effortless navigation ---
   addStencilPlate(16.0, 15.52, 2.3, 0, 'КПП ОХРАНЫ', 'ПОСТ №1', '#69b88a', 'right', 1.45, 0.46);

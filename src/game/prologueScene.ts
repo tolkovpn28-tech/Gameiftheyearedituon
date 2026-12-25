@@ -1999,6 +1999,28 @@ export function buildPrologueScene(
         addContactShadow(tempCenter.x, tempCenter.z, Math.max(0.45, tempSize.x + 0.28), Math.max(0.45, tempSize.z + 0.28));
       }
       placedById.set(p.id, clone);
+      if (p.model === 'crt_monitor') {
+        const overlay = crtOverlaysByPropId.get(p.id);
+        if (overlay) {
+          clone.updateMatrixWorld(true);
+          tempBox.setFromObject(clone);
+          tempBox.getSize(tempSize);
+          tempBox.getCenter(tempCenter);
+          const frontOffset = asset.size.z * scale * 0.45 + 0.008;
+          overlay.scale.set(
+            Math.max(0.18, asset.size.x * scale * 0.62),
+            Math.max(0.14, asset.size.y * scale * 0.46),
+            1,
+          );
+          overlay.position.set(
+            tempCenter.x + Math.sin(p.rotY) * frontOffset,
+            tempBox.min.y + tempSize.y * 0.56,
+            tempCenter.z + Math.cos(p.rotY) * frontOffset,
+          );
+          overlay.rotation.set(0, p.rotY, 0);
+          overlay.visible = true;
+        }
+      }
     }
 
     // Pass 2: Child props mounted cleanly onto parent GLTF Box3.max.y (CRTs on crates, hammer on cart)

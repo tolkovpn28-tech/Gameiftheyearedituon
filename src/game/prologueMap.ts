@@ -569,12 +569,12 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     propAt('p_w_crate1', 'wooden_crate', 2.4, 8.5, 0.25, { scale: 0.9, collidable: true, colliderHalfX: 0.46, colliderHalfZ: 0.46 }),
     propAt('p_w_jcan_bg', 'jerrycan_green', 2.5, 4.8, 1.1, { scale: 1.0 }),
 
-    // Upper Dispatch Room — twin crates with CRTs seated dynamically on top, camera & alarm bolted flush to east wall
-    propAt('p_d_crate1', 'wooden_crate', 10.2, 1.3, 0, { scale: 0.98, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
-    propAt('p_d_crt1', 'crt_monitor', 10.2, 1.3, 0.15, { scale: 1.08, mountOnParentId: 'p_d_crate1' }),
-    propAt('p_d_crate2', 'wooden_crate', 13.0, 1.3, 0, { scale: 0.98, collidable: true, colliderHalfX: 0.48, colliderHalfZ: 0.48 }),
-    propAt('p_d_crt2', 'crt_monitor', 13.0, 1.3, -0.2, { scale: 1.08, mountOnParentId: 'p_d_crate2' }),
+    // Upper Dispatch Room — twin CRTs mounted cleanly on the continuous control console desk wings (no floor crates in corners!)
+    propAt('p_d_crt1', 'crt_monitor', 10.62, 1.98, 0.28, { y: 0.8, scale: 1.08 }),
+    propAt('p_d_crt2', 'crt_monitor', 12.58, 1.98, -0.28, { y: 0.8, scale: 1.08 }),
     propAt('p_d_ubox', 'utility_box_1', 9.0, 2.9, Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.4, colliderHalfZ: 0.55 }),
+    propAt('p_d_trash', 'trash_can_rust', 13.85, 3.05, -0.4, { scale: 0.88, collidable: true, colliderHalfX: 0.3, colliderHalfZ: 0.3 }),
+    propAt('p_d_crate_s', 'wooden_crate', 10.15, 3.12, 0.14, { scale: 0.72, collidable: true, colliderHalfX: 0.38, colliderHalfZ: 0.38 }),
     propAt('p_d_cam', 'security_camera', 14.5, 2.8, -Math.PI * 0.5 - 0.35, { y: 3.35, scale: 1.3 }),
     propAt('p_d_alarm', 'fire_alarm', 14.5, 1.3, -Math.PI * 0.5, { y: 1.5, scale: 1.5 }),
 

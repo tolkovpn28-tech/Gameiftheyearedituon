@@ -2111,16 +2111,16 @@ export function RadarAndMap({
           >
             {/* Header + Layer Controls (shrink-0 so never crushed on mobile landscape) */}
             <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#e6ddd0]/12 pb-1.5 sm:pb-2.5">
-              <div className="flex flex-col gap-0.5 min-w-0 shrink-0">
-                <div className="flex items-center gap-1.5 sm:gap-2.5">
-                  <h3 className="font-display text-sm sm:text-xl text-[#e6ddd0] leading-none whitespace-nowrap">
+              <div className="flex flex-col gap-0.5 min-w-0 shrink">
+                <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                  <h3 className="font-display text-sm sm:text-lg lg:text-xl text-[#e6ddd0] leading-none whitespace-nowrap truncate">
                     Схема завода №13
                   </h3>
-                  <span className="hidden sm:inline-block font-mono text-[10px] tracking-wider text-[#c49650] border border-[#c49650]/35 px-1.5 py-0.5">
+                  <span className="hidden lg:inline-block font-mono text-[10px] tracking-wider text-[#c49650] border border-[#c49650]/35 px-1.5 py-0.5 shrink-0">
                     П-13/07
                   </span>
                 </div>
-                <p className="hidden sm:block text-[11px] text-[#94a3ad] truncate">
+                <p className="hidden lg:block text-[11px] text-[#94a3ad] truncate">
                   {hoverInfo ? (
                     <>
                       <span className="text-[#e6ddd0] font-semibold">
@@ -2139,9 +2139,9 @@ export function RadarAndMap({
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-[#94a3ad] overflow-x-auto flex-nowrap py-0.5 min-w-0">
-                  <Layers className="hidden sm:block w-3.5 h-3.5 text-[#c49650] shrink-0" />
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 max-w-[74%]">
+                <div className="flex items-center gap-1 text-[10px] sm:text-[10.5px] text-[#94a3ad] overflow-x-auto flex-nowrap py-0.5 min-w-0">
+                  <Layers className="hidden md:block w-3.5 h-3.5 text-[#c49650] shrink-0" />
                   {(
                     [
                       ['equipment', 'Техника'],
@@ -2169,11 +2169,12 @@ export function RadarAndMap({
                 <button
                   type="button"
                   onClick={onToggleExpand}
-                  className="flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs text-[#e6ddd0] border border-[#c49650]/45 bg-[#12181c] hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs text-[#e6ddd0] border border-[#c49650]/45 bg-[#12181c] hover:border-[#c49650] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Minimize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span className="hidden sm:inline">Закрыть (M)</span>
-                  <span className="sm:hidden">✕</span>
+                  <span className="hidden md:inline">Закрыть</span>
+                  <span className="hidden lg:inline">(M)</span>
+                  <span className="md:hidden">✕</span>
                 </button>
               </div>
             </div>

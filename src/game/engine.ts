@@ -116,6 +116,7 @@ import {
 } from './gameSystems';
 import {
   CHASE_DURATION,
+  CHASE_EXIT_DOOR_LOCAL_Z,
   CHASE_QTE_STATIONS,
   CHASE_SHUTTER_LOCAL_Z,
   buildChaseTunnel,
@@ -552,6 +553,8 @@ export class FactoryGameEngine {
   private chaseCuesFired = new Set<string>();
   private lastChaseFrame: CutsceneFrame | null = null;
   private chaseRig: ChaseTunnelRig | null = null;
+  private doorPoundTimer = 0;
+  private doorPoundRattle = 0;
   private puzzleEntered = false;
   private puzzleSolved = false;
   private puzzleGearCollected = false;
@@ -618,22 +621,27 @@ export class FactoryGameEngine {
     let entry = this.noiseRingPool.pop();
     if (!entry) {
       const mat = new THREE.MeshBasicMaterial({
+        map: this.noiseRingTex,
         color: colorHex,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
       const mesh = new THREE.Mesh(this.ringGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       entry = { mesh, mat };
     } else {
       entry.mat.color.setHex(colorHex);
-      entry.mat.opacity = 0.78;
-      entry.mesh.scale.set(0.5, 0.5, 1);
+      entry.mat.opacity = 0.72;
+      entry.mesh.scale.set(0.55, 0.55, 1);
       entry.mesh.visible = true;
     }
-    entry.mesh.position.set(x, 0.06, z);
+    entry.mesh.position.set(x, 0.055, z);
     this.scene.add(entry.mesh);
     this.noiseRings.push({ mesh: entry.mesh, mat: entry.mat, age: 0, maxAge });
   }
@@ -644,7 +652,8 @@ export class FactoryGameEngine {
   private boltSparkPos!: Float32Array;
   private boltSparkVel!: Float32Array;
   private boltSparkLife!: Float32Array;
-  private ringGeo!: THREE.RingGeometry;
+  private ringGeo!: THREE.PlaneGeometry;
+  private noiseRingTex!: THREE.CanvasTexture;
 
   // Denis AI state
   private denisX = 0;
@@ -883,7 +892,7 @@ export class FactoryGameEngine {
     if (this.isTouchHardware) {
       this.factory.dustParticles.geometry.setDrawRange(0, 220);
       const steamMat = this.factory.steamParticles.material as THREE.PointsMaterial;
-      if (steamMat && 'size' in steamMat) steamMat.size = 2.15;
+      if (steamMat && 'size' in steamMat) steamMat.size = 1.75;
     }
     this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
@@ -917,7 +926,7 @@ export class FactoryGameEngine {
       // Trim particle overdraw on mobile TBDR GPUs (saves massive alpha fill-rate in open halls)
       this.factory.dustParticles.geometry.setDrawRange(0, 220);
       const steamMat = this.factory.steamParticles.material as THREE.PointsMaterial;
-      if (steamMat && 'size' in steamMat) steamMat.size = 2.15;
+      if (steamMat && 'size' in steamMat) steamMat.size = 1.75;
     }
     this.map.rebuildNavGrid();
     this.scene.add(this.factory.root);
@@ -1012,7 +1021,24 @@ export class FactoryGameEngine {
     this.boltSparkPts = new THREE.Points(bsGeo, this.boltSparkMat);
     this.boltSparkPts.frustumCulled = false;
     this.scene.add(this.boltSparkPts);
-    this.ringGeo = new THREE.RingGeometry(0.4, 0.56, 28);
+    const rc = document.createElement('canvas');
+    rc.width = 128;
+    rc.height = 128;
+    const rctx = rc.getContext('2d')!;
+    const rg = rctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    rg.addColorStop(0.0, 'rgba(255,255,255,0)');
+    rg.addColorStop(0.46, 'rgba(255,255,255,0)');
+    rg.addColorStop(0.54, 'rgba(255,255,255,0.22)');
+    rg.addColorStop(0.60, 'rgba(255,255,255,0)');
+    rg.addColorStop(0.74, 'rgba(255,255,255,0)');
+    rg.addColorStop(0.84, 'rgba(255,255,255,0.88)');
+    rg.addColorStop(0.92, 'rgba(255,255,255,0.28)');
+    rg.addColorStop(1.0, 'rgba(255,255,255,0)');
+    rctx.fillStyle = rg;
+    rctx.fillRect(0, 0, 128, 128);
+    this.noiseRingTex = new THREE.CanvasTexture(rc);
+    this.noiseRingTex.needsUpdate = true;
+    this.ringGeo = new THREE.PlaneGeometry(1.4, 1.4);
 
     // Balanced warm halogen flashlight (reduced intensity & softer penumbra to stop blinding glare)
     this.flashlight = new THREE.SpotLight(0xffeed6, 175, 58, Math.PI / 3.9, 0.72, 1.38);
@@ -1238,7 +1264,8 @@ export class FactoryGameEngine {
     let nextDrs = this.drsScale;
     if (avgFps < 26) {
       this.drsGoodWindows = 0;
-      nextDrs = Math.max(0.84, this.drsScale - 0.08);
+      const minDrs = this.isTouchHardware ? 0.68 : 0.84;
+      nextDrs = Math.max(minDrs, this.drsScale - 0.08);
     } else if (avgFps > 56) {
       this.drsGoodWindows += 1;
       if (this.drsGoodWindows >= 3) {
@@ -1342,9 +1369,13 @@ export class FactoryGameEngine {
     this.lastChaseFrame = null;
     this.chaseShutterJammed = false;
     if (this.chaseRig) {
-      this.chaseRig.root.visible = true;
+      this.chaseRig.root.visible = false;
       this.chaseRig.shutterPanel.position.y = 4.9;
+      this.chaseRig.exitDoorPanel.position.x = 0;
+      this.chaseRig.exitDoorPanel.rotation.z = 0;
     }
+    this.doorPoundTimer = 0;
+    this.doorPoundRattle = 0;
     this.puzzleEntered = false;
     this.puzzleSolved = false;
     this.puzzleGearCollected = false;
@@ -2229,6 +2260,14 @@ export class FactoryGameEngine {
     if (data.denisForm === 'monster' || this.transformTriggered || this.puzzleEntered || this.eastUnlocked) {
       this.denisForm = 'monster';
       this.denis.setTransform(1);
+    }
+    if (this.puzzleEntered && !this.eastUnlocked && !this.denisKilled) {
+      this.denisX = CHASE_DOOR_X - 1.18;
+      this.denisZ = CHASE_CENTER_Z;
+      this.denisYaw = Math.PI / 2;
+      this.denis.root.position.set(this.denisX, 0, this.denisZ);
+      this.denis.root.rotation.y = this.denisYaw;
+      this.denis.root.visible = true;
     }
 
     if (this.denisKilled) {
@@ -5097,9 +5136,42 @@ export class FactoryGameEngine {
       this.denisDanger = THREE.MathUtils.damp(this.denisDanger, 0, 5, dt);
       return;
     }
-    // Keep KIPiA puzzle sanctuary 100% Denis-free until player unlocks East Wing!
+    // After chase lock-in, keep KIPiA safe while Denis actively slams & reaches through the barred exit door!
     if (this.puzzleEntered && !this.eastUnlocked) {
       this.denisDanger = THREE.MathUtils.damp(this.denisDanger, 0, 4, dt);
+      this.denisForm = 'monster';
+      this.denis.setTransform(1);
+      const cycle = (this.simTime * 0.34) % 1;
+      const reaching = cycle > 0.46;
+      const reachBlend = reaching ? Math.sin(((cycle - 0.46) / 0.54) * Math.PI) : 0;
+      const pound = Math.sin(this.simTime * 13.5);
+      // Lunge tight up to the steel bars during reaches & slams so claws thrust past the barred slit!
+      const baseDoorX = CHASE_DOOR_X - 1.18;
+      const targetX = baseDoorX + reachBlend * 0.32 + Math.max(0, pound) * 0.14 * (reaching ? 0.4 : 1);
+      this.denisX = targetX;
+      this.denisZ = CHASE_CENTER_Z + Math.sin(this.simTime * 2.1) * 0.14;
+      this.denisYaw = Math.PI / 2 + Math.sin(this.simTime * 3.4) * 0.08;
+      this.denis.root.visible = true;
+      this.denis.root.position.set(this.denisX, 0, this.denisZ);
+      this.denis.root.rotation.y = this.denisYaw;
+      this.denis.updateAnimation(this.simTime, 0, true, true, 0.92, undefined, false, 'door_slam');
+
+      this.doorPoundRattle = Math.max(0, this.doorPoundRattle - dt * 3.8);
+      this.doorPoundTimer -= dt;
+      if (this.doorPoundTimer <= 0 && !reaching) {
+        this.doorPoundTimer = 0.72 + (Math.sin(this.simTime * 7.3) * 0.5 + 0.5) * 0.38;
+        this.doorPoundRattle = 1.0;
+        const pDist = Math.hypot(this.playerX - CHASE_DOOR_X, this.playerZ - CHASE_CENTER_Z);
+        if (pDist < 28) {
+          const prox = THREE.MathUtils.clamp(1 - pDist / 28, 0.12, 1);
+          this.audio.playLockerKnock(0.45 + prox * 0.48);
+          if (Math.sin(this.simTime * 3.1) > 0.35) {
+            this.audio.playMonsterGrowl(prox * 0.72);
+          }
+          this.camShake = Math.max(this.camShake, prox * prox * 0.09);
+          this.triggerChaseSparks(0, 2.35, CHASE_EXIT_DOOR_LOCAL_Z - 0.15, pDist < 12 ? 12 : 6);
+        }
+      }
       return;
     }
     const distToPlayer = Math.hypot(this.playerX - this.denisX, this.playerZ - this.denisZ);
@@ -6307,14 +6379,20 @@ export class FactoryGameEngine {
         this.factory.blastDoorRigs.forEach((d) => {
           if (d.id === 'door_chase_entry' || d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
         });
-        // Slam Monster Denis right against the outer side of the steel blast door
-        this.denisX = CHASE_DOOR_X - 2.6;
+        // Slam Monster Denis right against the outer side of the barred steel blast door
+        this.denisForm = 'monster';
+        this.denis.setTransform(1);
+        this.denisX = CHASE_DOOR_X - 1.18;
         this.denisZ = CHASE_CENTER_Z;
+        this.denisYaw = Math.PI / 2;
         this.denis.root.position.set(this.denisX, 0, this.denisZ);
+        this.denis.root.rotation.y = this.denisYaw;
+        this.doorPoundTimer = 0.35;
+        this.doorPoundRattle = 1.0;
         this.denisDanger = 0;
         this.denisState = 'patrol';
         this.audio.playDoorSlam();
-        this.triggerChaseSparks(0, 2.0, 114.5, 36);
+        this.triggerChaseSparks(0, 2.2, CHASE_EXIT_DOOR_LOCAL_Z - 0.15, 36);
         this.camShake = Math.max(this.camShake, 0.25);
         this.scene.fog = new THREE.FogExp2(0x090705, 0.022);
         this.hemiLight.intensity = 0.18 + this.getEasyAmbientBoost() * 0.6;
@@ -6546,23 +6624,35 @@ export class FactoryGameEngine {
     const isTouch = this.isTouchHardware;
     const inCutscene = false;
 
-    // Cull the embedded 116m chase tunnel rig cleanly when player is far away
+    // Cull the embedded 116m chase tunnel rig cleanly when hidden behind closed blast doors (huge РМЦ FPS win!)
+    const entryDoor = this.map.blastDoors.find((d) => d.id === 'door_chase_entry');
+    const exitDoor = this.map.blastDoors.find((d) => d.id === 'door_chase_in');
+    const entryOpen = Boolean(entryDoor?.open);
+    const inTunnelBody =
+      cx >= CHASE_START_X - 4 &&
+      cx <= CHASE_DOOR_X + 6 &&
+      Math.abs(cz - CHASE_CENTER_Z) < 10;
+    const nearOpenEntry =
+      entryOpen &&
+      cx >= CHASE_START_X - 18 &&
+      cx < CHASE_START_X &&
+      Math.abs(cz - CHASE_CENTER_Z) < 10;
+    const nearKipiaExit =
+      cx > CHASE_DOOR_X &&
+      cx <= CHASE_DOOR_X + 28 &&
+      Math.abs(cz - CHASE_CENTER_Z) < 18;
     if (this.chaseRig && this.phase !== 'chase') {
-      const inChaseVisRange =
-        cx >= CHASE_START_X - 48 &&
-        cx <= CHASE_DOOR_X + 42 &&
-        Math.abs(cz - CHASE_CENTER_Z) < 52;
+      const inChaseVisRange = inTunnelBody || nearOpenEntry || nearKipiaExit;
       if (this.chaseRig.root.visible !== inChaseVisRange) {
         this.chaseRig.root.visible = inChaseVisRange;
       }
     }
 
-    // Fog-matched camera.far (boost inside the straight 116m chase tunnel so the glowing green exit door is visible downrange!)
+    // Fog-matched camera.far (boost ONLY inside or facing straight down the open 116m chase tunnel!)
     const outdoors = cz > this.map.gate.z + 1.5;
     const inLongTunnel =
-      cx >= CHASE_START_X - 24 &&
-      cx <= CHASE_DOOR_X + 22 &&
-      Math.abs(cz - CHASE_CENTER_Z) < 16;
+      inTunnelBody ||
+      (entryOpen && cx >= CHASE_START_X - 14 && cx < CHASE_START_X && Math.abs(cz - CHASE_CENTER_Z) < 8);
     const desiredFar =
       inLongTunnel
         ? isTouch ? 128 : 148
@@ -6584,15 +6674,26 @@ export class FactoryGameEngine {
 
     // Live animation of the embedded 116m chase tunnel (strobes, steam plumes, swaying cables, sparks, shutter & exit door!)
     if (this.chaseRig && this.chaseRig.root.visible && this.phase !== 'chase') {
-      const doorDef = this.map.blastDoors.find((d) => d.id === 'door_chase_in');
-      const targetExitY = doorDef?.open ? 4.65 : 1.92;
+      const targetExitY = exitDoor?.open ? 4.65 : 1.92;
       this.chaseRig.exitDoorPanel.position.y = THREE.MathUtils.damp(
         this.chaseRig.exitDoorPanel.position.y,
         targetExitY,
-        doorDef?.open ? 4.2 : 12.0,
+        exitDoor?.open ? 4.2 : 12.0,
         dt,
       );
-      this.chaseRig.exitBeaconMat.emissive.setHex(doorDef?.open ? 0x4ae88c : 0xe62d22);
+      if (!exitDoor?.open && this.puzzleEntered && !this.eastUnlocked && this.doorPoundRattle > 0.01) {
+        this.chaseRig.exitDoorPanel.position.x = Math.sin(this.simTime * 54) * 0.045 * this.doorPoundRattle;
+        this.chaseRig.exitDoorPanel.rotation.z = Math.cos(this.simTime * 48) * 0.006 * this.doorPoundRattle;
+      } else if (this.chaseRig.exitDoorPanel.position.x !== 0 || this.chaseRig.exitDoorPanel.rotation.z !== 0) {
+        this.chaseRig.exitDoorPanel.position.x = 0;
+        this.chaseRig.exitDoorPanel.rotation.z = 0;
+      }
+      this.chaseRig.exitBeaconMat.emissive.setHex(exitDoor?.open ? 0x4ae88c : 0xe62d22);
+      if (!exitDoor?.open && this.puzzleEntered && !this.eastUnlocked) {
+        this.chaseRig.exitBeaconMat.emissiveIntensity = 1.25 + this.doorPoundRattle * 0.95 + Math.sin(this.simTime * 6.5) * 0.18;
+      } else {
+        this.chaseRig.exitBeaconMat.emissiveIntensity = 1.45;
+      }
 
       // Dropping steel shutter 22m before Узел КИПиА (never softlocks: stops at 3.25 if jammed by QTE, 2.05 if missed!)
       let targetShutterY = 4.9;
@@ -7345,9 +7446,10 @@ export class FactoryGameEngine {
         this.noiseRingPool.push({ mesh: r.mesh, mat: r.mat });
         this.noiseRings.splice(i, 1);
       } else {
-        const s = 0.5 + t * 9.5;
+        const ease = 1 - Math.pow(1 - t, 2.2);
+        const s = 0.55 + ease * 7.8;
         r.mesh.scale.set(s, s, 1);
-        r.mat.opacity = (1 - t) * 0.65;
+        r.mat.opacity = Math.pow(1 - t, 1.45) * 0.72;
       }
     }
 
@@ -9450,6 +9552,7 @@ export class FactoryGameEngine {
     this.boltSparkPts?.geometry?.dispose();
     this.boltSparkMat?.dispose();
     this.ringGeo?.dispose();
+    this.noiseRingTex?.dispose();
     for (const r of this.noiseRings) r.mat.dispose();
     this.noiseRings = [];
     for (const r of this.noiseRingPool) r.mat.dispose();

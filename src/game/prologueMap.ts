@@ -551,7 +551,7 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     // Generator Room — hero portable_generator, wall-flush power box/lamp/alarm, flat grounded pipe wrench
     propAt('p_gen_hero', 'portable_generator', 3.4, 13.8, Math.PI * 0.5, { scale: 1.32, collidable: true, colliderHalfX: 0.72, colliderHalfZ: 0.52 }),
     propAt('p_gen_pbox', 'power_box', 1.5, 12.6, Math.PI * 0.5, { y: 1.35, scale: 1.1, wallFlush: true }),
-    propAt('p_gen_lamp', 'industrial_wall_lamp', 1.5, 14.5, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
+    propAt('p_gen_lamp', 'industrial_wall_lamp', 1.5, 15.8, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
     propAt('p_gen_ubox1', 'utility_box_1', 2.05, 16.0, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.6 }),
     propAt('p_gen_ubox2', 'utility_box_2', 5.8, 17.0, Math.PI, { scale: 1.0, collidable: true, colliderHalfX: 0.6, colliderHalfZ: 0.42 }),
     propAt('p_gen_wrench', 'pipe_wrench', 4.3, 14.4, 0.9, { scale: 1.15, layFlat: true }),

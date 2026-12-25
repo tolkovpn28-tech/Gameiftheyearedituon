@@ -1278,13 +1278,17 @@ export function createGateTexture(anisotropy: number): THREE.CanvasTexture {
     ctx.closePath();
     ctx.fill();
   }
-  ctx.fillStyle = '#dfd6c8';
-  ctx.font = 'bold 88px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('ПРОХОДНАЯ №13', 512, 390);
-  ctx.fillStyle = '#d43126';
-  ctx.font = 'bold 68px monospace';
-  ctx.fillText('ВЫХОД', 512, 510);
+  // Subtle horizontal reinforced seam + rivets (text is rendered once on a dedicated enamel sign!)
+  ctx.fillStyle = 'rgba(18, 22, 24, 0.55)';
+  ctx.fillRect(0, 488, 1024, 24);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.fillRect(0, 512, 1024, 4);
+  for (let rx = 28; rx < 1024; rx += 64) {
+    ctx.fillStyle = 'rgba(12, 14, 16, 0.65)';
+    ctx.beginPath();
+    ctx.arc(rx, 500, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   return finalizeTexture(c, true, anisotropy);
 }
 

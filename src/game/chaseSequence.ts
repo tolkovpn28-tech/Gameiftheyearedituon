@@ -434,19 +434,38 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
 
   const exitBeaconMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x224432,
+      color: 0x243028,
       emissive: 0x4ae88c,
-      emissiveIntensity: 2.2,
-      roughness: 0.35,
+      emissiveIntensity: 1.45,
+      roughness: 0.32,
+      metalness: 0.15,
     }),
   );
+  const beaconBackGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.44, 0.08));
+  const beaconLensGeo = trackGeo(new THREE.CylinderGeometry(0.075, 0.075, 0.28, 10));
+  const beaconCapGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.05, 0.16));
+  const beaconRibGeo = trackGeo(new THREE.BoxGeometry(0.025, 0.34, 0.15));
   for (const sx of [-1, 1]) {
-    const bMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.52, 0.28)), exitBeaconMat);
-    bMesh.position.set(sx * 2.15, 2.75, EXIT_DOOR_Z - 0.35);
-    root.add(bMesh);
-    const bBack = bMesh.clone();
-    bBack.position.z = EXIT_DOOR_Z + 0.35;
-    root.add(bBack);
+    for (const szDir of [-1, 1]) {
+      const lamp = new THREE.Group();
+      lamp.position.set(sx * 2.15, 2.75, EXIT_DOOR_Z + szDir * 0.26);
+      lamp.rotation.y = szDir > 0 ? 0 : Math.PI;
+      lamp.add(new THREE.Mesh(beaconBackGeo, mats.steelDark));
+      const lens = new THREE.Mesh(beaconLensGeo, exitBeaconMat);
+      lens.position.set(0, 0, 0.06);
+      lamp.add(lens);
+      for (const cy of [-0.16, 0.16]) {
+        const cap = new THREE.Mesh(beaconCapGeo, mats.steelRusted);
+        cap.position.set(0, cy, 0.08);
+        lamp.add(cap);
+      }
+      for (const cx of [-0.08, 0.08]) {
+        const rib = new THREE.Mesh(beaconRibGeo, mats.steelDark);
+        rib.position.set(cx, 0, 0.085);
+        lamp.add(rib);
+      }
+      root.add(lamp);
+    }
   }
 
   // Exit blast door panel with upper observation bars (so Denis looms behind it slamming the glass/bars!)
@@ -458,6 +477,22 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   );
   lowerSlab.position.y = -0.98;
   exitDoorPanel.add(lowerSlab);
+
+  const doorPlateTex = createWallSignTexture('УЗЕЛ КИПиА', 'ИЗОЛЯТОР · НЕ ОТКРЫВАТЬ', '#e09a3c', 'none');
+  signTextures.push(doorPlateTex);
+  const doorPlateMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: doorPlateTex,
+      emissive: 0x2a1808,
+      emissiveMap: doorPlateTex,
+      emissiveIntensity: 0.28,
+      roughness: 0.52,
+      metalness: 0.25,
+    }),
+  );
+  const doorPlate = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.55, 0.68)), doorPlateMat);
+  doorPlate.position.set(0, -0.78, 0.22);
+  exitDoorPanel.add(doorPlate);
 
   const topSlab = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(TUNNEL_W - 0.12, 1.05, 0.42)),

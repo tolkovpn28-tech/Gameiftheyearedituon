@@ -2626,19 +2626,41 @@ export function buildFactoryScene(
   const gateLeft = buildGateLeaf(-3.95);
   const gateRight = buildGateLeaf(3.95);
 
+  const gateSignTex = createWallSignTexture('ПРОХОДНАЯ №13', 'ВЫХОД', '#e09a3c', 'none');
+  signTextures.push(gateSignTex);
+  const gateSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: gateSignTex,
+      normalMap: mats.enamelSignNormal,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: mats.enamelSignRough,
+      roughness: 1.0,
+      metalness: 0.35,
+      emissive: new THREE.Color(0x2a1a0a),
+      emissiveMap: gateSignTex,
+      emissiveIntensity: 0.32,
+    }),
+  );
+  const gateHeaderSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.8, 0.78)), gateSignMat);
+  gateHeaderSign.position.set(map.gate.x, 5.45, map.gate.z - 0.76);
+  gateHeaderSign.rotation.y = Math.PI;
+  root.add(gateHeaderSign);
+
   const gateBeaconMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x331210,
       emissive: new THREE.Color(0xe62d20),
-      emissiveIntensity: 2.6,
+      emissiveIntensity: 2.1,
       roughness: 0.28,
     }),
   );
-  const gateBeaconBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.48, 0.16, 12)), mats.steelDark);
-  gateBeaconBase.position.set(map.gate.x, 6.01, map.gate.z - 0.35);
-  const gateBeacon = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 0.46, 12)), gateBeaconMat);
-  gateBeacon.position.set(map.gate.x, 6.3, map.gate.z - 0.35);
-  root.add(gateBeaconBase, gateBeacon);
+  const gateBeaconBracket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.14, 0.42)), mats.steelDark);
+  gateBeaconBracket.position.set(map.gate.x, 6.0, map.gate.z - 0.56);
+  const gateBeaconBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.38, 0.44, 0.14, 12)), mats.steelDark);
+  gateBeaconBase.position.set(map.gate.x, 6.14, map.gate.z - 0.56);
+  const gateBeacon = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.3, 0.44, 12)), gateBeaconMat);
+  gateBeacon.position.set(map.gate.x, 6.42, map.gate.z - 0.56);
+  root.add(gateBeaconBracket, gateBeaconBase, gateBeacon);
 
   // --- EXTERIOR NIGHT ENTRANCE COURTYARD & STREET («ЗАВОД №13») ---
   // Reuse photorealistic textured PBR materials instead of flat smooth solid colors
@@ -3601,9 +3623,10 @@ export function buildFactoryScene(
     if (withHat) addFallenHardHat(p.x + Math.cos(rotY) * 0.52, p.z - Math.sin(rotY) * 0.45, rotY + 0.8);
   };
 
-  // 1. DEAD CNC OPERATOR slumped dead over a steel work stool in front of RMC Lathe (23.5, 14.5)
+  // 1. DEAD CNC OPERATOR slumped dead over a steel work stool right beside RMC Lathe (23.5, 14.5)
   {
-    const p = map.cellToWorld(23.5, 15.65);
+    const latheP = map.cellToWorld(23.5, 14.5);
+    const p = { x: latheP.x, z: latheP.z + 1.18 };
     const op = new THREE.Group();
     op.position.set(p.x, 0, p.z);
     op.rotation.y = Math.PI; // facing North straight into lathe apron/handwheels
@@ -11954,7 +11977,7 @@ export function buildFactoryScene(
       { x: ex(30.5) * CELL_SIZE + 0.03, z: 19.6 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
       { x: ex(42.5) * CELL_SIZE + 0.03, z: 7.4 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
       { x: ex(42.5) * CELL_SIZE + 0.03, z: 15.8 * CELL_SIZE, y: 1.46, rotY: Math.PI / 2 },
-      { x: ex(56.5) * CELL_SIZE - 0.03, z: 26.8 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
+      { x: ex(56.5) * CELL_SIZE - 0.03, z: 29.4 * CELL_SIZE, y: 1.46, rotY: -Math.PI / 2 },
     ];
     for (const fa of fireAlarmSpots) {
       if (!hasSolidWallBehind(fa.x, fa.z, fa.rotY, 0.45)) continue;

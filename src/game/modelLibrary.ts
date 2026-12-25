@@ -238,7 +238,7 @@ function normalizeModelGroup(
         capTextureSize(m.aoMap, isSoftwareGl ? 256 : 512);
       }
       if (key === 'industrial_wall_lamp' && m.emissiveMap) {
-        m.emissiveIntensity = 1.65;
+        m.emissiveIntensity = 1.05;
         capTextureSize(m.emissiveMap, 256);
       }
       if (key === 'crt_monitor' && !m.roughnessMap) {

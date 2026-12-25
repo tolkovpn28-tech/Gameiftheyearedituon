@@ -727,13 +727,13 @@ export function buildPrologueScene(
     beam.position.set(bw.x, oy + WH - 0.13, bw.z);
     root.add(beam);
   };
-  for (const cz of [12, 14, 16]) addBeamSpan(11.5, cz, 7.8, 'x'); // Lobby
-  for (const cz of [18, 19.5]) addBeamSpan(11.5, cz, 3.8, 'x'); // Vestibule
-  for (const cz of [6, 8.5, 11]) addBeamSpan(19.0, cz, 4.8, 'x'); // Archive
-  for (const cz of [12, 14.5, 16.5]) addBeamSpan(4.0, cz, 4.8, 'x'); // Generator
-  for (const cz of [5.5, 7.8]) addBeamSpan(4.0, cz, 4.8, 'x'); // Workshop
-  for (const cz of [16, 18]) addBeamSpan(19.0, cz, 4.8, 'x'); // Guard Room
-  addBeamSpan(11.5, 2.0, 5.8, 'x'); // Dispatch
+  for (const cz of [12, 14, 16]) addBeamSpan(11.5, cz, 8.2, 'x'); // Lobby
+  for (const cz of [18, 19.5]) addBeamSpan(11.5, cz, 4.2, 'x'); // Vestibule
+  for (const cz of [6, 8.5, 11]) addBeamSpan(19.0, cz, 5.2, 'x'); // Archive
+  for (const cz of [12, 14.5, 16.5]) addBeamSpan(4.0, cz, 5.2, 'x'); // Generator
+  for (const cz of [5.5, 7.8]) addBeamSpan(4.0, cz, 5.2, 'x'); // Workshop
+  for (const cz of [16, 18]) addBeamSpan(19.0, cz, 5.2, 'x'); // Guard Room
+  addBeamSpan(11.5, 2.0, 6.2, 'x'); // Dispatch
 
   // Overhead galvanized ventilation duct running north-south through Lobby & Vestibule (with steel hanger straps!)
   const ductW = 0.62;
@@ -767,9 +767,9 @@ export function buildPrologueScene(
       root.add(hanger);
     }
   };
-  addDuctRun(10.0, 19.8, 10.0, 11.2); // Main Vestibule->Lobby trunk
-  addDuctRun(10.0, 13.5, 3.2, 13.5); // West branch into Generator
-  addDuctRun(10.0, 12.0, 19.6, 12.0); // East branch into Archive
+  addDuctRun(10.0, 20.48, 10.0, 10.52); // Main Vestibule->Lobby trunk (wall-to-wall)
+  addDuctRun(10.0, 13.5, 1.52, 13.5); // West branch into Generator (flush to west wall)
+  addDuctRun(10.0, 12.0, 21.48, 12.0); // East branch into Archive (flush to east wall)
 
   // Paired overhead heating (rust-red) & water (cool slate) industrial pipes with clamps
   const addPipePair = (cx0: number, cz0: number, cx1: number, cz1: number, heightOffset = 0.62) => {
@@ -810,10 +810,10 @@ export function buildPrologueScene(
       root.add(rod);
     }
   };
-  addPipePair(13.1, 19.6, 13.1, 11.1, 0.56); // Right ceiling run Vestibule->Elevator
-  addPipePair(19.0, 15.8, 19.0, 5.2, 0.56); // Guard <-> Archive straight vertical pipe run
-  addPipePair(4.4, 16.5, 4.4, 4.6, 0.56); // Generator <-> Workshop straight run
-  addPipePair(7.0, 5.2, 16.5, 5.2, 0.56); // North Gallery full-span pipe run
+  addPipePair(13.1, 20.48, 13.1, 10.52, 0.56); // Right ceiling run Vestibule->Elevator
+  addPipePair(19.0, 19.48, 19.0, 4.52, 0.56); // Guard <-> Archive straight vertical pipe run
+  addPipePair(4.4, 17.48, 4.4, 3.52, 0.56); // Generator <-> Workshop straight run
+  addPipePair(1.52, 5.2, 21.48, 5.2, 0.56); // North Gallery full-span pipe run
 
   // Painted Soviet floor guide markings (yellow walkway + elevator loading zone + directional stencils)
   const makeFloorDecalTex = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => {
@@ -1010,8 +1010,8 @@ export function buildPrologueScene(
         map: tex,
         emissiveMap: tex,
         emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.3,
-        roughness: 0.52,
+        emissiveIntensity: 0.18,
+        roughness: 0.56,
         metalness: 0.2,
       }),
     );
@@ -1066,10 +1066,10 @@ export function buildPrologueScene(
   addWallSign(11.5, 10.65, 3.55, 0, 'ГРУЗОВОЙ ЛИФТ №13', 'ВХОД ПО КОДУ «КП-13»', '#d4493b', 'none', 3.4, 0.96, true);
   // Flush on solid east wall cell (14,17) facing west into Vestibule right beside Guard corridor
   addWallSign(13.49, 17.0, 2.5, -Math.PI / 2, 'КПП ОХРАНЫ', 'ПОСТ ДЕЖУРНОГО', '#69b88a', 'right', 2.1, 0.68, false);
-  addWallSign(15.48, 12.0, 2.8, -Math.PI / 2, 'АРХИВ СМЕНЫ', 'ЖУРНАЛЫ И ПРИКАЗЫ', '#8aa4c8', 'right', 2.1, 0.68, true);
-  addWallSign(7.52, 13.5, 2.8, Math.PI / 2, 'ЭЛЕКТРОЩИТОВАЯ', 'ГЕНЕРАТОР · 380В', '#e06646', 'left', 2.2, 0.7, true);
-  addWallSign(4.5, 9.52, 2.75, 0, 'МАСТЕРСКАЯ', 'ТОПЛИВО И ИНСТРУМЕНТ', '#c49650', 'up', 2.1, 0.68, true);
-  addWallSign(11.5, 4.62, 3.25, 0, 'ДИСПЕТЧЕРСКАЯ', 'ЭЛЕКТРОМАГНИТНЫЙ ЗАМОК', '#68b8c9', 'up', 2.7, 0.84, true);
+  addWallSign(15.48, 12.0, 3.56, -Math.PI / 2, 'АРХИВ СМЕНЫ', 'ЖУРНАЛЫ И ПРИКАЗЫ', '#8aa4c8', 'right', 2.1, 0.68, true);
+  addWallSign(7.52, 13.5, 3.56, Math.PI / 2, 'ЭЛЕКТРОЩИТОВАЯ', 'ГЕНЕРАТОР · 380В', '#e06646', 'left', 2.2, 0.68, true);
+  addWallSign(4.5, 9.52, 3.54, 0, 'МАСТЕРСКАЯ', 'ТОПЛИВО И ИНСТРУМЕНТ', '#c49650', 'up', 2.1, 0.68, true);
+  addWallSign(11.5, 4.62, 3.45, 0, 'ДИСПЕТЧЕРСКАЯ', 'ЭЛЕКТРОМАГНИТНЫЙ ЗАМОК', '#68b8c9', 'up', 2.7, 0.84, true);
 
   // Mount «ВЫХОД ЗАПЕРТ» directly onto the hinged outer steel door so it swings flush with it!
   const exitSign = createSignPlate('ВЫХОД ЗАПЕРТ', 'АВАРИЙНАЯ БЛОКИРОВКА', '#d4493b', 'none', 2.4, 0.72);
@@ -1964,6 +1964,28 @@ export function buildPrologueScene(
       }
 
       modelHolder.add(clone);
+      if (p.model === 'industrial_wall_lamp') {
+        const backPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.34, 0.05)), mats.steelDark);
+        backPlate.position.set(p.x + Math.sin(p.rotY) * 0.02, oy + (p.y ?? 0) + 0.14, p.z + Math.cos(p.rotY) * 0.02);
+        backPlate.rotation.y = p.rotY;
+        modelHolder.add(backPlate);
+        const halo = new THREE.Mesh(
+          trackGeo(new THREE.PlaneGeometry(1.15, 1.15)),
+          trackMat(
+            new THREE.MeshBasicMaterial({
+              map: mats.softParticleTex,
+              color: 0xffd29a,
+              transparent: true,
+              opacity: 0.28,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          ),
+        );
+        halo.position.set(p.x + Math.sin(p.rotY) * 0.055, oy + (p.y ?? 0) + 0.14, p.z + Math.cos(p.rotY) * 0.055);
+        halo.rotation.y = p.rotY;
+        modelHolder.add(halo);
+      }
       if (!p.wallFlush && (p.y ?? 0) === 0) {
         // Seat the portable generator cleanly on top of its raised diamond-plate foundation pad!
         const targetFloorY = p.id === 'p_gen_hero' ? oy + 0.06 : oy;

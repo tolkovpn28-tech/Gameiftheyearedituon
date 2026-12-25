@@ -1642,20 +1642,44 @@ export function createDenisModel(contactShadowTex: THREE.CanvasTexture): DenisRi
       humanJawGroup.rotation.x = 0.86 + Math.sin(time * 38) * 0.12;
       jawGroup.rotation.x = 1.04 + Math.sin(time * 36) * 0.14;
     } else if (chaseMode === 'door_slam') {
-      // Furious double-fist pounding & downward claw-scrape against sealed blast door slit
+      // Alternates furious double-fist pounding with lunging one-arm claw reaches straight through the bars!
+      const cycle = (time * 0.34) % 1;
+      const reaching = cycle > 0.46;
+      const reachLeft = Math.floor(time * 0.34) % 2 === 0;
+      const reachBlend = reaching ? Math.sin(((cycle - 0.46) / 0.54) * Math.PI) : 0;
       const pound = Math.sin(time * 13.5);
-      const scrape = Math.sin(time * 3.8) * 0.5 + 0.5;
-      leftArm.scale.set(baseArmXZ * 1.15, baseArmY * 1.15, baseArmXZ * 1.15);
-      rightArm.scale.set(baseArmXZ * 1.15, baseArmY * 1.15, baseArmXZ * 1.15);
-      leftLeg.rotation.x = 0.12;
-      rightLeg.rotation.x = -0.18;
-      leftArm.rotation.set(-1.68 - Math.max(0, pound) * 0.45 + scrape * 0.38, 0.08, -0.22 + Math.sin(time * 21) * 0.16);
-      rightArm.rotation.set(-1.68 - Math.max(0, -pound) * 0.45 + scrape * 0.38, -0.08, 0.22 - Math.cos(time * 19) * 0.16);
-      body.position.y = Math.abs(pound) * 0.06 - 0.04;
-      body.rotation.set(0.32 + Math.abs(pound) * 0.16, Math.sin(time * 9.5) * 0.12, Math.sin(time * 16) * 0.08);
-      head.rotation.set(-0.08 + Math.sin(time * 26) * 0.08, Math.sin(time * 20) * 0.14, Math.cos(time * 24) * 0.16);
+      const scrape = Math.sin(time * 4.2) * 0.5 + 0.5;
+      const stretchL = reachLeft ? 1.15 + reachBlend * 0.38 : 1.15;
+      const stretchR = !reachLeft ? 1.15 + reachBlend * 0.38 : 1.15;
+      leftArm.scale.set(baseArmXZ * 1.15, baseArmY * stretchL, baseArmXZ * 1.15);
+      rightArm.scale.set(baseArmXZ * 1.15, baseArmY * stretchR, baseArmXZ * 1.15);
+      leftLeg.rotation.x = 0.12 + reachBlend * 0.16;
+      rightLeg.rotation.x = -0.18 - reachBlend * 0.14;
+      if (reaching) {
+        const swipeX = Math.sin(time * 9.8) * 0.24;
+        const grabY = Math.cos(time * 11.4) * 0.18;
+        if (reachLeft) {
+          leftArm.rotation.set(-1.62 + grabY, 0.1 + swipeX, -0.08 + swipeX * 0.6);
+          rightArm.rotation.set(-1.62 - Math.max(0, -pound) * 0.42, -0.12, 0.24);
+        } else {
+          rightArm.rotation.set(-1.62 + grabY, -0.1 - swipeX, 0.08 - swipeX * 0.6);
+          leftArm.rotation.set(-1.62 - Math.max(0, pound) * 0.42, 0.12, -0.24);
+        }
+        body.position.y = 0.06 * reachBlend + Math.abs(pound) * 0.04;
+        body.rotation.set(
+          0.38 + reachBlend * 0.22,
+          (reachLeft ? 0.22 : -0.22) * reachBlend + Math.sin(time * 8.0) * 0.08,
+          Math.sin(time * 14.0) * 0.06,
+        );
+      } else {
+        leftArm.rotation.set(-1.68 - Math.max(0, pound) * 0.48 + scrape * 0.34, 0.08, -0.22 + Math.sin(time * 21) * 0.18);
+        rightArm.rotation.set(-1.68 - Math.max(0, -pound) * 0.48 + scrape * 0.34, -0.08, 0.22 - Math.cos(time * 19) * 0.18);
+        body.position.y = Math.abs(pound) * 0.075 - 0.04;
+        body.rotation.set(0.32 + Math.abs(pound) * 0.2, Math.sin(time * 9.5) * 0.14, Math.sin(time * 16) * 0.09);
+      }
+      head.rotation.set(-0.12 + Math.sin(time * 26) * 0.09, Math.sin(time * 20) * 0.16, Math.cos(time * 24) * 0.18);
       humanJawGroup.rotation.x = 0.88 + Math.sin(time * 36) * 0.1;
-      jawGroup.rotation.x = 1.08 + Math.sin(time * 32) * 0.12;
+      jawGroup.rotation.x = 1.08 + Math.sin(time * 32) * 0.14;
     } else if (isScare && scareTime !== undefined) {
       // Jumpscare 4-beat animation:
       // 0.00..0.92: frantic scream lunge straight into viewer's face

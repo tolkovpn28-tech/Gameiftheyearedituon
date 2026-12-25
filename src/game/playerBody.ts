@@ -1148,13 +1148,21 @@ export function createPlayerBody(): PlayerBodyRig {
     ctx.closePath();
     ctx.fill();
 
-    // Minimal EMI flicker only when Denis is very close (kept clean so screen stays sharp)
-    if (danger > 0.6) {
-      const nBars = Math.floor(danger * 3);
+    // Authentic proximity EMI flicker when Denis is dangerously close (including slamming behind the barred KIPiA door!)
+    const proxStress = Number.isFinite(denisDist) && denisDist < 12 ? (1 - denisDist / 12) * 0.92 : 0;
+    const emiLevel = Math.max(danger, proxStress);
+    if (emiLevel > 0.35) {
+      const nBars = Math.max(1, Math.floor(emiLevel * 4));
       for (let i = 0; i < nBars; i++) {
         const sy = Math.random() * 512;
-        ctx.fillStyle = `rgba(255, 108, 82, ${(0.08 + Math.random() * 0.1).toFixed(3)})`;
-        ctx.fillRect(0, sy, 512, 3 + Math.random() * 4);
+        ctx.fillStyle = `rgba(255, 108, 82, ${(0.06 + emiLevel * 0.11 * Math.random()).toFixed(3)})`;
+        ctx.fillRect(0, sy, 512, 2 + Math.random() * 4);
+      }
+      if (emiLevel > 0.58) {
+        const borderAlpha = (emiLevel - 0.5) * 0.45 * (0.65 + 0.35 * Math.sin(performance.now() * 0.016));
+        ctx.strokeStyle = `rgba(255, 86, 62, ${borderAlpha.toFixed(3)})`;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(4, 4, 504, 504);
       }
     }
 

@@ -12,6 +12,7 @@ import {
 } from './sanyaRig';
 
 import { drawPhoneScreen, type PhoneScreenState } from './phoneMapCanvas';
+import { cloneNormalizedModel, type NormalizedModelAsset } from './modelLibrary';
 import { computeRadarBlipSweepState } from './radarSweep';
 import type { RadarBlip } from './types';
 
@@ -62,6 +63,8 @@ export interface PlayerBodyRig {
     isSoftwareGl: boolean,
     isTouchHardware?: boolean,
   ) => void;
+  applyFuelCanModel: (asset?: NormalizedModelAsset) => void;
+  hidePhoneImmediate: () => void;
   hasLoadedModel: () => boolean;
   dispose: () => void;
 }
@@ -215,10 +218,10 @@ export function createPlayerBody(): PlayerBodyRig {
       normalMap: charTex.jacketNormal,
       normalScale: new THREE.Vector2(0.9, 0.9),
       roughnessMap: charTex.jacketRough,
-      color: 0x332722,
-      roughness: 0.82,
-      metalness: 0.1,
-      envMapIntensity: 0.62,
+      color: 0x26201c,
+      roughness: 0.78,
+      metalness: 0.12,
+      envMapIntensity: 0.55,
     }),
   );
   const skinMat = tMat(
@@ -227,7 +230,7 @@ export function createPlayerBody(): PlayerBodyRig {
       normalMap: charTex.skinNormal,
       normalScale: new THREE.Vector2(1.25, 1.25),
       roughnessMap: charTex.skinRough,
-      color: 0xc29e8a,
+      color: 0xb58d78,
       roughness: 1.0,
       metalness: 0.03,
       envMapIntensity: 0.9,
@@ -1214,10 +1217,10 @@ export function createPlayerBody(): PlayerBodyRig {
   };
   drawRadarScreen(0);
 
-  // --- RUGGED 2007 HANDHELD PHONE / PDA WITH LIVE MAP SCREEN (Camera-space) ---
+  // --- SLEEK HORIZONTAL (16:9 LANDSCAPE) RUGGED FIELD PHONE / TABLET ---
   const phoneCanvas = document.createElement('canvas');
-  phoneCanvas.width = 512;
-  phoneCanvas.height = 640;
+  phoneCanvas.width = 768;
+  phoneCanvas.height = 432;
   const phoneCtx = phoneCanvas.getContext('2d')!;
   const phoneTex = new THREE.CanvasTexture(phoneCanvas);
   phoneTex.colorSpace = THREE.SRGBColorSpace;
@@ -1226,11 +1229,42 @@ export function createPlayerBody(): PlayerBodyRig {
   phoneTex.magFilter = THREE.LinearFilter;
   textures.push(phoneTex);
 
-  const phoneChassisMat = tMat(
+  const makeRoundedRectShape = (w: number, h: number, r: number) => {
+    const s = new THREE.Shape();
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    s.moveTo(-hw + r, -hh);
+    s.lineTo(hw - r, -hh);
+    s.quadraticCurveTo(hw, -hh, hw, -hh + r);
+    s.lineTo(hw, hh - r);
+    s.quadraticCurveTo(hw, hh, hw - r, hh);
+    s.lineTo(-hw + r, hh);
+    s.quadraticCurveTo(-hw, hh, -hw, hh - r);
+    s.lineTo(-hw, -hh + r);
+    s.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    return s;
+  };
+
+  const phoneShellMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x22262a,
-      roughness: 0.62,
-      metalness: 0.35,
+      color: 0x20252b,
+      roughness: 0.42,
+      metalness: 0.58,
+      envMapIntensity: 0.9,
+    }),
+  );
+  const phoneRubberMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x121519,
+      roughness: 0.86,
+      metalness: 0.08,
+    }),
+  );
+  const phoneGlassMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0a0d11,
+      roughness: 0.14,
+      metalness: 0.2,
     }),
   );
   const phoneScreenMat = tMat(
@@ -1241,96 +1275,132 @@ export function createPlayerBody(): PlayerBodyRig {
   );
   const phoneLedMat = tMat(
     new THREE.MeshStandardMaterial({
-      color: 0x69b88a,
-      emissive: new THREE.Color(0x52eb94),
-      emissiveIntensity: 1.6,
+      color: 0x68d2f0,
+      emissive: new THREE.Color(0x68d2f0),
+      emissiveIntensity: 1.4,
       roughness: 0.25,
     }),
   );
-  const phoneGlowLight = new THREE.PointLight(0x7be6a8, 0.22, 1.4, 2);
-  phoneGlowLight.position.set(0, 0, 0.14);
+
+  // Subtle cool-neutral screen bounce (no ugly green slime wash on chassis/hands!)
+  const phoneGlowLight = new THREE.PointLight(0x9ad4f5, 0, 0.55, 2);
+  phoneGlowLight.position.set(0, 0, 0.12);
   phoneGroup.add(phoneGlowLight);
 
-  // Outer rugged polymer shell (portrait 0.132 × 0.172 × 0.016 m)
-  const phoneBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.132, 0.172, 0.016)), phoneChassisMat);
-  phoneGroup.add(phoneBody);
-  // Rubberized corner bumpers
-  for (const bx of [-0.067, 0.067]) {
-    const sideBump = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.011, 0.156, 0.02)), rubberMat);
-    sideBump.position.set(bx, 0, 0);
-    phoneGroup.add(sideBump);
-  }
-  for (const by of [-0.086, 0.086]) {
-    const endBump = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.128, 0.011, 0.02)), rubberMat);
-    endBump.position.set(0, by, 0);
-    phoneGroup.add(endBump);
-  }
-  // Brushed gunmetal front bezel framing LCD glass
-  const pBezelTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.124, 0.015, 0.008)), gunmetalMat);
-  pBezelTop.position.set(0, 0.072, 0.009);
-  const pBezelBot = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.124, 0.018, 0.008)), gunmetalMat);
-  pBezelBot.position.set(0, -0.071, 0.009);
-  const pBezelL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.009, 0.145, 0.008)), gunmetalMat);
-  pBezelL.position.set(-0.056, 0, 0.009);
-  const pBezelR = pBezelL.clone();
-  pBezelR.position.set(0.056, 0, 0.009);
-  phoneGroup.add(pBezelTop, pBezelBot, pBezelL, pBezelR);
-  // Corner brass screws
-  for (const [sx, sy] of [[-0.054, 0.072], [0.054, 0.072], [-0.054, -0.071], [0.054, -0.071]] as const) {
-    const sc = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0028, 0.0028, 0.004, 6)), brassMat);
-    sc.rotation.x = Math.PI / 2;
-    sc.position.set(sx, sy, 0.0135);
-    phoneGroup.add(sc);
-  }
-  // Earpiece speaker grille + tiny status LED
-  const earpiece = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.028, 0.0032, 0.003)), rubberMat);
-  earpiece.position.set(0, 0.073, 0.013);
-  const phoneLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0028, 8, 8)), phoneLedMat);
-  phoneLed.position.set(0.032, 0.073, 0.0135);
-  // Lower hardware bar / home button
-  const homeBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.032, 0.007, 0.004)), chromeMat);
-  homeBtn.position.set(0, -0.071, 0.0135);
-  // Side buttons (volume/lock)
-  const lockBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.004, 0.018, 0.008)), chromeMat);
-  lockBtn.position.set(0.072, 0.024, 0);
-  const volUp = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.004, 0.024, 0.008)), gunmetalMat);
-  volUp.position.set(-0.072, 0.022, 0);
-  phoneGroup.add(earpiece, phoneLed, homeBtn, lockBtn, volUp);
+  // Back matte rubberized grip shell (landscape 0.244 × 0.142 m, rounded r=0.014)
+  const backShellGeo = tGeo(
+    new THREE.ExtrudeGeometry(makeRoundedRectShape(0.244, 0.142, 0.014), {
+      depth: 0.008,
+      bevelEnabled: true,
+      bevelThickness: 0.0028,
+      bevelSize: 0.0024,
+      bevelSegments: 4,
+    }),
+  );
+  backShellGeo.translate(0, 0, -0.009);
+  phoneGroup.add(new THREE.Mesh(backShellGeo, phoneRubberMat));
 
-  // Live portrait LCD map plane (0.104 × 0.130 m -> exact 4:5 aspect matching 512×640 canvas)
-  const phoneScreen = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.104, 0.130)), phoneScreenMat);
-  phoneScreen.position.set(0, 0.001, 0.0102);
+  // Brushed anodized aluminum landscape body frame
+  const metalFrameGeo = tGeo(
+    new THREE.ExtrudeGeometry(makeRoundedRectShape(0.238, 0.136, 0.012), {
+      depth: 0.006,
+      bevelEnabled: true,
+      bevelThickness: 0.0022,
+      bevelSize: 0.0018,
+      bevelSegments: 4,
+    }),
+  );
+  metalFrameGeo.translate(0, 0, -0.002);
+  phoneGroup.add(new THREE.Mesh(metalFrameGeo, phoneShellMat));
+
+  // Flush obsidian front glass plate framing widescreen LCD
+  const frontGlassGeo = tGeo(
+    new THREE.ExtrudeGeometry(makeRoundedRectShape(0.228, 0.128, 0.008), {
+      depth: 0.0015,
+      bevelEnabled: false,
+    }),
+  );
+  frontGlassGeo.translate(0, 0, 0.0056);
+  phoneGroup.add(new THREE.Mesh(frontGlassGeo, phoneGlassMat));
+
+  // Landscape widescreen LCD map plane (0.214 × 0.120 m -> exact 16:9 matching 768×432 canvas)
+  const phoneScreen = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.214, 0.120)), phoneScreenMat);
+  phoneScreen.position.set(0, 0, 0.0076);
   phoneGroup.add(phoneScreen);
 
-  // Gloved left hand cradling the phone bottom-left corner so it feels grounded in first-person
-  const pHandPalm = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.044, 0.068, 0.034)), gloveLeatherMat);
-  pHandPalm.position.set(-0.076, -0.046, -0.008);
-  pHandPalm.rotation.set(0.12, 0.22, 0.22);
-  const pThumb = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.0085, 0.032, 6, 8)), gloveLeatherMat);
-  pThumb.position.set(-0.065, -0.042, 0.015);
-  pThumb.rotation.set(0.12, 0.08, -0.45);
-  const pWrist = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.034, 0.042, 0.12, 12)), jacketMat);
-  pWrist.position.set(-0.092, -0.135, -0.022);
-  pWrist.rotation.set(0.28, 0.18, -0.32);
-  phoneGroup.add(pHandPalm, pThumb, pWrist);
+  // Subtle hardware details along right/top edges (recessed speaker slit, tiny camera dot, status LED, side buttons)
+  const speakerSlit = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.0022, 0.028, 0.0014)), phoneRubberMat);
+  speakerSlit.position.set(-0.114, 0, 0.0074);
+  const camRing = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0024, 0.0024, 0.0012, 12)), gunmetalMat);
+  camRing.rotation.x = Math.PI / 2;
+  camRing.position.set(0.114, 0.026, 0.0072);
+  const phoneLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0019, 8, 8)), phoneLedMat);
+  phoneLed.position.set(0.114, -0.026, 0.0074);
+  const sidePower = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.022, 0.0026, 0.005)), gunmetalMat);
+  sidePower.position.set(0.068, 0.072, -0.001);
+  const sideVol = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.036, 0.0026, 0.005)), gunmetalMat);
+  sideVol.position.set(-0.06, 0.072, -0.001);
+  phoneGroup.add(speakerSlit, camRing, phoneLed, sidePower, sideVol);
+  phoneGroup.visible = false;
 
   let phoneRaise = 0;
   let lastPhoneDrawTime = -1;
   let lastPhoneDownloaded = false;
 
-  // Build compact camera-space Soviet red steel jerrycan (АИ-92) carried in left-lower view during Prologue
+  const hidePhoneImmediate = () => {
+    phoneRaise = 0;
+    phoneGroup.visible = false;
+    phoneGlowLight.intensity = 0;
+  };
+
+  // Camera-space red steel jerrycan (АИ-92) carried in Prologue; swapped to real GLTF jerrycan as soon as assets stream!
+  const fuelFallbackGroup = new THREE.Group();
   const fuelRedMat = tMat(new THREE.MeshStandardMaterial({ color: 0x9b241b, roughness: 0.44, metalness: 0.42 }));
   const fuelDarkMat = tMat(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.56, metalness: 0.65 }));
   const fuelBrassMat = tMat(new THREE.MeshStandardMaterial({ color: 0xc29c4a, roughness: 0.34, metalness: 0.85 }));
-  const fcBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.16, 0.25, 0.22)), fuelRedMat);
-  const fcRib = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.172, 0.14, 0.03)), fuelRedMat);
-  fcRib.position.set(0, 0, 0.03);
-  const fcHandle = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.036, 0.04, 0.14)), fuelDarkMat);
-  fcHandle.position.set(0, 0.145, -0.02);
-  const fcSpout = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.022, 0.026, 0.065, 10)), fuelBrassMat);
-  fcSpout.position.set(0, 0.145, 0.085);
-  fcSpout.rotation.x = 0.48;
-  fuelCanGroup.add(fcBody, fcRib, fcHandle, fcSpout);
+  const fcBodyShape = makeRoundedRectShape(0.16, 0.24, 0.022);
+  const fcBodyGeo = tGeo(
+    new THREE.ExtrudeGeometry(fcBodyShape, {
+      depth: 0.2,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.01,
+      bevelSegments: 3,
+    }),
+  );
+  fcBodyGeo.translate(0, 0, -0.1);
+  const fcBody = new THREE.Mesh(fcBodyGeo, fuelRedMat);
+  const fcRib = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.184, 0.13, 0.028)), fuelRedMat);
+  fcRib.position.set(0, -0.01, 0.02);
+  const fcHandleL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.028, 0.055, 0.028)), fuelDarkMat);
+  fcHandleL.position.set(0, 0.145, -0.065);
+  const fcHandleR = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.028, 0.055, 0.028)), fuelDarkMat);
+  fcHandleR.position.set(0, 0.145, 0.015);
+  const fcHandleTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.032, 0.024, 0.115)), fuelDarkMat);
+  fcHandleTop.position.set(0, 0.168, -0.025);
+  const fcSpoutCollar = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.03, 0.034, 0.022, 12)), fuelDarkMat);
+  fcSpoutCollar.position.set(0, 0.132, 0.072);
+  fcSpoutCollar.rotation.x = 0.42;
+  const fcSpout = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.021, 0.025, 0.068, 12)), fuelBrassMat);
+  fcSpout.position.set(0, 0.155, 0.088);
+  fcSpout.rotation.x = 0.42;
+  fuelFallbackGroup.add(fcBody, fcRib, fcHandleL, fcHandleR, fcHandleTop, fcSpoutCollar, fcSpout);
+  fuelCanGroup.add(fuelFallbackGroup);
+  let loadedFuelCan: THREE.Group | null = null;
+
+  const applyFuelCanModel = (asset?: NormalizedModelAsset) => {
+    if (!asset || loadedFuelCan) return;
+    const realScale = 0.34 / Math.max(0.1, asset.size.y);
+    const clone = cloneNormalizedModel(asset, realScale);
+    clone.rotation.y = Math.PI * 0.5;
+    const box = new THREE.Box3().setFromObject(clone);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    clone.position.sub(center);
+    fuelFallbackGroup.visible = false;
+    loadedFuelCan = clone;
+    fuelCanGroup.add(clone);
+  };
 
   const update = (
     time: number,
@@ -1496,21 +1566,36 @@ export function createPlayerBody(): PlayerBodyRig {
       _armIK.rightFingersDirRoot = _rightFingersDir;
       _armIK.rightPalmNormalRoot = _rightPalmNormal;
 
-      // Left wrist IK target: comfortably lower-left to frame the enlarged CRT «МД-13» screen cleanly
-      if (radarDeploy > 0.03) {
+      // Drive Billy's REAL Mixamo left hand straight onto the bottom-left rear edge of the landscape phone (pitch-tracked!)
+      if (phoneRaise > 0.04) {
+        const pEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
+        const eyeY = 1.72 - crouchDrop;
+        const gripLocalX = -0.116;
+        const gripLocalY = -0.072;
+        const gripLocalZ = -0.214;
+        const cosP = Math.cos(pitchFollow);
+        const sinP = Math.sin(pitchFollow);
+        const worldGripY = eyeY + (gripLocalY * cosP - gripLocalZ * sinP);
+        const worldGripZ = gripLocalY * sinP + gripLocalZ * cosP;
         _leftWristTarget.set(
-          -0.21 + bobX * 0.7 - radHideEase * 0.06 + radLift * 0.085,
-          1.505 - crouchDrop + breathY * 0.8 - bobY * 0.85 + pitchFollow * 0.14 - (sprinting ? 0.04 : 0) - radHideEase * 0.34 - throwDip * 0.05 - radRise * 0.26 + radLift * 0.11,
-          -0.33 + radHideEase * 0.22 + Math.abs(pitchFollow) * 0.04 - radLift * 0.04,
+          THREE.MathUtils.lerp(-0.24, gripLocalX, pEase) + bobX * 0.38,
+          THREE.MathUtils.lerp(1.22 - crouchDrop, worldGripY, pEase) + breathY * 0.42 - bobY * 0.38,
+          THREE.MathUtils.lerp(-0.14, worldGripZ, pEase),
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
         _armIK.leftWristRoot = null;
       }
 
-      // Left hand orientation: palm angled forward/up cradling the rear housing from underneath/side so zero fingers poke past the top bezel!
-      _leftFingersDir.set(0.32, 0.72, -0.61 - pitchFollow * 0.12).normalize();
-      _leftPalmNormal.set(0.24, 0.34, 0.91).normalize();
+      // Left hand orientation: palm angled forward/up cradling the rear housing from bottom-left so zero fingers poke past the top bezel!
+      const cosPF = Math.cos(pitchFollow);
+      const sinPF = Math.sin(pitchFollow);
+      _leftFingersDir
+        .set(0.24, 0.84 * cosPF + 0.48 * sinPF, -0.48 * cosPF + 0.84 * sinPF)
+        .normalize();
+      _leftPalmNormal
+        .set(0.22, 0.28 * cosPF - 0.93 * sinPF, 0.93 * cosPF + 0.28 * sinPF)
+        .normalize();
       _armIK.leftFingersDirRoot = _leftFingersDir;
       _armIK.leftPalmNormalRoot = _leftPalmNormal;
 
@@ -1696,22 +1781,22 @@ export function createPlayerBody(): PlayerBodyRig {
     void radarFeed;
     void drawRadarScreen;
 
-    // Smoothly raise/lower Sanya's rugged phone right up to the camera when [M] is toggled
-    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 11 : 10, safeDt);
+    // Smoothly raise/lower Sanya's horizontal widescreen phone CLOSE to the camera when [M] is toggled
+    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 12 : 11, safeDt);
     const phoneEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
     phoneGroup.visible = phoneRaise > 0.015;
     if (phoneGroup.visible) {
-      const px = THREE.MathUtils.lerp(-0.16, -0.015, phoneEase) + bobX * (0.45 * (1 - phoneEase * 0.65));
-      const py = THREE.MathUtils.lerp(-0.46, -0.012, phoneEase) + breathY * 0.55 - bobY * 0.45;
-      const pz = THREE.MathUtils.lerp(-0.34, -0.255, phoneEase);
+      const px = THREE.MathUtils.lerp(-0.08, 0.0, phoneEase) + bobX * (0.32 * (1 - phoneEase * 0.76));
+      const py = THREE.MathUtils.lerp(-0.32, -0.006, phoneEase) + breathY * 0.36 - bobY * 0.32;
+      const pz = THREE.MathUtils.lerp(-0.30, -0.195, phoneEase);
       phoneGroup.position.set(px, py, pz);
       phoneGroup.rotation.set(
-        THREE.MathUtils.lerp(0.62, 0.02, phoneEase) + Math.sin(bobPhase) * 0.008 * moveFactor,
-        THREE.MathUtils.lerp(0.32, 0.03, phoneEase) - bobX * 0.35,
-        THREE.MathUtils.lerp(-0.16, -0.01, phoneEase),
+        THREE.MathUtils.lerp(0.55, 0.02, phoneEase) + Math.sin(bobPhase) * 0.005 * moveFactor,
+        THREE.MathUtils.lerp(0.18, 0.0, phoneEase) - bobX * 0.24,
+        THREE.MathUtils.lerp(-0.08, 0.0, phoneEase),
       );
-      phoneGlowLight.intensity = 0.24 * phoneEase;
-      const phoneInterval = isTouchSanya ? 0.12 : 0.075;
+      phoneGlowLight.intensity = 0.055 * phoneEase;
+      const phoneInterval = isTouchSanya ? 0.1 : 0.065;
       const dlChanged = Boolean(phoneState?.mapDownloaded) !== lastPhoneDownloaded;
       if (phoneState && (lastPhoneDrawTime < 0 || time < lastPhoneDrawTime || dlChanged || time - lastPhoneDrawTime >= phoneInterval)) {
         lastPhoneDrawTime = time;
@@ -1719,8 +1804,10 @@ export function createPlayerBody(): PlayerBodyRig {
         drawPhoneScreen(phoneCtx, phoneCanvas.width, phoneCanvas.height, time, phoneState);
         phoneTex.needsUpdate = true;
       }
-      phoneLedMat.emissive.setHex(phoneState?.mapDownloaded ? 0x52eb94 : 0xe07850);
-      phoneLedMat.emissiveIntensity = phoneState?.mapDownloaded ? 1.8 : 1.1;
+      phoneLedMat.emissive.setHex(phoneState?.mapDownloaded ? 0x65e8a4 : 0xf08a72);
+      phoneLedMat.emissiveIntensity = phoneState?.mapDownloaded ? 1.5 : 1.0;
+    } else {
+      phoneGlowLight.intensity = 0;
     }
 
     lensMat.emissiveIntensity = flashlightOn ? 3.8 : 0.0;
@@ -1851,8 +1938,14 @@ export function createPlayerBody(): PlayerBodyRig {
     phoneGroup,
     update,
     applySanyaModel,
+    applyFuelCanModel,
+    hidePhoneImmediate,
     hasLoadedModel: () => loadedSanyaScene !== null,
     dispose: () => {
+      if (loadedFuelCan) {
+        disposeObjectSubtree(loadedFuelCan);
+        loadedFuelCan = null;
+      }
       if (loadedSanyaScene) {
         disposeObjectSubtree(loadedSanyaScene);
         loadedSanyaScene = null;

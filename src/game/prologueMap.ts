@@ -549,7 +549,7 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     propAt('p_a_bar', 'barrel', 20.7, 5.3, 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.36, colliderHalfZ: 0.36 }),
 
     // Generator Room — hero portable_generator, wall-flush power box/lamp/alarm, flat grounded pipe wrench
-    propAt('p_gen_hero', 'portable_generator', 3.4, 13.8, Math.PI * 0.5, { scale: 1.32, collidable: true, colliderHalfX: 0.72, colliderHalfZ: 0.52 }),
+    propAt('p_gen_hero', 'portable_generator', 3.4, 13.8, Math.PI * 0.5, { scale: 1.78, collidable: true, colliderHalfX: 0.96, colliderHalfZ: 0.72 }),
     propAt('p_gen_pbox', 'power_box', 1.5, 12.6, Math.PI * 0.5, { y: 1.35, scale: 1.1, wallFlush: true }),
     propAt('p_gen_lamp', 'industrial_wall_lamp', 1.5, 15.8, Math.PI * 0.5, { y: 2.95, scale: 1.35 }),
     propAt('p_gen_ubox1', 'utility_box_1', 2.05, 16.0, Math.PI * 0.5, { scale: 1.0, collidable: true, colliderHalfX: 0.42, colliderHalfZ: 0.6 }),
@@ -570,8 +570,8 @@ export function createPrologueMap(initialPin?: string): PrologueMapData {
     propAt('p_w_jcan_bg', 'jerrycan_green', 2.5, 4.8, 1.1, { scale: 1.0 }),
 
     // Upper Dispatch Room — twin CRTs mounted cleanly on the continuous control console desk wings (no floor crates in corners!)
-    propAt('p_d_crt1', 'crt_monitor', 10.62, 1.98, 0.28, { y: 0.8, scale: 1.08 }),
-    propAt('p_d_crt2', 'crt_monitor', 12.58, 1.98, -0.28, { y: 0.8, scale: 1.08 }),
+    propAt('p_d_crt1', 'crt_monitor', 10.62, 2.03, 0.28, { y: 0.8, scale: 1.08 }),
+    propAt('p_d_crt2', 'crt_monitor', 12.58, 2.03, -0.28, { y: 0.8, scale: 1.08 }),
     propAt('p_d_ubox', 'utility_box_1', 9.0, 2.9, Math.PI * 0.5, { scale: 0.95, collidable: true, colliderHalfX: 0.4, colliderHalfZ: 0.55 }),
     propAt('p_d_trash', 'trash_can_rust', 13.85, 3.05, -0.4, { scale: 0.88, collidable: true, colliderHalfX: 0.3, colliderHalfZ: 0.3 }),
     propAt('p_d_crate_s', 'wooden_crate', 10.15, 3.12, 0.14, { scale: 0.72, collidable: true, colliderHalfX: 0.38, colliderHalfZ: 0.38 }),

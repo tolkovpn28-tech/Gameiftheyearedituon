@@ -126,9 +126,13 @@ import { buildFactoryScene, type BuiltFactory } from './factoryBuilder';
 import {
   CHASE_CENTER_Z,
   CHASE_DOOR_X,
+  CHASE_FORK_ENTRY_Z,
+  CHASE_FORK_SPLIT_Z,
+  CHASE_FORK_TRAP_KILL_X,
   CHASE_SHIFT,
   CHASE_START_X,
   createFactoryMap,
+  type ChaseForkSide,
   type FactoryMapData,
 } from './factoryMap';
 import { createFlashlightCookieTexture, createIndustrialEnvironment } from './industrialEnv';
@@ -552,6 +556,7 @@ export class FactoryGameEngine {
   private powerRestored = false;
   private blastDoorsOpen = false;
   private chaseDone = false;
+  private chaseFatalMistake = false;
   private chaseTime = 0;
   private chaseStepTimer = 0;
   private chaseHeartTimer = 0;
@@ -954,6 +959,7 @@ export class FactoryGameEngine {
       this.loadedModels = pack;
       this.factory.applyLoadedModels(pack);
       this.prologueScene?.applyLoadedModels(pack);
+      this.playerBody?.applyFuelCanModel(pack.models.jerrycan);
       // Immediately cull far-off GLTF props BEFORE next render so unseen East Wing textures don't hitch mid-cutscene!
       this.cullFactoryProps(this.camera.position.x, this.camera.position.z);
       this.cullAccum = 0;
@@ -1368,11 +1374,13 @@ export class FactoryGameEngine {
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
     this.phoneOpen = false;
+    this.playerBody?.hidePhoneImmediate();
     this.mapDownloaded = false;
     this.phoneDownloadFlash = 0;
     this.powerRestored = false;
     this.blastDoorsOpen = false;
     this.chaseDone = false;
+    this.chaseFatalMistake = false;
     this.chaseTime = 0;
     this.chaseCuesFired.clear();
     this.lastChaseFrame = null;
@@ -3098,10 +3106,8 @@ export class FactoryGameEngine {
     this.chaseDenisOffset = Math.max(-2.6, this.chaseDenisOffset - 1.35);
     this.chaseStumbleShake = 0.14;
     if (this.phase === 'playing') {
-      // Real playable chase knockback along -X in the straight corridor
-      this.denisX = Math.max(CHASE_START_X - 2.0, this.denisX - 9.0);
-      this.denisZ = CHASE_CENTER_Z;
-      this.denisStunTimer = Math.max(this.denisStunTimer, 1.35);
+      // Physical stun halt in place — zero artificial teleport/warp!
+      this.denisStunTimer = Math.max(this.denisStunTimer, 2.1);
       this.denisPath = [];
       this.camShake = Math.max(this.camShake, 0.16);
       this.stamina = Math.min(100, this.stamina + 26);
@@ -3380,12 +3386,17 @@ export class FactoryGameEngine {
   private triggerPlayableChase() {
     if (this.chaseDone) return;
     this.chaseDone = true;
+    this.chaseFatalMistake = false;
     this.chasePromptHandled.clear();
     this.chasePrompt = null;
     this.chasePromptResultTimer = 0;
     this.chaseHits = 0;
     this.chaseShutterJammed = false;
     this.chaseStumbleShake = 0;
+    // Fixed deterministic safe branch (no RNG): LEFT (north) bends to exit, RIGHT (south) is the decoy dead end!
+    const forkSafeSide: ChaseForkSide = 'left';
+    this.map.setChaseForkSafeSide(forkSafeSide);
+    this.chaseRig?.setForkSafeSide(forkSafeSide);
     // Pure real-time gameplay chase inside the real 116m tunnel: NO cutscene, NO camera hijack, NO teleport!
     if (this.chaseRig) {
       this.chaseRig.root.visible = true;
@@ -3446,6 +3457,7 @@ export class FactoryGameEngine {
     this.pausedFromPhase = this.phase;
     this.prologueKeypadOpen = false;
     this.phoneOpen = false;
+    this.playerBody?.hidePhoneImmediate();
     this.phase = 'paused';
     this.keys.clear();
     this.holdingBreath = false;
@@ -3481,6 +3493,7 @@ export class FactoryGameEngine {
 
   public returnToMenu() {
     this.exitPointerLockSafe();
+    this.playerBody?.hidePhoneImmediate();
     this.resetWorldState();
     this.phase = 'menu';
     this.emitHud();
@@ -5563,11 +5576,14 @@ export class FactoryGameEngine {
         }
       }
     } else if (this.denisState === 'hunt') {
-      targetSpeed = (this.powerRestored ? 6.4 : 5.4) * monsterBoost;
+      targetSpeed =
+        this.chaseFatalMistake && !this.puzzleEntered
+          ? 14.5
+          : (this.powerRestored ? 6.4 : 5.4) * monsterBoost;
       this.denisAlertTimer -= dt;
       if (this.denisPathTimer <= 0) {
         this.denisPath = this.map.findNavPath(this.denisX, this.denisZ, this.denisTargetX, this.denisTargetZ);
-        this.denisPathTimer = this.bossPhase >= 1 ? 0.25 : 0.35;
+        this.denisPathTimer = this.chaseFatalMistake ? 0.14 : this.bossPhase >= 1 ? 0.25 : 0.35;
       }
       if (!seesPlayer && this.denisAlertTimer <= 0) {
         this.denisState = 'search';
@@ -5859,6 +5875,7 @@ export class FactoryGameEngine {
     this.cctvScareTimer = 0;
     this.mapExpanded = false;
     this.phoneOpen = false;
+    this.playerBody?.hidePhoneImmediate();
     this.phase = 'jumpscare';
     this.denisState = 'caught';
     this.denisLunge = 1;
@@ -5914,6 +5931,8 @@ export class FactoryGameEngine {
 
   private finishJumpscare() {
     this.phase = 'caught';
+    this.phoneOpen = false;
+    this.playerBody?.hidePhoneImmediate();
     this.jumpscareFlash = 0;
     this.jumpscareSlap = 0;
     this.jumpscareLight.intensity = 0;
@@ -6183,6 +6202,8 @@ export class FactoryGameEngine {
       }
       const speed = this.devMode && this.devNoclip
         ? (this.sprinting ? 14.0 : 7.5)
+        : this.chaseFatalMistake && this.chaseDone && !this.puzzleEntered
+        ? 1.15
         : (this.sprinting ? SPRINT_SPEED : isCrouch ? CROUCH_SPEED : WALK_SPEED);
       _vecForward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       _vecRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -6338,28 +6359,71 @@ export class FactoryGameEngine {
               progress: 0,
               status: 'miss',
             };
-            this.chasePromptResultTimer = 0.72;
-            this.chaseStumbleShake = 0.24;
-            this.camShake = Math.max(this.camShake, 0.22);
-            // Surge Monster Denis closer (never instant-warps directly onto player!)
-            this.denisX = Math.min(this.playerX - 3.6, this.denisX + 3.8);
-            this.audio.playLockerKnock(0.95);
-            this.showSubtitle('Завод', 'Срыв! Денис сократил дистанцию!', false);
+            this.chasePromptResultTimer = 1.05;
+            this.chaseStumbleShake = 0.34;
+            this.camShake = Math.max(this.camShake, 0.3);
+            // Missing even ONE QTE triggers lethal chase lock: Sanya stumbles while Denis physically charges in (zero teleport!)
+            this.chaseFatalMistake = true;
+            this.denisForm = 'monster';
+            this.denis.setTransform(1);
+            this.denisStunTimer = 0;
+            this.denisState = 'hunt';
+            this.denisTargetX = this.playerX;
+            this.denisTargetZ = this.playerZ;
+            this.denisAlertTimer = 30.0;
+            this.denisPathTimer = 0;
+            this.audio.playLockerKnock(1.0);
+            this.showSubtitle('Завод', 'ПРОВАЛ! Оступился — Денис настигает!', true);
             this.emitHud();
           } else if (this.chasePromptResultTimer <= 0 && this.chasePrompt?.status === 'active') {
             this.chasePrompt = null;
           }
         }
+        // Symmetrical Left/Right Fork dead-end trap check (no teleport: Denis physically runs you down inside the sealed dead end!)
+        const forkLocalZ = this.playerX - CHASE_START_X;
+        const forkLocalX = CHASE_CENTER_Z - this.playerZ;
+        if (!this.chaseFatalMistake && forkLocalZ >= CHASE_FORK_ENTRY_Z - 0.5 && forkLocalZ <= CHASE_FORK_SPLIT_Z + 1.2) {
+          const safeSide = this.map.getChaseForkSafeSide();
+          const inWrongDeadEnd =
+            safeSide === 'left'
+              ? forkLocalX <= -CHASE_FORK_TRAP_KILL_X
+              : forkLocalX >= CHASE_FORK_TRAP_KILL_X;
+          if (inWrongDeadEnd) {
+            this.chaseFatalMistake = true;
+            this.chasePrompt = null;
+            this.chasePromptResultTimer = 0;
+            this.denisForm = 'monster';
+            this.denis.setTransform(1);
+            this.denisStunTimer = 0;
+            this.denisState = 'hunt';
+            this.denisTargetX = this.playerX;
+            this.denisTargetZ = this.playerZ;
+            this.denisAlertTimer = 30.0;
+            this.denisPathTimer = 0;
+            this.triggerChaseSparks(forkLocalX, 1.8, forkLocalZ, 44);
+            this.audio.playDoorSlam();
+            this.camShake = Math.max(this.camShake, 0.34);
+            this.showSubtitle('Завод', 'ТУПИК! Это обманка — выхода нет!', true);
+            this.emitHud();
+          }
+        }
+        // Keep Denis tracking Sanya continuously while chaseFatalMistake is active so he runs physically around corners
+        if (this.chaseFatalMistake) {
+          this.denisTargetX = this.playerX;
+          this.denisTargetZ = this.playerZ;
+          this.denisAlertTimer = 30.0;
+        }
         // Keep a steady subtle refill on stamina inside the sprint tunnel so the chase never feels sluggish
-        if (this.sprinting && this.playerX > CHASE_START_X && this.playerX < CHASE_DOOR_X) {
+        if (!this.chaseFatalMistake && this.sprinting && this.playerX > CHASE_START_X && this.playerX < CHASE_DOOR_X) {
           this.stamina = Math.min(100, this.stamina + 4.5 * dt);
         }
       }
 
-      // Lock-in trigger when player escapes the 116m chase tunnel into Узел КИПиА (slams door shut behind Sanya!)
+      // Lock-in trigger when player escapes the 116m chase tunnel into Узел КИПиА (blocked once a fatal mistake occurred!)
       if (
         this.powerRestored &&
         !this.puzzleEntered &&
+        !this.chaseFatalMistake &&
         this.playerX > CHASE_DOOR_X + 2.8 &&
         this.playerZ > 11.0 * this.map.cellSize &&
         this.playerZ < 21.0 * this.map.cellSize
@@ -6624,7 +6688,7 @@ export class FactoryGameEngine {
     const inTunnelBody =
       cx >= CHASE_START_X - 4 &&
       cx <= CHASE_DOOR_X + 6 &&
-      Math.abs(cz - CHASE_CENTER_Z) < 10;
+      Math.abs(cz - CHASE_CENTER_Z) < 16;
     const nearOpenEntry =
       entryOpen &&
       cx >= CHASE_START_X - 18 &&
@@ -8155,6 +8219,9 @@ export class FactoryGameEngine {
       this.fpsFrames = 0;
     }
 
+    if (this.phase !== 'playing' && this.phase !== 'prologue') {
+      this.playerBody.hidePhoneImmediate();
+    }
     if (this.phase === 'menu') {
       // Dramatic low-angle diagonal hero shot showcasing exposed twin blast furnaces, bridge crane,
       // glowing molten grates & Denis looming on the right third (clear of left-side title typography!)
@@ -8618,7 +8685,17 @@ export class FactoryGameEngine {
 
       // Interactive chase QTE windows (strictly SFX & visual feedback, NO voiceover!)
       this.chaseStumbleShake = Math.max(0, this.chaseStumbleShake - dt * 0.65);
-      this.chaseDenisOffset = THREE.MathUtils.damp(this.chaseDenisOffset, 0, 1.35, dt);
+      this.chaseDenisOffset = THREE.MathUtils.damp(
+        this.chaseDenisOffset,
+        this.chaseFatalMistake ? 3.8 : 0,
+        this.chaseFatalMistake ? 2.4 : 1.35,
+        dt,
+      );
+      if (this.chaseFatalMistake && this.chaseDenisOffset > 3.15) {
+        this.chaseFatalMistake = false;
+        this.triggerCaught();
+        return;
+      }
       if (this.chasePromptResultTimer > 0) {
         this.chasePromptResultTimer -= dt;
         if (this.chasePromptResultTimer <= 0) this.chasePrompt = null;
@@ -8639,17 +8716,17 @@ export class FactoryGameEngine {
             status: 'active',
           };
         } else {
-          // Missed prompt check — brief stumble shake, never softlocks
+          // Missed prompt in cutscene chase -> Denis surges physically forward and catches you!
           const missedWin = windows.find(
             (w) => this.chaseTime > w.end && !this.chasePromptHandled.has(w.id),
           );
           if (missedWin) {
             this.chasePromptHandled.add(missedWin.id);
             this.chasePrompt = { id: missedWin.id, label: missedWin.label, progress: 0, status: 'miss' };
-            this.chasePromptResultTimer = 0.65;
-            this.chaseDenisOffset = Math.min(1.6, this.chaseDenisOffset + 0.9);
-            this.chaseStumbleShake = 0.22;
-            this.audio.playLockerKnock(0.9);
+            this.chasePromptResultTimer = 0.85;
+            this.chaseFatalMistake = true;
+            this.chaseStumbleShake = 0.34;
+            this.audio.playLockerKnock(1.0);
           } else {
             this.chasePrompt = null;
           }
@@ -9344,7 +9421,7 @@ export class FactoryGameEngine {
       const inLongTunnel =
         this.camera.position.x >= CHASE_START_X - 10 &&
         this.camera.position.x <= CHASE_DOOR_X + 6 &&
-        Math.abs(this.camera.position.z - CHASE_CENTER_Z) < 12;
+        Math.abs(this.camera.position.z - CHASE_CENTER_Z) < 16;
       const targetFog =
         this.devMode && this.devFullbright
           ? 0.0022

@@ -1070,21 +1070,36 @@ export function buildPrologueArchitecturalDetails(
 
   // --- 5. GENERATOR ROOM: Raised Diamond-Plate Pad, HV Switchgear Wall «ВРУ-380В», Safety Warning & Status LEDs ---
   const genCenter = map.generator;
-  const genPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.85, 0.06, 2.15)), mats.diamondPlate);
+  const genPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.25, 0.06, 2.5)), mats.diamondPlate);
   genPad.position.set(genCenter.x, oy + 0.03, genCenter.z);
   root.add(genPad);
-  const genBorder = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.02, 0.04, 2.32)), mats.hazard);
+  const genBorder = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.44, 0.04, 2.68)), mats.hazard);
   genBorder.position.set(genCenter.x, oy + 0.02, genCenter.z);
   root.add(genBorder);
 
-  // Generator exhaust vent pipe curving up from generator up to west ceiling
-  const exhVert = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, WH - 0.85, 8)), mats.steelRusted);
-  exhVert.position.set(genCenter.x - 0.9, oy + 0.85 + (WH - 0.85) / 2, genCenter.z - 0.35);
-  root.add(exhVert);
-  const exhHorz = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 1.15, 8)), mats.steelRusted);
+  // Generator exhaust vent pipe anchored cleanly from enlarged muffler stub -> cast-iron elbows -> ceiling flange
+  const exhDrop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.072, 0.62, 10)), mats.steelDark);
+  exhDrop.position.set(genCenter.x + 0.22, oy + 0.96, genCenter.z - 0.42);
+  root.add(exhDrop);
+  const exhElbowGen = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.082, 10, 8)), mats.steelDark);
+  exhElbowGen.position.set(genCenter.x + 0.22, oy + 1.24, genCenter.z - 0.42);
+  root.add(exhElbowGen);
+  const exhHorz = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 1.26, 10)), mats.steelRusted);
   exhHorz.rotation.z = Math.PI / 2;
-  exhHorz.position.set(genCenter.x - 0.32, oy + 0.95, genCenter.z - 0.35);
+  exhHorz.position.set(genCenter.x - 0.41, oy + 1.24, genCenter.z - 0.42);
   root.add(exhHorz);
+  const exhElbowWall = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.082, 10, 8)), mats.steelDark);
+  exhElbowWall.position.set(genCenter.x - 1.04, oy + 1.24, genCenter.z - 0.42);
+  root.add(exhElbowWall);
+  const exhVert = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, WH - 1.24, 10)), mats.steelRusted);
+  exhVert.position.set(genCenter.x - 1.04, oy + 1.24 + (WH - 1.24) / 2, genCenter.z - 0.42);
+  root.add(exhVert);
+  const exhCeilFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 12)), mats.steelDark);
+  exhCeilFlange.position.set(genCenter.x - 1.04, oy + WH - 0.03, genCenter.z - 0.42);
+  root.add(exhCeilFlange);
+  const exhCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.07, 10)), mats.brass);
+  exhCollar.position.set(genCenter.x + 0.22, oy + 0.72, genCenter.z - 0.42);
+  root.add(exhCollar);
 
   // Giant Soviet High-Voltage Switchgear Cabinet Wall («ВРУ-380В») on north wall
   const swPos = map.cellToWorld(3.4, 10.58);
@@ -1133,9 +1148,9 @@ export function buildPrologueArchitecturalDetails(
   const smokeCount = isSoftwareGl ? 8 : isTouchHardware ? 10 : 20;
   const smokePos = new Float32Array(smokeCount * 3);
   for (let i = 0; i < smokeCount; i++) {
-    smokePos[i * 3] = genCenter.x - 0.9;
+    smokePos[i * 3] = genCenter.x - 1.04;
     smokePos[i * 3 + 1] = oy + 2.0;
-    smokePos[i * 3 + 2] = genCenter.z - 0.35;
+    smokePos[i * 3 + 2] = genCenter.z - 0.42;
   }
   const smokeGeo = trackGeo(new THREE.BufferGeometry());
   const smokeAttr = new THREE.BufferAttribute(smokePos, 3);

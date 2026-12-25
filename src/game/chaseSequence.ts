@@ -3,12 +3,23 @@ import type { FactoryMaterialLibrary } from './materials';
 import { createWallSignTexture } from './signTextures';
 import type { CutsceneFrame } from './types';
 
-import { CHASE_CENTER_Z, CHASE_START_X, CHASE_TUNNEL_LEN } from './factoryMap';
+import {
+  CHASE_CENTER_Z,
+  CHASE_FORK_BYPASS_MIN,
+  CHASE_FORK_ENTRY_Z,
+  CHASE_FORK_EXIT_Z,
+  CHASE_FORK_REJOIN_Z,
+  CHASE_FORK_SPLIT_Z,
+  CHASE_FORK_WING_END,
+  CHASE_START_X,
+  CHASE_TUNNEL_LEN,
+  type ChaseForkSide,
+} from './factoryMap';
 
 export const CHASE_DURATION = 30.0;
 export const CHASE_ORIGIN_X = CHASE_START_X;
 export const CHASE_EXIT_DOOR_LOCAL_Z = CHASE_TUNNEL_LEN; // 116.0m -> exact match to door_chase_in.x (230.0m)!
-export const CHASE_SHUTTER_LOCAL_Z = 94; // Dramatic dropping shutter 22m before Узел КИПиА!
+export const CHASE_SHUTTER_LOCAL_Z = 98; // Dramatic dropping shutter after the fork, 18m before Узел КИПиА!
 const TUNNEL_LEN = CHASE_TUNNEL_LEN + 4.0; // 120.0m (connects flush into Узел КИПиА vestibule at x=234m!)
 const TUNNEL_W = 5.4;
 const TUNNEL_H = 4.6;
@@ -22,9 +33,9 @@ export const CHASE_QTE_STATIONS: Array<{
   triggerMaxX: number;
   fxLocalZ: number;
 }> = [
-  { id: 'steam', label: 'Сбросить пар', triggerMinX: CHASE_START_X + 26, triggerMaxX: CHASE_START_X + 46, fxLocalZ: 36 },
-  { id: 'bolt', label: 'Бросить болт', triggerMinX: CHASE_START_X + 56, triggerMaxX: CHASE_START_X + 76, fxLocalZ: 66 },
-  { id: 'shutter', label: 'Сбить затвор', triggerMinX: CHASE_START_X + 82, triggerMaxX: CHASE_START_X + 101, fxLocalZ: SHUTTER_Z },
+  { id: 'steam', label: 'Сбросить пар', triggerMinX: CHASE_START_X + 24, triggerMaxX: CHASE_START_X + 44, fxLocalZ: 34 },
+  { id: 'bolt', label: 'Бросить болт', triggerMinX: CHASE_START_X + 49, triggerMaxX: CHASE_START_X + 66, fxLocalZ: 58 },
+  { id: 'shutter', label: 'Сбить затвор', triggerMinX: CHASE_START_X + 90, triggerMaxX: CHASE_START_X + 109, fxLocalZ: SHUTTER_Z },
 ];
 
 export interface ChaseTunnelRig {
@@ -40,6 +51,7 @@ export interface ChaseTunnelRig {
   sparkPos: Float32Array;
   sparkVel: Float32Array;
   sparkLife: Float32Array;
+  setForkSafeSide: (side: ChaseForkSide) => void;
   dispose: () => void;
 }
 
@@ -161,25 +173,222 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   grate.position.set(0, 0.032, TUNNEL_LEN * 0.5);
   root.add(grate);
 
-  const curbGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, 0.14, TUNNEL_LEN)), 1.6, 0.4);
+  const segPreLen = CHASE_FORK_ENTRY_Z;
+  const segPostLen = TUNNEL_LEN - CHASE_FORK_EXIT_Z;
+  const segPreMid = segPreLen * 0.5;
+  const segPostMid = CHASE_FORK_EXIT_Z + segPostLen * 0.5;
+
+  const curbPreGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, 0.14, segPreLen)), 1.6, 0.4);
+  const curbPostGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, 0.14, segPostLen)), 1.6, 0.4);
   for (const sx of [-1, 1]) {
-    const curb = new THREE.Mesh(curbGeo, mats.hazard);
-    curb.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.08, TUNNEL_LEN * 0.5);
-    root.add(curb);
+    const c1 = new THREE.Mesh(curbPreGeo, mats.hazard);
+    c1.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.08, segPreMid);
+    const c2 = new THREE.Mesh(curbPostGeo, mats.hazard);
+    c2.position.set(sx * (TUNNEL_W * 0.5 - 0.16), 0.08, segPostMid);
+    root.add(c1, c2);
   }
 
-  // Side concrete walls & heavy industrial ceiling (world-scale UVs stop 120m smear stretching!)
-  const wallGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, TUNNEL_LEN)), 4.0, TUNNEL_H);
+  // Side concrete walls split around the T-junction fork opening (z = 68.0 .. 89.0) + heavy industrial ceiling
+  const wallPreGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, segPreLen)), 4.0, TUNNEL_H);
+  const wallPostGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, segPostLen)), 4.0, TUNNEL_H);
   for (const sx of [-1, 1]) {
-    const wall = new THREE.Mesh(wallGeo, sx < 0 ? mats.wallConcrete : mats.wallTeal);
-    wall.position.set(sx * (TUNNEL_W * 0.5 + 0.7), TUNNEL_H * 0.5, TUNNEL_LEN * 0.5);
-    root.add(wall);
+    const wallMat = sx < 0 ? mats.wallConcrete : mats.wallTeal;
+    const w1 = new THREE.Mesh(wallPreGeo, wallMat);
+    w1.position.set(sx * (TUNNEL_W * 0.5 + 0.7), TUNNEL_H * 0.5, segPreMid);
+    const w2 = new THREE.Mesh(wallPostGeo, wallMat);
+    w2.position.set(sx * (TUNNEL_W * 0.5 + 0.7), TUNNEL_H * 0.5, segPostMid);
+    root.add(w1, w2);
   }
 
   const ceilGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.8, 0.45, TUNNEL_LEN)), 4.0, 4.0);
   const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
   ceil.position.set(0, TUNNEL_H + 0.22, TUNNEL_LEN * 0.5);
   root.add(ceil);
+
+  // --- SYMMETRICAL T-JUNCTION FORK (Left = +X local / North, Right = -X local / South) ---
+  const forkSpanZ = CHASE_FORK_EXIT_Z - CHASE_FORK_ENTRY_Z;
+  const forkMidZ = (CHASE_FORK_ENTRY_Z + CHASE_FORK_EXIT_Z) * 0.5;
+  const forkFullW = (CHASE_FORK_WING_END + 1.4) * 2;
+  const forkFloorGeo = trackGeo(new THREE.PlaneGeometry(forkFullW, forkSpanZ + 2.4));
+  const ffUv = forkFloorGeo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < ffUv.count; i++) {
+    ffUv.setXY(i, ffUv.getX(i) * (forkFullW / 3.4), ffUv.getY(i) * ((forkSpanZ + 2.4) / 3.4));
+  }
+  ffUv.needsUpdate = true;
+  const forkFloor = new THREE.Mesh(forkFloorGeo, mats.floor);
+  forkFloor.rotation.x = -Math.PI / 2;
+  forkFloor.position.set(0, 0.015, forkMidZ);
+  root.add(forkFloor);
+
+  const forkCeil = new THREE.Mesh(
+    bakeBoxUVs(trackGeo(new THREE.BoxGeometry(forkFullW + 0.8, 0.45, forkSpanZ + 2.8)), 4.0, 4.0),
+    mats.ceiling,
+  );
+  forkCeil.position.set(0, TUNNEL_H + 0.22, forkMidZ);
+  root.add(forkCeil);
+
+  // Diamond-plate walkways across BOTH left & right branches so silhouettes match identically!
+  const branchZMid = (CHASE_FORK_ENTRY_Z + CHASE_FORK_SPLIT_Z) * 0.5;
+  const rejoinZMid = (CHASE_FORK_REJOIN_Z + CHASE_FORK_EXIT_Z) * 0.5;
+  const wingGrateGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(CHASE_FORK_WING_END * 2 - 0.8, 0.04, 2.05)), 1.8, 1.8);
+  const wgEntry = new THREE.Mesh(wingGrateGeo, mats.diamondPlate);
+  wgEntry.position.set(0, 0.032, branchZMid);
+  const wgExit = new THREE.Mesh(wingGrateGeo, mats.diamondPlate);
+  wgExit.position.set(0, 0.032, rejoinZMid);
+  root.add(wgEntry, wgExit);
+
+  // Central concrete bulkhead island blocking straight sightline & sprint!
+  const islandW = CHASE_FORK_BYPASS_MIN * 2;
+  const islandD = CHASE_FORK_REJOIN_Z - CHASE_FORK_SPLIT_Z;
+  const islandMidZ = (CHASE_FORK_SPLIT_Z + CHASE_FORK_REJOIN_Z) * 0.5;
+  const islandMesh = new THREE.Mesh(
+    bakeBoxUVs(trackGeo(new THREE.BoxGeometry(islandW, TUNNEL_H, islandD)), 3.6, TUNNEL_H),
+    mats.wallConcrete,
+  );
+  islandMesh.position.set(0, TUNNEL_H * 0.5, islandMidZ);
+  root.add(islandMesh);
+  const islandBaseHazard = new THREE.Mesh(
+    bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W + 0.2, 0.52, 0.14)), 1.8, 0.52),
+    mats.hazard,
+  );
+  islandBaseHazard.position.set(0, 0.26, CHASE_FORK_SPLIT_Z - 0.06);
+  root.add(islandBaseHazard);
+
+  // Huge illuminated split sign right on the bulkhead facing the sprinting player
+  const forkSignTex = createWallSignTexture('← ЛЕВО  |  ПРАВО →', '#ff4c38', 'РАЗВИЛКА · ВЫБИРАЙ', 'none');
+  signTextures.push(forkSignTex);
+  const forkSign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(4.2, 1.1)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: forkSignTex,
+        emissive: 0x7c1f14,
+        emissiveMap: forkSignTex,
+        emissiveIntensity: 0.92,
+        roughness: 0.45,
+      }),
+    ),
+  );
+  forkSign.position.set(0, 2.35, CHASE_FORK_SPLIT_Z - 0.09);
+  forkSign.rotation.y = Math.PI;
+  root.add(forkSign);
+
+  // Outer wing walls (west entry & east rejoin frames) + far wing end caps
+  const outerWingW = CHASE_FORK_WING_END + 1.4 - TUNNEL_W * 0.5;
+  const outerWingGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(outerWingW, TUNNEL_H, 1.4)), 3.8, TUNNEL_H);
+  const farCapGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(1.4, TUNNEL_H, forkSpanZ + 2.8)), 3.8, TUNNEL_H);
+  for (const sx of [-1, 1]) {
+    const cx = sx * (TUNNEL_W * 0.5 + outerWingW * 0.5);
+    const wNear = new THREE.Mesh(outerWingGeo, mats.wallConcrete);
+    wNear.position.set(cx, TUNNEL_H * 0.5, CHASE_FORK_ENTRY_Z - 0.7);
+    const wFar = new THREE.Mesh(outerWingGeo, mats.wallConcrete);
+    wFar.position.set(cx, TUNNEL_H * 0.5, CHASE_FORK_EXIT_Z + 0.7);
+    const cap = new THREE.Mesh(farCapGeo, mats.wallTeal);
+    cap.position.set(sx * (CHASE_FORK_WING_END + 0.7), TUNNEL_H * 0.5, forkMidZ);
+    root.add(wNear, wFar, cap);
+  }
+
+  // Identical glowing decoy blast doors at BOTH wing ends (|localX| = 12.52, z = 70.7) so you CANNOT tell from afar!
+  const decoyDoorTex = createWallSignTexture('УЗЕЛ КИПиА · ШЛЮЗ', '#52eb94', 'АВАРИЙНЫЙ ВЫХОД', 'none');
+  signTextures.push(decoyDoorTex);
+  const decoyDoorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: decoyDoorTex,
+      emissive: 0x1a5a38,
+      emissiveMap: decoyDoorTex,
+      emissiveIntensity: 0.78,
+      roughness: 0.5,
+    }),
+  );
+  const decoyBeaconMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x26382c,
+      emissive: 0x4ae88c,
+      emissiveIntensity: 1.55,
+      roughness: 0.3,
+    }),
+  );
+  const decoyFrameGeo = trackGeo(new THREE.BoxGeometry(0.45, TUNNEL_H - 0.2, 4.9));
+  const decoyLeafGeo = trackGeo(new THREE.BoxGeometry(0.28, 3.1, 3.7));
+  const decoyBarGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.9, 8));
+  const decoyLightGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 10));
+  for (const sx of [-1, 1]) {
+    const dg = new THREE.Group();
+    dg.position.set(sx * (CHASE_FORK_WING_END - 0.12), 0, branchZMid);
+    dg.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+    const frame = new THREE.Mesh(decoyFrameGeo, mats.steelDark);
+    frame.rotation.y = Math.PI / 2;
+    frame.position.set(0, TUNNEL_H * 0.5, 0);
+    const leaf = new THREE.Mesh(decoyLeafGeo, mats.gateMat);
+    leaf.rotation.y = Math.PI / 2;
+    leaf.position.set(0, 1.55, 0);
+    const haz = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.28, 0.36)), mats.hazard);
+    haz.position.set(0, 0.14, 0.08);
+    const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.0, 0.68)), decoyDoorMat);
+    sign.position.set(0, 3.65, 0.26);
+    dg.add(frame, leaf, haz, sign);
+    for (let i = -3; i <= 3; i++) {
+      const b = new THREE.Mesh(decoyBarGeo, mats.steelRusted);
+      b.position.set(i * 0.42, 2.38, 0.16);
+      dg.add(b);
+    }
+    for (const bx of [-2.0, 2.0]) {
+      const bl = new THREE.Mesh(decoyLightGeo, decoyBeaconMat);
+      bl.position.set(bx, 2.75, 0.26);
+      dg.add(bl);
+    }
+    root.add(dg);
+  }
+
+  // Toggleable dead-end seal shutters (closes off bypass at z = 73.4 ONLY on the wrong branch)
+  const sealW = CHASE_FORK_WING_END - CHASE_FORK_BYPASS_MIN + 0.15;
+  const sealGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(sealW, TUNNEL_H, 0.65)), 2.4, TUNNEL_H);
+  const sealStripeGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(sealW - 0.1, 0.36, 0.72)), 1.8, 0.36);
+  const makeDeadEndSeal = (sx: number) => {
+    const g = new THREE.Group();
+    g.position.set(sx * (CHASE_FORK_BYPASS_MIN + sealW * 0.5 - 0.05), 0, CHASE_FORK_SPLIT_Z + 0.32);
+    const wall = new THREE.Mesh(sealGeo, mats.wallConcrete);
+    wall.position.y = TUNNEL_H * 0.5;
+    const stripe = new THREE.Mesh(sealStripeGeo, mats.steelRusted);
+    stripe.position.y = 0.2;
+    g.add(wall, stripe);
+    root.add(g);
+    return g;
+  };
+  const deadEndWallLeft = makeDeadEndSeal(1);
+  const deadEndWallRight = makeDeadEndSeal(-1);
+
+  // Subtle floor arrow guide strips ONLY inside the safe bypass (visible once committed past the bulkhead corner!)
+  const guideMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x4ae88c,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    }),
+  );
+  const makeSafeGuide = (sx: number) => {
+    const g = new THREE.Group();
+    const cx = sx * ((CHASE_FORK_BYPASS_MIN + CHASE_FORK_WING_END) * 0.5);
+    for (let gz = CHASE_FORK_SPLIT_Z + 1.4; gz <= CHASE_FORK_REJOIN_Z - 1.0; gz += 2.6) {
+      const strip = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.45, 1.35)), guideMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(cx, 0.045, gz);
+      g.add(strip);
+    }
+    root.add(g);
+    return g;
+  };
+  const safeGuideLeft = makeSafeGuide(1);
+  const safeGuideRight = makeSafeGuide(-1);
+
+  const setForkSafeSide = (side: ChaseForkSide) => {
+    deadEndWallLeft.visible = side === 'right';
+    deadEndWallRight.visible = side === 'left';
+    safeGuideLeft.visible = side === 'left';
+    safeGuideRight.visible = side === 'right';
+  };
+  setForkSafeSide('left');
 
   // Entry overhead steel header framing the transition from РМЦ straight into the long chase tunnel
   const entryHeader = new THREE.Mesh(
@@ -206,38 +415,40 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   entrySign.rotation.y = Math.PI;
   root.add(entrySign);
 
-  // Steel rib arches + overhead pipes + cable trays every 4.5m for roaring parallax speed sense!
+  // Steel rib arches + overhead pipes + cable trays split around the fork opening!
   const ribCount = Math.floor(TUNNEL_LEN / 4.5);
   const sideRibGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.28, TUNNEL_H, 0.34)), 1.6, 2.2);
   const topRibGeo = bakeBoxUVs(trackGeo(new THREE.BoxGeometry(TUNNEL_W, 0.32, 0.36)), 2.4, 1.2);
-  const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, TUNNEL_LEN - 2, 10));
-  const pipeUv = pipeGeo.getAttribute('uv') as THREE.BufferAttribute;
-  const pipeRepV = (TUNNEL_LEN - 2) / 3.2;
-  for (let i = 0; i < pipeUv.count; i++) {
-    pipeUv.setY(i, pipeUv.getY(i) * pipeRepV);
-  }
-  pipeUv.needsUpdate = true;
-  pipeGeo.rotateX(Math.PI / 2);
+  const pipePreGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, segPreLen - 1, 10));
+  pipePreGeo.rotateX(Math.PI / 2);
+  const pipePostGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, segPostLen - 1, 10));
+  pipePostGeo.rotateX(Math.PI / 2);
 
   for (const sx of [-1, 1]) {
-    const pLow = new THREE.Mesh(pipeGeo, sx < 0 ? mats.pipeWarm : mats.pipeCool);
-    pLow.position.set(sx * (TUNNEL_W * 0.5 - 0.32), 2.95, TUNNEL_LEN * 0.5);
-    root.add(pLow);
-
-    const pHigh = new THREE.Mesh(pipeGeo, mats.steelRusted);
-    pHigh.position.set(sx * (TUNNEL_W * 0.5 - 0.38), 3.45, TUNNEL_LEN * 0.5);
-    root.add(pHigh);
-
-    const tray = new THREE.Mesh(
-      bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.32, 0.08, TUNNEL_LEN - 2)), 2.2, 2.2),
+    const pLow1 = new THREE.Mesh(pipePreGeo, sx < 0 ? mats.pipeWarm : mats.pipeCool);
+    pLow1.position.set(sx * (TUNNEL_W * 0.5 - 0.32), 2.95, segPreMid);
+    const pLow2 = new THREE.Mesh(pipePostGeo, sx < 0 ? mats.pipeWarm : mats.pipeCool);
+    pLow2.position.set(sx * (TUNNEL_W * 0.5 - 0.32), 2.95, segPostMid);
+    const pHigh1 = new THREE.Mesh(pipePreGeo, mats.steelRusted);
+    pHigh1.position.set(sx * (TUNNEL_W * 0.5 - 0.38), 3.45, segPreMid);
+    const pHigh2 = new THREE.Mesh(pipePostGeo, mats.steelRusted);
+    pHigh2.position.set(sx * (TUNNEL_W * 0.5 - 0.38), 3.45, segPostMid);
+    const tray1 = new THREE.Mesh(
+      bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.32, 0.08, segPreLen - 1)), 2.2, 2.2),
       mats.steelDark,
     );
-    tray.position.set(sx * (TUNNEL_W * 0.5 - 0.68), TUNNEL_H - 0.42, TUNNEL_LEN * 0.5);
-    root.add(tray);
+    tray1.position.set(sx * (TUNNEL_W * 0.5 - 0.68), TUNNEL_H - 0.42, segPreMid);
+    const tray2 = new THREE.Mesh(
+      bakeBoxUVs(trackGeo(new THREE.BoxGeometry(0.32, 0.08, segPostLen - 1)), 2.2, 2.2),
+      mats.steelDark,
+    );
+    tray2.position.set(sx * (TUNNEL_W * 0.5 - 0.68), TUNNEL_H - 0.42, segPostMid);
+    root.add(pLow1, pLow2, pHigh1, pHigh2, tray1, tray2);
   }
 
   for (let i = 1; i < ribCount; i++) {
     const rz = i * 4.5;
+    if (rz > CHASE_FORK_ENTRY_Z - 0.8 && rz < CHASE_FORK_EXIT_Z + 0.8) continue;
     for (const sx of [-1, 1]) {
       const col = new THREE.Mesh(sideRibGeo, mats.steelDark);
       col.position.set(sx * (TUNNEL_W * 0.5 - 0.14), TUNNEL_H * 0.5, rz);
@@ -316,11 +527,13 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     root.add(bulb);
     strobeMats.push(mat);
 
-    // Side emergency glow strips + floor additive light wash for crisp Poppy Playtime contrast
-    for (const sx of [-1, 1]) {
-      const strip = new THREE.Mesh(stripGeo, mat);
-      strip.position.set(sx * (TUNNEL_W * 0.5 - 0.05), 1.35, z);
-      root.add(strip);
+    // Side emergency glow strips + floor additive light wash (skip inside fork arch openings)
+    if (z < CHASE_FORK_ENTRY_Z - 1.5 || z > CHASE_FORK_EXIT_Z + 1.5) {
+      for (const sx of [-1, 1]) {
+        const strip = new THREE.Mesh(stripGeo, mat);
+        strip.position.set(sx * (TUNNEL_W * 0.5 - 0.05), 1.35, z);
+        root.add(strip);
+      }
     }
     const pool = new THREE.Mesh(poolGeo, isRefuge ? greenPoolMat : redPoolMat);
     pool.rotation.x = -Math.PI / 2;
@@ -370,6 +583,7 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   const coneBaseGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.06, 0.36));
   const coneBodyGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.48, 8));
   for (let z = 18; z < EXIT_DOOR_Z - 6; z += 18) {
+    if (z > CHASE_FORK_ENTRY_Z - 2 && z < CHASE_FORK_EXIT_Z + 2) continue;
     const side = (z / 18) % 2 === 0 ? 1 : -1;
     const jbox = new THREE.Mesh(sideBoxGeo, mats.steelRusted);
     jbox.position.set(side * (TUNNEL_W * 0.5 - 0.22), 1.42, z);
@@ -384,11 +598,11 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     root.add(cb, cc);
   }
 
-  // Distance countdown signs to the blast door so the sprint feels urgent and readable
+  // Distance & fork warning signs so sprint tension reads cleanly
   const distSigns: Array<[number, string, string, string]> = [
     [28, 'ШЛЮЗ 88 м →', '#ff9d3b', 'БЕГИ'],
-    [60, 'ШЛЮЗ 56 м →', '#ff6430', 'АВАРИЙНЫЙ ВЫХОД'],
-    [88, 'ШЛЮЗ 28 м →', '#ff3b28', 'УСКОРЬСЯ'],
+    [55, 'РАЗВИЛКА ВПЕРЕДИ', '#ff5a30', 'ЛЕВО ИЛИ ПРАВО'],
+    [92, 'ШЛЮЗ 24 м →', '#ff3b28', 'УСКОРЬСЯ'],
   ];
   for (const [sz, title, color, sub] of distSigns) {
     const tex = createWallSignTexture(title, color, sub, 'none');
@@ -609,6 +823,7 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
     sparkPos,
     sparkVel,
     sparkLife,
+    setForkSafeSide,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       localMaterials.forEach((m) => m.dispose());

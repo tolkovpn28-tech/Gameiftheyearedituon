@@ -23,6 +23,17 @@ export const CHASE_DOOR_X = (29.5 + CHASE_SHIFT) * CELL_SIZE; // 230.0m (barred 
 export const CHASE_TUNNEL_LEN = CHASE_DOOR_X - CHASE_START_X; // 116.0m
 export const CHASE_CENTER_Z = 15.5 * CELL_SIZE; // 62.0m
 
+// Symmetrical T-junction fork inside the 116m chase corridor (local +Z = world +X east, local +X = world -Z north/left)
+export const CHASE_FORK_ENTRY_Z = 68.0; // worldX = 182.0
+export const CHASE_FORK_SPLIT_Z = 73.4; // worldX = 187.4 (center bulkhead starts)
+export const CHASE_FORK_REJOIN_Z = 83.6; // worldX = 197.6 (bypass rejoins main tunnel)
+export const CHASE_FORK_EXIT_Z = 89.0; // worldX = 203.0 (main tunnel resumes)
+export const CHASE_FORK_BYPASS_MIN = 7.4; // inner edge of side bypass corridors (5.0m clear lane)
+export const CHASE_FORK_WING_END = 12.6; // far end wall & decoy blast door face
+export const CHASE_FORK_TRAP_KILL_X = 8.9; // entering deeper than 8.9m into the wrong wing = dead-end death!
+
+export type ChaseForkSide = 'left' | 'right';
+
 export const MAP_MIN_X = -14;
 export const MAP_MIN_Z = -10;
 export const MAP_W = 89 + CHASE_SHIFT; // x: -14 .. 102 (468 m wide)
@@ -100,6 +111,8 @@ export interface FactoryMapData {
   setBlastDoorOpen: (id: string, open: boolean) => void;
   setCompartmentDoorOpen: (id: string, open: boolean, slammed?: boolean) => void;
   setExitGateOpen: (open: boolean) => void;
+  getChaseForkSafeSide: () => ChaseForkSide;
+  setChaseForkSafeSide: (side: ChaseForkSide) => void;
   isWallCell: (cx: number, cz: number) => boolean;
   isSolidWorld: (x: number, z: number, radius?: number, ignoreCompartmentDoors?: boolean) => boolean;
   resolveSolidOverlap: (x: number, z: number, radius?: number) => { x: number; z: number };
@@ -195,8 +208,10 @@ export function createFactoryMap(): FactoryMapData {
 
   // --- 9. LONG PLAYABLE CHASE CORRIDOR (Poppy Playtime style, 116m straight!) -> УЗЕЛ КИПиА ---
   carve(ex(31), 11, ex(40), 21, 'puzzle_wing');
-  // Dead-straight 116m chase corridor from РМЦ (x=28) -> Узел КИПиА (door_chase_in at x=29.5+CHASE_SHIFT)
+  // Dead-straight chase corridor from РМЦ (x=28) -> T-junction fork (cx=45..52) -> Узел КИПиА (door_chase_in at x=29.5+CHASE_SHIFT)
   carve(28, 15, ex(31), 16, 'corridor');
+  // Symmetrical left/right fork cavity (walls enforced cleanly by chaseSequence meshes + propColliders)
+  carve(45, 11, 52, 20, 'corridor');
   // Exit tunnel from Узел КИПиА -> Токарный цех (door_to_lathe opens once MP-13 gear key is inserted!)
   carve(ex(40), 15, ex(43), 16, 'corridor');
 
@@ -280,20 +295,42 @@ export function createFactoryMap(): FactoryMapData {
     return walls[idx(cx, cz)] === 1;
   };
 
+  // Helper to convert chase-local rect (localX = North/Left, localZ = East/Forward) into world AABB
+  const chaseBox = (lx0: number, lx1: number, lz0: number, lz1: number) => ({
+    minX: CHASE_START_X + Math.min(lz0, lz1),
+    maxX: CHASE_START_X + Math.max(lz0, lz1),
+    minZ: CHASE_CENTER_Z - Math.max(lx0, lx1),
+    maxZ: CHASE_CENTER_Z - Math.min(lx0, lx1),
+  });
+
+  let chaseForkSafeSide: ChaseForkSide = 'left';
+  const getChaseForkSafeSide = (): ChaseForkSide => chaseForkSafeSide;
+  const setChaseForkSafeSide = (side: ChaseForkSide) => {
+    chaseForkSafeSide = side;
+  };
+  const getDeadEndSealBox = () =>
+    chaseForkSafeSide === 'right'
+      ? chaseBox(CHASE_FORK_BYPASS_MIN - 0.1, CHASE_FORK_WING_END + 1.2, CHASE_FORK_SPLIT_Z, CHASE_FORK_SPLIT_Z + 1.4)
+      : chaseBox(-CHASE_FORK_WING_END - 1.2, -CHASE_FORK_BYPASS_MIN + 0.1, CHASE_FORK_SPLIT_Z, CHASE_FORK_SPLIT_Z + 1.4);
+
   const propColliders: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [
-    // Ribbed concrete side walls inside the embedded 116m Poppy Playtime chase tunnel (interior width 5.4m -> half 2.7m, keep safe 2.38m clearance)
-    {
-      minX: CHASE_START_X + 2.2,
-      maxX: CHASE_DOOR_X + 3.8,
-      minZ: CHASE_CENTER_Z - 4.2,
-      maxZ: CHASE_CENTER_Z - 2.38,
-    },
-    {
-      minX: CHASE_START_X + 2.2,
-      maxX: CHASE_DOOR_X + 3.8,
-      minZ: CHASE_CENTER_Z + 2.38,
-      maxZ: CHASE_CENTER_Z + 4.2,
-    },
+    // Approach tunnel side walls (before T-junction fork opening at local z=68.0)
+    chaseBox(2.38, 4.2, 2.2, CHASE_FORK_ENTRY_Z),
+    chaseBox(-4.2, -2.38, 2.2, CHASE_FORK_ENTRY_Z),
+    // Post-fork main tunnel side walls (after rejoin opening at local z=89.0)
+    chaseBox(2.38, 4.2, CHASE_FORK_EXIT_Z, CHASE_TUNNEL_LEN + 3.8),
+    chaseBox(-4.2, -2.38, CHASE_FORK_EXIT_Z, CHASE_TUNNEL_LEN + 3.8),
+    // Central bulkhead island blocking straight sprint & LOS between left/right branches
+    chaseBox(-CHASE_FORK_BYPASS_MIN, CHASE_FORK_BYPASS_MIN, CHASE_FORK_SPLIT_Z, CHASE_FORK_REJOIN_Z),
+    // West (near) outer walls framing the T-junction side wings
+    chaseBox(2.38, CHASE_FORK_WING_END + 1.4, CHASE_FORK_ENTRY_Z - 1.4, CHASE_FORK_ENTRY_Z),
+    chaseBox(-CHASE_FORK_WING_END - 1.4, -2.38, CHASE_FORK_ENTRY_Z - 1.4, CHASE_FORK_ENTRY_Z),
+    // East (far) outer walls framing the rejoin side wings
+    chaseBox(2.38, CHASE_FORK_WING_END + 1.4, CHASE_FORK_EXIT_Z, CHASE_FORK_EXIT_Z + 1.4),
+    chaseBox(-CHASE_FORK_WING_END - 1.4, -2.38, CHASE_FORK_EXIT_Z, CHASE_FORK_EXIT_Z + 1.4),
+    // Far left & right end walls behind the identical decoy blast doors
+    chaseBox(CHASE_FORK_WING_END, CHASE_FORK_WING_END + 1.4, CHASE_FORK_ENTRY_Z - 1.4, CHASE_FORK_EXIT_Z + 1.4),
+    chaseBox(-CHASE_FORK_WING_END - 1.4, -CHASE_FORK_WING_END, CHASE_FORK_ENTRY_Z - 1.4, CHASE_FORK_EXIT_Z + 1.4),
   ];
 
   // Dynamic blast doors controlling story progression across all 4 acts
@@ -441,6 +478,15 @@ export function createFactoryMap(): FactoryMapData {
       const dz = z - nz;
       if (dx * dx + dz * dz < radius * radius) return true;
     }
+    // Dynamic dead-end seal inside the wrong branch of the chase fork
+    const deadSeal = getDeadEndSealBox();
+    {
+      const nx = Math.max(deadSeal.minX, Math.min(x, deadSeal.maxX));
+      const nz = Math.max(deadSeal.minZ, Math.min(z, deadSeal.maxZ));
+      const dx = x - nx;
+      const dz = z - nz;
+      if (dx * dx + dz * dz < radius * radius) return true;
+    }
     return false;
   };
 
@@ -524,6 +570,14 @@ export function createFactoryMap(): FactoryMapData {
         if (!cd.open && Math.abs(px - cd.x) < cd.width * 0.6 && Math.abs(pz - cd.z) < cd.depth * 0.6) {
           return false;
         }
+      }
+      // Solid center bulkhead inside the chase corridor fork blocks LOS straight through to the exit door
+      if (
+        px >= CHASE_START_X + CHASE_FORK_SPLIT_Z &&
+        px <= CHASE_START_X + CHASE_FORK_REJOIN_Z &&
+        Math.abs(pz - CHASE_CENTER_Z) <= CHASE_FORK_BYPASS_MIN
+      ) {
+        return false;
       }
     }
     return true;
@@ -1598,6 +1652,8 @@ export function createFactoryMap(): FactoryMapData {
     setBlastDoorOpen,
     setCompartmentDoorOpen,
     setExitGateOpen,
+    getChaseForkSafeSide,
+    setChaseForkSafeSide,
     isWallCell,
     isSolidWorld,
     resolveSolidOverlap,

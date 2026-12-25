@@ -181,24 +181,41 @@ function makePaperClueGroup(
 
 function makeBatteryGroup(mats: FactoryMaterialLibrary): THREE.Group {
   const g = new THREE.Group();
-  // Classic Soviet «Элемент 373» heavy lantern cell
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.24, 16), mats.batteryGlow);
+  // Classic Soviet «Элемент 373» heavy lantern cell with crimped steel rims, insulator cap & brass terminals
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.24, 20), mats.batteryGlow);
   body.position.y = 0.12;
   g.add(body);
-  const bottomRim = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.024, 16), mats.steelDark);
-  bottomRim.position.y = 0.012;
+  const bottomRim = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.011, 8, 20).rotateX(Math.PI / 2), mats.steelDark);
+  bottomRim.position.y = 0.01;
   g.add(bottomRim);
-  const topRim = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.024, 16), mats.steelDark);
-  topRim.position.y = 0.235;
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.018, 20), mats.steelDark);
+  basePlate.position.y = 0.009;
+  g.add(basePlate);
+  const topRim = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.011, 8, 20).rotateX(Math.PI / 2), mats.steelDark);
+  topRim.position.y = 0.238;
   g.add(topRim);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.042, 12), mats.brass);
-  cap.position.y = 0.262;
+  const insulator = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.082, 0.014, 18), mats.rubber);
+  insulator.position.y = 0.244;
+  g.add(insulator);
+  const capWasher = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.01, 14), mats.steelDark);
+  capWasher.position.y = 0.252;
+  g.add(capWasher);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.038, 14), mats.brass);
+  cap.position.y = 0.272;
   g.add(cap);
-  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.091, 0.091, 0.055, 16), mats.railYellow);
+  const knurlRing = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.006, 6, 14).rotateX(Math.PI / 2), mats.brass);
+  knurlRing.position.y = 0.284;
+  g.add(knurlRing);
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.0905, 0.0905, 0.052, 20), mats.railYellow);
   stripe.position.y = 0.16;
   g.add(stripe);
+  const ribLow = new THREE.Mesh(new THREE.TorusGeometry(0.089, 0.005, 6, 20).rotateX(Math.PI / 2), mats.steelDark);
+  ribLow.position.y = 0.132;
+  const ribHigh = new THREE.Mesh(new THREE.TorusGeometry(0.089, 0.005, 6, 20).rotateX(Math.PI / 2), mats.steelDark);
+  ribHigh.position.y = 0.188;
+  g.add(ribLow, ribHigh);
   const glowRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.12, 0.19, 20).rotateX(-Math.PI / 2),
+    new THREE.RingGeometry(0.12, 0.19, 24).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
       color: 0x56f098,
       transparent: true,
@@ -348,23 +365,42 @@ function makeFlashlightPickupGroup(
   fl.rotation.set(0, 0.45, Math.PI / 2);
   fl.position.set(0, 0.062, 0);
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.34, 14), mats.steelDark);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.34, 18), mats.steelDark);
   fl.add(barrel);
-  const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.1, 14), mats.steelRusted);
-  gripRing.position.y = -0.04;
-  fl.add(gripRing);
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.052, 0.1, 16), mats.steelDark);
+  // Knurled grip rings + tail cap + lanyard loop
+  for (let i = 0; i < 4; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0525, 0.005, 6, 18).rotateX(Math.PI / 2), mats.rubber);
+    ring.position.y = -0.10 + i * 0.036;
+    fl.add(ring);
+  }
+  const tailCap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.052, 0.038, 16), mats.steelRusted);
+  tailCap.position.y = -0.18;
+  fl.add(tailCap);
+  const lanyard = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.004, 6, 12), mats.brass);
+  lanyard.position.y = -0.205;
+  fl.add(lanyard);
+  // Thumb slide switch housing
+  const swBase = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.068, 0.018), mats.rubber);
+  swBase.position.set(0.05, 0.075, 0);
+  const swKnob = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.026, 0.022), mats.valveRed);
+  swKnob.position.set(0.062, 0.088, 0);
+  fl.add(swBase, swKnob);
+  // Flared head + reflector cup + brass bezel + warm glass lens
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.052, 0.1, 20), mats.steelDark);
   head.position.y = 0.2;
   fl.add(head);
-  const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.025, 16), mats.brass);
-  bezel.position.y = 0.245;
+  const reflector = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.044, 0.055, 20, 1, true), mats.chrome);
+  reflector.position.y = 0.228;
+  fl.add(reflector);
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.011, 8, 20).rotateX(Math.PI / 2), mats.brass);
+  bezel.position.y = 0.25;
   fl.add(bezel);
   const lens = new THREE.Mesh(
-    new THREE.CircleGeometry(0.072, 16),
+    new THREE.CircleGeometry(0.072, 20),
     new THREE.MeshBasicMaterial({ color: 0xffd996 }),
   );
   lens.rotation.x = -Math.PI / 2;
-  lens.position.y = 0.26;
+  lens.position.y = 0.252;
   fl.add(lens);
   g.add(fl);
 
@@ -1500,8 +1536,29 @@ export function buildPrologueScene(
   keypadGroup.position.set(map.keypad.x, oy + 1.48, map.keypad.z + 0.08);
   root.add(keypadGroup);
 
-  const kpHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.66, 0.16)), mats.steelDark);
-  keypadGroup.add(kpHousing);
+  const kpBackplate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.49, 0.73, 0.032)), mats.steelRusted);
+  kpBackplate.position.set(0, 0, -0.068);
+  const kpHousing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.66, 0.15)), mats.steelDark);
+  const kpHood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.028, 0.23)), mats.steelRusted);
+  kpHood.position.set(0, 0.338, 0.038);
+  kpHood.rotation.x = 0.12;
+  const kpBezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.355, 0.195, 0.024)), mats.rubber);
+  kpBezel.position.set(0, 0.17, 0.072);
+  const kpConduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 1.48, 8)), mats.steelRusted);
+  kpConduit.position.set(-0.08, -1.07, -0.02);
+  const kpConduitNut = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.032, 6)), mats.brass);
+  kpConduitNut.position.set(-0.08, -0.34, -0.02);
+  keypadGroup.add(kpBackplate, kpHousing, kpHood, kpBezel, kpConduit, kpConduitNut);
+
+  const boltGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.022, 6));
+  boltGeo.rotateX(Math.PI / 2);
+  for (const bx of [-0.215, 0.215]) {
+    for (const by of [-0.335, 0.335]) {
+      const bolt = new THREE.Mesh(boltGeo, mats.brass);
+      bolt.position.set(bx, by, -0.048);
+      keypadGroup.add(bolt);
+    }
+  }
 
   const kpCanvas = document.createElement('canvas');
   kpCanvas.width = 256;
@@ -1512,8 +1569,8 @@ export function buildPrologueScene(
   const kpScreenMat = trackMat(
     new THREE.MeshBasicMaterial({ map: kpTex }),
   );
-  const kpScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.32, 0.16)), kpScreenMat);
-  kpScreen.position.set(0, 0.17, 0.085);
+  const kpScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.31, 0.15)), kpScreenMat);
+  kpScreen.position.set(0, 0.17, 0.088);
   keypadGroup.add(kpScreen);
 
   const updateKeypadScreen = (text: string, state: 'off' | 'ready' | 'error' | 'unlocked') => {
@@ -1540,17 +1597,27 @@ export function buildPrologueScene(
       metalness: 0.1,
     }),
   );
-  const kpLed = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 10, 10)), keypadLedMat);
-  kpLed.position.set(0.14, 0.28, 0.088);
-  keypadGroup.add(kpLed);
+  const kpLedCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.04, 0.02, 12)).rotateX(Math.PI / 2), mats.steelDark);
+  kpLedCollar.position.set(0.14, 0.285, 0.078);
+  const kpLed = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.024, 12, 12)), keypadLedMat);
+  kpLed.position.set(0.14, 0.285, 0.088);
+  keypadGroup.add(kpLedCollar, kpLed);
 
-  // Decorative 3x4 keypad buttons
-  const btnGeo = trackGeo(new THREE.BoxGeometry(0.065, 0.055, 0.03));
+  // Recessed 3x4 keypad pad with steel button bezels
+  const kpPadPlate = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.33, 0.016)), mats.rubber);
+  kpPadPlate.position.set(0, -0.128, 0.076);
+  keypadGroup.add(kpPadPlate);
+  const btnGeo = trackGeo(new THREE.BoxGeometry(0.062, 0.052, 0.026));
+  const btnCapGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.04, 0.012));
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
-      const btn = new THREE.Mesh(btnGeo, mats.brass);
-      btn.position.set(-0.085 + c * 0.085, -0.02 - r * 0.072, 0.085);
-      keypadGroup.add(btn);
+      const bx = -0.085 + c * 0.085;
+      const by = -0.02 - r * 0.072;
+      const btn = new THREE.Mesh(btnGeo, mats.steelDark);
+      btn.position.set(bx, by, 0.082);
+      const cap = new THREE.Mesh(btnCapGeo, r === 3 && c === 2 ? mats.valveRed : mats.brass);
+      cap.position.set(bx, by, 0.094);
+      keypadGroup.add(btn, cap);
     }
   }
 
@@ -2020,7 +2087,11 @@ export function buildPrologueScene(
       if (p.mountOnParentId) continue;
       const asset = pack.models[p.model];
       if (!asset) continue;
-      const scale = p.scale ?? 1;
+      const rawScale = p.scale ?? 1;
+      const scale =
+        p.model === 'crt_monitor'
+          ? (0.46 / Math.max(0.1, asset.size.y)) * rawScale
+          : rawScale;
       const clone = buildClone(asset, scale, p.layFlat);
       clone.position.set(p.x, oy + (p.y ?? 0), p.z);
       clone.rotation.y = p.rotY;
@@ -2055,9 +2126,9 @@ export function buildPrologueScene(
         halo.rotation.y = p.rotY;
         modelHolder.add(halo);
       }
-      if (!p.wallFlush && (p.y ?? 0) === 0) {
-        // Seat the portable generator cleanly on top of its raised diamond-plate foundation pad!
-        const targetFloorY = p.id === 'p_gen_hero' ? oy + 0.06 : oy;
+      if (!p.wallFlush && ((p.y ?? 0) === 0 || p.model === 'crt_monitor')) {
+        // Seat floor props at oy, generator on its raised pad, and desk-top CRTs flush on p.y
+        const targetFloorY = p.id === 'p_gen_hero' ? oy + 0.06 : oy + (p.y ?? 0);
         groundToY(clone, targetFloorY);
         tempBox.setFromObject(clone);
         tempBox.getSize(tempSize);
@@ -2065,7 +2136,9 @@ export function buildPrologueScene(
         if (p.id === 'p_stove') {
           detailAnims.setStoveAnchor(tempCenter.x, tempBox.min.y, tempBox.max.y, tempCenter.z);
         }
-        addContactShadow(tempCenter.x, tempCenter.z, Math.max(0.45, tempSize.x + 0.28), Math.max(0.45, tempSize.z + 0.28));
+        if ((p.y ?? 0) === 0) {
+          addContactShadow(tempCenter.x, tempCenter.z, Math.max(0.45, tempSize.x + 0.28), Math.max(0.45, tempSize.z + 0.28));
+        }
       }
       placedById.set(p.id, clone);
       if (p.model === 'crt_monitor') {

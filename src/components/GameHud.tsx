@@ -244,7 +244,7 @@ export function GameHud({
                         : 'border-[#d4493b] bg-[#240a08]/90 text-[#ff9f96]'
                     }`}
                   >
-                    {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
+                    {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'ПРОВАЛ · ОН ПОЙМАЛ ТЕБЯ!'}
                   </span>
                 )}
               </div>
@@ -326,7 +326,20 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Center reticle + interaction prompt */}
+        {/* Top-center clean floating status/voice text (no bulky box!) */}
+        {hud.subtitle && !hud.phoneOpen && (
+          <div
+            className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 text-center max-w-[min(78vw,34rem)] px-3 text-xs sm:text-sm font-medium text-[#f4f1ea] leading-snug"
+            style={{
+              top: 'max(3.15rem, calc(env(safe-area-inset-top) + 2.5rem))',
+              textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.85)',
+            }}
+          >
+            {hud.subtitle.text}
+          </div>
+        )}
+
+        {/* Center reticle + minimal floating interaction text */}
         {!keypadBlocked && !hud.phoneOpen && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <div
@@ -336,35 +349,23 @@ export function GameHud({
                   : 'w-1.5 h-1.5 bg-white/55'
               }`}
             />
-            {hud.interactionPrompt && (
+            {hud.interactionPrompt && !isTouch && (
               <button
                 type="button"
                 onClick={onInteract}
-                className="pointer-events-auto mt-6 flex items-center gap-2 px-4 py-2 border border-[#c49650]/70 text-xs sm:text-sm text-[#f4eee2] hover:bg-[#1a1f24] transition-colors cursor-pointer shadow-xl"
-                style={{ backgroundColor: 'rgba(9, 12, 15, 0.9)' }}
+                className="pointer-events-auto mt-6 inline-flex items-center gap-1.5 px-2 py-1 text-xs sm:text-sm font-medium text-[#f6f1e6] hover:text-[#f0c078] transition-colors cursor-pointer"
+                style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.88)' }}
               >
-                {!isTouch && <KeyPrompt glyph="e_solid" size={18} color="#f0c078" />}
+                <KeyPrompt glyph="e_solid" size={17} color="#f0c078" />
                 <span>{promptParsed ? promptParsed.text : hud.interactionPrompt}</span>
               </button>
             )}
           </div>
         )}
 
-        {/* Bottom row: subtitle, key hints & desktop corner meters */}
+        {/* Bottom row: key hints & desktop corner meters */}
         <div className="relative z-10 flex items-end justify-between gap-4">
           <div className="flex flex-col gap-2 max-w-xl" style={{ textShadow: shadowText }}>
-            {hud.subtitle && (
-              <div
-                className="inline-flex flex-col gap-0.5 px-3.5 py-2 border-l-2 border-[#c49650] text-sm text-[#f4eee2]"
-                style={{ backgroundColor: 'rgba(7, 10, 13, 0.82)' }}
-              >
-                <span className="text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#c49650] flex items-center gap-1.5">
-                  <Volume2 className="w-3 h-3" />
-                  {hud.subtitle.speaker}
-                </span>
-                <span className="leading-snug">{hud.subtitle.text}</span>
-              </div>
-            )}
             {!isTouch && !keypadBlocked && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#cfc7ba]/85">
                 <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -870,14 +871,11 @@ export function GameHud({
           <button
             type="button"
             onClick={onInteract}
-            className="pointer-events-auto mt-12 inline-flex items-center gap-2 px-5 py-1.5 text-xs sm:text-sm font-medium text-[#e6ddd0] border-b border-[#c49650]/75 hover:border-[#e6c484] transition-colors cursor-pointer"
-            style={{
-              background: 'linear-gradient(to right, transparent, rgba(7,9,11,0.82) 18%, rgba(7,9,11,0.82) 82%, transparent)',
-              textShadow: shadowText,
-            }}
+            className="pointer-events-auto mt-10 inline-flex items-center gap-1.5 px-2 py-1 text-xs sm:text-sm font-medium text-[#f4efe4] hover:text-[#f0c078] transition-colors cursor-pointer"
+            style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.88)' }}
           >
             {parsedPrompt.glyph && (
-              <KeyPrompt glyph={parsedPrompt.glyph} size={22} color="#e6c484" />
+              <KeyPrompt glyph={parsedPrompt.glyph} size={18} color="#e6c484" />
             )}
             <span>{parsedPrompt.text}</span>
           </button>
@@ -980,22 +978,12 @@ export function GameHud({
         {!isTouch && <div className="w-24 shrink-0" />}
 
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
-          {hud.subtitle && (
+          {hud.subtitle && !hud.phoneOpen && (
             <div
-              className={`fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-white leading-snug ${
-                isTouch
-                  ? 'text-[11px] max-w-[min(56vw,26rem)] px-4 py-1'
-                  : 'text-[12px] sm:text-[13px] max-w-[78vw] sm:max-w-xl px-2'
-              }`}
+              className="fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-[#f4f1ea] leading-snug text-xs sm:text-sm font-medium max-w-[min(78vw,34rem)] px-3"
               style={{
-                color: '#ffffff',
-                background: isTouch
-                  ? 'linear-gradient(to right, transparent, rgba(0,0,0,0.56) 14%, rgba(0,0,0,0.56) 86%, transparent)'
-                  : undefined,
-                bottom: isTouch
-                  ? 'max(0.85rem, calc(env(safe-area-inset-bottom) + 0.45rem))'
-                  : 'max(0.65rem, env(safe-area-inset-bottom))',
-                textShadow: '0 1px 3px rgba(0,0,0,0.95), 0 0 6px rgba(0,0,0,0.8)',
+                top: 'max(3.15rem, calc(env(safe-area-inset-top) + 2.5rem))',
+                textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.85)',
               }}
             >
               {hud.subtitle.text}
@@ -1193,7 +1181,7 @@ export function GameHud({
                   : 'border-[#d4493b] bg-[#240a08]/94 text-[#ff9f96]'
               }`}
             >
-              {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'СРЫВ · ОН БЛИЖЕ!'}
+              {hud.chasePrompt.status === 'hit' ? 'УСПЕХ · ВЫИГРАНО ВРЕМЯ' : 'ПРОВАЛ · ОН ПОЙМАЛ ТЕБЯ!'}
             </span>
           )}
         </div>

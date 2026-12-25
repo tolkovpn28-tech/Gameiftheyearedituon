@@ -131,18 +131,39 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   map.setBlastDoorOpen('door_chase_entry', true);
   map.setBlastDoorOpen('door_chase_in', true);
   map.rebuildNavGrid();
-  for (let wx = CHASE_START_X; wx <= CHASE_DOOR_X + 2.0; wx += 2.0) {
-    assert.equal(
-      map.isSolidWorld(wx, CHASE_CENTER_Z, 0.45),
-      false,
-      `Chase corridor centerline blocked at x=${wx.toFixed(1)}, z=${CHASE_CENTER_Z.toFixed(1)}`,
-    );
-  }
+  // Center bulkhead island MUST block running straight ahead and block LOS directly to the exit door
+  assert.equal(
+    map.isSolidWorld(CHASE_START_X + 78.0, CHASE_CENTER_Z, 0.45),
+    true,
+    'Chase fork bulkhead must physically block running straight through',
+  );
   assert.equal(
     map.hasLineOfSight(CHASE_START_X, CHASE_CENTER_Z, CHASE_DOOR_X + 2.0, CHASE_CENTER_Z),
-    true,
-    'Chase corridor centerline must have clear straight LOS into Узел КИПиА',
+    false,
+    'Chase fork bulkhead must block straight LOS to the exit door',
   );
+  // Verify BOTH left & right randomized safe configurations seal the wrong wing and let the safe wing reach Узел КИПиА
+  for (const side of ['left', 'right'] as const) {
+    map.setChaseForkSafeSide(side);
+    map.rebuildNavGrid();
+    const safeWorldZ = side === 'left' ? CHASE_CENTER_Z - 10.0 : CHASE_CENTER_Z + 10.0;
+    const trapWorldZ = side === 'left' ? CHASE_CENTER_Z + 10.0 : CHASE_CENTER_Z - 10.0;
+    assert.equal(
+      map.isSolidWorld(CHASE_START_X + 74.1, trapWorldZ, 0.45),
+      true,
+      `Wrong chase fork branch (${side} safe) must be sealed as a dead end`,
+    );
+    assert.equal(
+      map.isSolidWorld(CHASE_START_X + 78.0, safeWorldZ, 0.45),
+      false,
+      `Safe chase fork bypass (${side}) must stay clear`,
+    );
+    assert.equal(
+      canReach(map, CHASE_START_X + 2.0, CHASE_CENTER_Z, CHASE_DOOR_X + 2.0, CHASE_CENTER_Z),
+      true,
+      `Chase corridor must reach Узел КИПиА via ${side} branch`,
+    );
+  }
   const puzzleCenter = map.cellToWorld(35.5 + CHASE_SHIFT, 16.0);
   assert.equal(canReach(map, map.breaker.x, map.breaker.z, puzzleCenter.x, puzzleCenter.z), true, 'КИПиА unreachable');
   assert.equal(canReach(map, puzzleCenter.x, puzzleCenter.z, map.secretSwitch.x, map.secretSwitch.z), true, 'secretSwitch unreachable');

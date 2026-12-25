@@ -6879,6 +6879,80 @@ export function buildFactoryScene(
   const pcScreen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.30, 0.08)), pressStatusMat);
   pcScreen.position.set(0, 1.82, 0.08);
   pcGroup.add(pcScreen);
+
+  // Mount previously unused Soviet sprite textures (press controls, exit signs, hazard plates, dials, card reader)
+  const uiSpriteLoader = new THREE.TextureLoader();
+  const loadUiSprite = (url: string) => {
+    const tex = uiSpriteLoader.load(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    signTextures.push(tex);
+    return tex;
+  };
+  const sprExit = loadUiSprite('/assets/aistudio/board__5__d684f405.png');
+  const sprHazard = loadUiSprite('/assets/aistudio/board__6__136531e1.png');
+  const sprCardReader = loadUiSprite('/assets/aistudio/misc__2__deaf8a8f.png');
+  const sprEmergBtn = loadUiSprite('/assets/aistudio/misc__3__0e343c16.png');
+  const sprToggleBank = loadUiSprite('/assets/aistudio/misc__4__f8d07871.png');
+  const sprDialA = loadUiSprite('/assets/aistudio/misc__5__61590585.png');
+  const sprDialB = loadUiSprite('/assets/aistudio/misc__6__4858caa5.png');
+
+  const pcHazard = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(1.52, 0.32)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprHazard, roughness: 0.72, metalness: 0.14 })),
+  );
+  pcHazard.position.set(0, 0.62, 0.48);
+  pcGroup.add(pcHazard);
+
+  const pcEmergDecal = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.24, 0.24)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprEmergBtn, roughness: 0.42, metalness: 0.22, transparent: true })),
+  );
+  pcEmergDecal.position.set(0.58, 0.104, 0.08);
+  pcEmergDecal.rotation.x = -Math.PI / 2;
+  pcDesk.add(pcEmergDecal);
+
+  const pcToggleDecal = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.72, 0.28)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprToggleBank, roughness: 0.55, metalness: 0.28, transparent: true })),
+  );
+  pcToggleDecal.position.set(-0.16, 0.104, 0.08);
+  pcToggleDecal.rotation.x = -Math.PI / 2;
+  pcDesk.add(pcToggleDecal);
+
+  const pcDialLeft = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.22, 0.22)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprDialA, roughness: 0.48, metalness: 0.2, transparent: true })),
+  );
+  pcDialLeft.position.set(-0.52, 1.82, 0.123);
+  const pcDialRight = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.22, 0.22)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprDialB, roughness: 0.48, metalness: 0.2, transparent: true })),
+  );
+  pcDialRight.position.set(0.52, 1.82, 0.123);
+  pcGroup.add(pcDialLeft, pcDialRight);
+
+  const exitSignMat = trackMat(new THREE.MeshBasicMaterial({ map: sprExit, transparent: true }));
+  const gateExitSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.65, 0.62)), exitSignMat);
+  gateExitSign.position.set(map.gate.x, 4.15, map.gate.z - 0.55);
+  gateExitSign.rotation.y = Math.PI;
+  root.add(gateExitSign);
+
+  const descentDoor = map.blastDoors.find((d) => d.id === 'door_descent');
+  if (descentDoor) {
+    const descExit = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.25, 0.48)), exitSignMat);
+    descExit.position.set(descentDoor.x - 0.48, 3.65, descentDoor.z);
+    descExit.rotation.y = -Math.PI * 0.5;
+    root.add(descExit);
+  }
+
+  const breakerReader = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.28, 0.4)),
+    trackMat(new THREE.MeshStandardMaterial({ map: sprCardReader, roughness: 0.52, metalness: 0.3, transparent: true })),
+  );
+  breakerReader.position.set(map.breaker.x + 1.15, 1.38, map.breaker.z + 0.18);
+  root.add(breakerReader);
+
   root.add(pcGroup);
   addGroundShadow(map.pressConsole.x, map.pressConsole.z, 2.5, 1.9);
   addRotCollider(map.pressConsole.x, map.pressConsole.z, 0.96, 0.64, map.pressConsole.rotY);

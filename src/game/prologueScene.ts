@@ -62,6 +62,7 @@ export interface BuiltPrologueScene {
     elevatorUnlocked: boolean,
     magDoorOpen: boolean,
     silhouetteAlpha: number,
+    mapDownloaded?: boolean,
   ) => void;
   applyDynamicLights: (
     pool: THREE.PointLight[],
@@ -1561,8 +1562,12 @@ export function buildPrologueScene(
       tex: trackTex(makeCrtScreenTexture('КПП · КАМЕРА 01', ['СТАТУС: ТРЕВОГА', 'ДВЕРЬ: БЛОК.', 'ЛИФТ: НЕТ ПИТ.'], '#69b88a')),
     },
     {
+      propId: 'p_a_crt',
+      tex: trackTex(makeCrtScreenTexture('АРХИВ · СХЕМА', ['КАРТА ЗАВОДА №13', 'ПЕРЕДАЧА НА ТЕЛ.', '[E] СКАЧАТЬ'], '#5be69c')),
+    },
+    {
       propId: 'p_d_crt1',
-      tex: trackTex(makeCrtScreenTexture('ЛИФТ №13', ['ТРОС: ИЗНОС 84%', 'ПУЛЬТ: КП-13', 'ЦЕХ: −1 ЭТАЖ'], '#68b8c9')),
+      tex: trackTex(makeCrtScreenTexture('СХЕМА ЗАВОДА №13', ['ЛИФТ · ЦЕХ −1', 'ПЕРЕДАЧА НА ТЕЛ.', '[E] СКАЧАТЬ'], '#5be69c')),
     },
     {
       propId: 'p_d_crt2',
@@ -1743,8 +1748,52 @@ export function buildPrologueScene(
 
   const radarPickupMesh = makeRadarPickupGroup(mats, trackGeo);
   radarPickupMesh.position.set(map.radarPickup.x, oy + 0.84, map.radarPickup.z);
+  radarPickupMesh.visible = false;
   root.add(radarPickupMesh);
-  addContactShadow(map.radarPickup.x, map.radarPickup.z, 1.18, 1.0);
+
+  // Mount previously unused Soviet sprite textures (Exit sign, Hazard plate, Card reader, Switch bank)
+  const spriteLoader = new THREE.TextureLoader();
+  const loadDecalTex = (url: string) => {
+    const t = spriteLoader.load(url);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return trackTex(t);
+  };
+  const exitTex = loadDecalTex('/assets/aistudio/board__5__d684f405.png');
+  const hazardTex = loadDecalTex('/assets/aistudio/board__6__136531e1.png');
+  const cardReaderTex = loadDecalTex('/assets/aistudio/misc__2__deaf8a8f.png');
+  const toggleBankTex = loadDecalTex('/assets/aistudio/misc__4__f8d07871.png');
+
+  const elevSign = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.92, 0.38)),
+    trackMat(new THREE.MeshBasicMaterial({ map: exitTex, transparent: true })),
+  );
+  elevSign.position.set(map.elevatorCenter.x, oy + 3.05, map.elevatorCabinZone.maxZ + 0.08);
+  root.add(elevSign);
+
+  const genHazard = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(1.15, 0.34)),
+    trackMat(new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.72, metalness: 0.15 })),
+  );
+  genHazard.position.set(map.generator.x - 0.56, oy + 1.55, map.generator.z);
+  genHazard.rotation.y = -Math.PI * 0.5;
+  root.add(genHazard);
+
+  const kpCardReader = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.24, 0.34)),
+    trackMat(new THREE.MeshStandardMaterial({ map: cardReaderTex, roughness: 0.5, metalness: 0.35 })),
+  );
+  kpCardReader.position.set(map.keypad.x + 0.34, oy + 1.32, map.keypad.z + 0.04);
+  kpCardReader.rotation.y = map.keypad.rotY;
+  root.add(kpCardReader);
+
+  const genSwitches = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.36, 0.24)),
+    trackMat(new THREE.MeshStandardMaterial({ map: toggleBankTex, roughness: 0.55, metalness: 0.25 })),
+  );
+  genSwitches.position.set(map.generator.x + 0.52, oy + 1.18, map.generator.z + 0.26);
+  genSwitches.rotation.y = Math.PI * 0.5;
+  root.add(genSwitches);
 
   // --- 10. Scene Lights & Ceiling-Mounted Fixtures (flush to concrete slab oy + WH!) ---
   const stovePos = map.cellToWorld(10.2, 19.3);
@@ -1755,7 +1804,7 @@ export function buildPrologueScene(
     seed: number;
     kind: string;
   }> = [];
-  // Include pooled virtual lights for Dispatch beacon, elevator cabin lamp, and uncollected hero pickups
+  // Include pooled virtual lights for Dispatch beacon, elevator cabin lamp, hero flashlight pickup & map PCs
   const pickupFlLight: PrologueVirtualLight = {
     x: map.flashlightPickup.x + 0.18,
     y: oy + 1.0,
@@ -1769,8 +1818,26 @@ export function buildPrologueScene(
     y: oy + 1.14,
     z: map.radarPickup.z,
     color: 0x4ee890,
-    intensity: 3.0,
+    intensity: 0,
     distance: 5.0,
+  };
+  const archivePcDef = map.props.find((p) => p.id === 'p_a_crt');
+  const dispatchPcDef = map.props.find((p) => p.id === 'p_d_crt1');
+  const archivePcLight: PrologueVirtualLight = {
+    x: archivePcDef ? archivePcDef.x : map.radarPickup.x,
+    y: oy + 1.45,
+    z: archivePcDef ? archivePcDef.z : map.radarPickup.z,
+    color: 0x4fe89e,
+    intensity: archivePcDef ? 2.8 : 0,
+    distance: 5.6,
+  };
+  const dispatchPcLight: PrologueVirtualLight = {
+    x: dispatchPcDef ? dispatchPcDef.x : map.elevatorCenter.x,
+    y: oy + 1.45,
+    z: dispatchPcDef ? dispatchPcDef.z + 0.25 : map.elevatorCenter.z,
+    color: 0x4fe89e,
+    intensity: dispatchPcDef ? 2.8 : 0,
+    distance: 5.6,
   };
   const virtualLightPool: PrologueVirtualLight[] = [
     detailAnims.beaconLight,
@@ -1778,6 +1845,8 @@ export function buildPrologueScene(
     elevStrobeLight,
     pickupFlLight,
     pickupRadarLight,
+    archivePcLight,
+    dispatchPcLight,
   ];
   const canopyGeo = trackGeo(new THREE.BoxGeometry(1.24, 0.08, 0.3));
   const capGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.09, 0.24));
@@ -2106,6 +2175,7 @@ export function buildPrologueScene(
     elevatorUnlocked: boolean,
     magDoorOpen: boolean,
     silhouetteAlpha: number,
+    mapDownloaded = false,
   ) => {
     // Animate sliding doors & overhead beacons
     updateDoorAnim(elevDoorRig, elevatorUnlocked, dt);
@@ -2177,7 +2247,10 @@ export function buildPrologueScene(
       }
     }
     pickupFlLight.intensity = flashlightPickupMesh.visible ? 3.4 : 0;
-    pickupRadarLight.intensity = radarPickupMesh.visible ? 3.0 : 0;
+    pickupRadarLight.intensity = 0;
+    const pcPulse = mapDownloaded ? 0.9 : 2.4 + Math.sin(time * 2.8) * 0.45;
+    archivePcLight.intensity = archivePcDef ? pcPulse : 0;
+    dispatchPcLight.intensity = dispatchPcDef ? pcPulse : 0;
     // Keep virtual cabin lamp position synced with moving cabinDropGroup
     elevShaftLight.y = cabinDropGroup.position.y + elevH - 0.5;
     elevStrobeLight.y = cabinDropGroup.position.y + elevH - 0.2;

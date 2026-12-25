@@ -23,7 +23,6 @@ import {
   DENIS_LURED_TRAP_LINE,
   DENIS_PATROL_LINES,
   DENIS_POWER_ON_LINES,
-  DENIS_RADAR_LEAK_LINE,
   DENIS_SEARCH_LINES,
   DENIS_STALK_LINES,
   DENIS_STEAM_ADAPT_LINE,
@@ -86,7 +85,6 @@ import {
   getAdaptationModifiers,
   recordPlayerHabit,
   scoreInterceptPoint,
-  shouldRadarPingLeak,
   stepDenisDirector,
   stepSuspicionMeter,
   type DenisDirectorState,
@@ -138,6 +136,8 @@ import { createFactoryMaterials, type FactoryMaterialLibrary } from './materials
 import { loadFactoryModels, type ModelAssetPack } from './modelLibrary';
 import { createPrologueMap, type PrologueMapData } from './prologueMap';
 import { buildPrologueScene, type BuiltPrologueScene } from './prologueScene';
+import type { PhoneHintMarker, PhoneMapGrid, PhoneScreenState } from './phoneMapCanvas';
+import { resolvePreferredSave } from './saveSystem';
 import {
   createSharedBoltAssets,
   createSparkTexture,
@@ -455,6 +455,11 @@ export class FactoryGameEngine {
   private radarTargetMode: 'all' | 'denis' = 'all';
   private denisPatrolCounter = 0;
   private mapExpanded = false;
+  private phoneOpen = false;
+  private mapDownloaded = false;
+  private phoneDownloadFlash = 0;
+  private cachedFactoryPhoneGrid: PhoneMapGrid | null = null;
+  private cachedProloguePhoneGrid: PhoneMapGrid | null = null;
   private pointerLocked = false;
   private bestTimeSeconds: number | null = null;
   private readNoteIds = new Set<string>();
@@ -963,6 +968,7 @@ export class FactoryGameEngine {
     this.scene.add(this.playerBody.root);
     this.camera.add(this.playerBody.handGroup);
     this.camera.add(this.playerBody.fuelCanGroup);
+    this.camera.add(this.playerBody.phoneGroup);
 
     // Stream uploaded Mixamo-rigged Sanya GLTF body asynchronously (zero boot stall!)
     void loadSanyaModel().then((sanyaScene) => {
@@ -1136,7 +1142,7 @@ export class FactoryGameEngine {
     this.audio.setVolume(this.settings.volume);
     this.audio.setAmbienceVolume(this.settings.ambienceVolume);
     this.audio.setVoiceEnabled(this.settings.voiceEnabled);
-    this.audio.setRadarPingEnabled(this.settings.radarPingEnabled);
+    this.audio.setRadarPingEnabled(false);
     this.audio.setHeartbeatEnabled(this.settings.heartbeatEnabled);
 
     // Initialize world positions
@@ -1361,6 +1367,9 @@ export class FactoryGameEngine {
     this.audio.setTapeDucked(false);
     this.lastCutsceneFrame = null;
     this.mapExpanded = false;
+    this.phoneOpen = false;
+    this.mapDownloaded = false;
+    this.phoneDownloadFlash = 0;
     this.powerRestored = false;
     this.blastDoorsOpen = false;
     this.chaseDone = false;
@@ -1700,17 +1709,9 @@ export class FactoryGameEngine {
 
   private checkSavedRunExists(): boolean {
     try {
-      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as { v?: number };
-        if (parsed?.v === 1) return true;
-      }
+      const mainRaw = localStorage.getItem(SAVE_STORAGE_KEY);
       const pRaw = localStorage.getItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
-      if (pRaw) {
-        const parsed = JSON.parse(pRaw) as { v?: number };
-        if (parsed?.v === 1) return true;
-      }
-      return false;
+      return resolvePreferredSave(mainRaw, pRaw) !== null;
     } catch {
       return false;
     }
@@ -1734,14 +1735,18 @@ export class FactoryGameEngine {
     if (this.devMode || this.getChallenges().ironman || !this.prologueMap) return false;
     try {
       const payload = {
-        v: 1,
+        v: 2 as const,
         savedAt: Date.now(),
+        elapsedSeconds: Math.round(this.elapsedSeconds),
         playerX: this.playerX,
         playerZ: this.playerZ,
         yaw: this.yaw,
+        pitch: this.pitch,
+        crouching: this.crouching,
+        flashlightOn: this.flashlightOn,
         battery: Math.round(this.battery),
         hasFlashlight: this.prologueHasFlashlight,
-        hasRadar: this.prologueHasRadar,
+        mapDownloaded: this.mapDownloaded,
         fuelCollected: this.prologueFuelCollected,
         generatorStarted: this.prologueGeneratorStarted,
         elevatorUnlocked: this.prologueElevatorUnlocked,
@@ -1761,7 +1766,7 @@ export class FactoryGameEngine {
   private getChallenges() {
     const c = this.settings.challenges;
     return {
-      noRadar: Boolean(c?.noRadar),
+      noRadar: true,
       ironman: Boolean(c?.ironman),
       speedrun: Boolean(c?.speedrun),
     };
@@ -1774,10 +1779,17 @@ export class FactoryGameEngine {
     if (!force && this.eastUnlocked && !this.denisKilled) return false;
     try {
       const payload = {
-        v: 1,
+        v: 2 as const,
         savedAt: Date.now(),
         checkpointStage: this.checkpointStage,
         elapsedSeconds: Math.round(this.elapsedSeconds),
+        playerX: this.playerX,
+        playerZ: this.playerZ,
+        yaw: this.yaw,
+        pitch: this.pitch,
+        crouching: this.crouching,
+        flashlightOn: this.flashlightOn,
+        mapDownloaded: this.mapDownloaded,
         powerRestored: this.powerRestored,
         transformTriggered: this.transformTriggered,
         blastDoorsOpen: this.blastDoorsOpen,
@@ -1789,13 +1801,20 @@ export class FactoryGameEngine {
         secretDoorOpen: this.secretDoorOpen,
         secretDiskCollected: this.secretDiskCollected,
         bossPhase: this.bossPhase,
+        trapArmed: this.trapArmed,
         denisForm: this.denisForm,
+        denisState: this.denisState,
+        denisX: this.denisX,
+        denisZ: this.denisZ,
+        denisYaw: this.denisYaw,
+        denisSuspicion: this.denisSuspicion,
         battery: Math.round(this.battery),
         bolts: this.bolts,
         fusesCollected: this.map.fuses.filter((f) => f.collected).map((f) => f.id),
         batteriesCollected: this.map.batteries.filter((b) => b.collected).map((b) => b.id),
         boltsCollected: this.map.bolts.filter((bp) => bp.collected).map((bp) => bp.id),
         tapesPlayed: this.map.tapes.filter((t) => t.played).map((t) => t.id),
+        readNoteIds: Array.from(this.readNoteIds),
         cluesFound: this.map.puzzleClues.filter((c) => c.found).map((c) => c.id),
         valveValues: this.map.puzzleValves.map((v) => ({ id: v.id, value: v.value })),
         relaysActive: this.map.relays.filter((r) => r.active).map((r) => r.id),
@@ -1873,6 +1892,11 @@ export class FactoryGameEngine {
   }
 
   public saveGame(): boolean {
+    if (this.phase === 'prologue' || (this.phase === 'paused' && this.pausedFromPhase === 'prologue')) {
+      const ok = this.savePrologueProgress();
+      if (ok) this.emitHud();
+      return ok;
+    }
     if (this.phase !== 'playing' && this.phase !== 'paused') return false;
     if (this.eastUnlocked && !this.denisKilled) {
       this.showSubtitle('Завод', 'В финале сохранение отключено — один забег от входа в Восточное крыло!');
@@ -1886,176 +1910,131 @@ export class FactoryGameEngine {
 
   public continueSavedRun() {
     this.audio.unlock();
-    let data: {
-      v?: number;
-      checkpointStage?: CheckpointStage;
-      elapsedSeconds?: number;
-      powerRestored?: boolean;
-      transformTriggered?: boolean;
-      blastDoorsOpen?: boolean;
-      chaseDone?: boolean;
-      puzzleEntered?: boolean;
-      puzzleSolved?: boolean;
-      puzzleGearCollected?: boolean;
-      eastUnlocked?: boolean;
-      secretDoorOpen?: boolean;
-      secretDiskCollected?: boolean;
-      bossPhase?: 0 | 1 | 2;
-      denisForm?: DenisForm;
-      battery?: number;
-      bolts?: number;
-      fusesCollected?: string[];
-      batteriesCollected?: string[];
-      boltsCollected?: string[];
-      tapesPlayed?: string[];
-      cluesFound?: string[];
-      valveValues?: Array<{ id: string; value: number }>;
-      relaysActive?: string[];
-      trapPartsCollected?: string[];
-      usedLockerCounts?: Record<string, number>;
-      denisHabits?: Partial<PlayerHabitTracker>;
-      closedCompartmentDoors?: string[];
-      denisKilled?: boolean;
-      gateOpen?: boolean;
-    } | null = null;
+    let mainRaw: string | null = null;
+    let pRaw: string | null = null;
     try {
-      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-      if (raw) data = JSON.parse(raw);
+      mainRaw = localStorage.getItem(SAVE_STORAGE_KEY);
+      pRaw = localStorage.getItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
     } catch {
-      data = null;
+      mainRaw = null;
+      pRaw = null;
     }
-    if (!data || data.v !== 1) {
-      // Fallback: restore saved Prologue checkpoint if present
-      let pData: {
-        v?: number;
-        playerX?: number;
-        playerZ?: number;
-        yaw?: number;
-        battery?: number;
-        hasFlashlight?: boolean;
-        hasRadar?: boolean;
-        fuelCollected?: boolean;
-        generatorStarted?: boolean;
-        elevatorUnlocked?: boolean;
-        cluesFound?: string[];
-        notesRead?: string[];
-        batteriesCollected?: string[];
-        tapesPlayed?: string[];
-      } | null = null;
-      try {
-        const pRaw = localStorage.getItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
-        if (pRaw) pData = JSON.parse(pRaw);
-      } catch {
-        pData = null;
-      }
-      if (pData && pData.v === 1) {
-        this.resetWorldState();
-        this.keys.clear();
-        this.prologueHasFlashlight = Boolean(pData.hasFlashlight);
-        this.prologueHasRadar = Boolean(pData.hasRadar);
-        this.prologueMap.flashlightPickup.collected = this.prologueHasFlashlight;
-        this.prologueMap.radarPickup.collected = this.prologueHasRadar;
-        this.prologueScene.flashlightPickupMesh.visible = !this.prologueHasFlashlight;
-        this.prologueScene.radarPickupMesh.visible = !this.prologueHasRadar;
-        this.prologueFuelCollected = Boolean(pData.fuelCollected);
-        this.prologueMap.fuelCan.collected = this.prologueFuelCollected;
-        this.prologueScene.fuelCanMesh.visible = !this.prologueFuelCollected && !pData.generatorStarted;
-        this.prologueGeneratorStarted = Boolean(pData.generatorStarted);
-        this.prologueElevatorUnlocked = Boolean(pData.elevatorUnlocked);
-        if (this.prologueGeneratorStarted) {
-          this.prologueMap.setDoorOpen('mag_door', true);
-          this.prologueScene.updateKeypadScreen(this.prologueElevatorUnlocked ? 'OPEN' : '----', this.prologueElevatorUnlocked ? 'unlocked' : 'ready');
-        }
-        if (this.prologueElevatorUnlocked) {
-          this.prologueMap.setDoorOpen('elevator_door', true);
-        }
-        const clueSet = new Set(Array.isArray(pData.cluesFound) ? pData.cluesFound.filter((id): id is string => typeof id === 'string') : []);
-        this.prologueMap.clues.forEach((c) => {
-          if (clueSet.has(c.id)) {
-            c.found = true;
-            const halo = this.prologueScene.clueMeshes.get(c.id)?.getObjectByName('clueHalo');
-            if (halo) halo.visible = false;
-          }
-        });
-        this.prologueScene.refreshClueSheets();
-        const noteSet = new Set(Array.isArray(pData.notesRead) ? pData.notesRead.filter((id): id is string => typeof id === 'string') : []);
-        this.prologueNoteReadIds = noteSet;
-        this.prologueMap.notes.forEach((n) => {
-          if (noteSet.has(n.id)) n.read = true;
-        });
-        const batSet = new Set(Array.isArray(pData.batteriesCollected) ? pData.batteriesCollected.filter((id): id is string => typeof id === 'string') : []);
-        this.prologueMap.batteries.forEach((b) => {
-          if (batSet.has(b.id)) {
-            b.collected = true;
-            const bm = this.prologueScene.batteryMeshes.get(b.id);
-            if (bm) bm.visible = false;
-          }
-        });
-        const tapeSet = new Set(Array.isArray(pData.tapesPlayed) ? pData.tapesPlayed.filter((id): id is string => typeof id === 'string') : []);
-        this.prologueTapesPlayed = 0;
-        this.prologueMap.tapes.forEach((t) => {
-          if (tapeSet.has(t.id)) {
-            t.played = true;
-            this.prologueTapesPlayed++;
-            const rig = this.prologueScene.tapeMeshes.get(t.id);
-            if (rig) {
-              rig.ledMat.color.setHex(0x69b88a);
-              rig.ledMat.emissive.setHex(0x3ba86b);
-            }
-          }
-        });
-        this.enterPrologueGameplay(true);
-        if (typeof pData.playerX === 'number' && Number.isFinite(pData.playerX) && typeof pData.playerZ === 'number' && Number.isFinite(pData.playerZ)) {
-          const safePos = this.prologueMap.resolveSolidOverlap(pData.playerX, pData.playerZ, PLAYER_RADIUS);
-          this.playerX = safePos.x;
-          this.playerZ = safePos.z;
-        }
-        if (typeof pData.yaw === 'number' && Number.isFinite(pData.yaw)) this.yaw = pData.yaw;
-        if (typeof pData.battery === 'number' && Number.isFinite(pData.battery)) this.battery = THREE.MathUtils.clamp(pData.battery, 10, 100);
-        this.camera.position.set(this.playerX, this.prologueMap.origin.y + this.playerEyeY, this.playerZ);
-        this.camera.rotation.order = 'YXZ';
-        this.camera.rotation.set(this.pitch, this.yaw, 0);
-        this.showSubtitle('Завод', 'Загружено сохранение: Пролог (Проходная Завода №13).');
-        this.emitHud();
-        return;
-      }
+    const resolved = resolvePreferredSave(mainRaw, pRaw);
+    if (!resolved) {
       this.startNewGame(false);
       return;
     }
 
+    if (resolved.kind === 'prologue') {
+      const pData = resolved.data;
+      this.resetWorldState();
+      this.keys.clear();
+      this.elapsedSeconds = pData.elapsedSeconds;
+      this.prologueHasFlashlight = pData.hasFlashlight;
+      this.prologueHasRadar = false;
+      this.mapDownloaded = pData.mapDownloaded;
+      this.prologueMap.flashlightPickup.collected = this.prologueHasFlashlight;
+      this.prologueMap.radarPickup.collected = true;
+      this.prologueScene.flashlightPickupMesh.visible = !this.prologueHasFlashlight;
+      this.prologueScene.radarPickupMesh.visible = false;
+      this.prologueFuelCollected = pData.fuelCollected;
+      this.prologueMap.fuelCan.collected = this.prologueFuelCollected;
+      this.prologueScene.fuelCanMesh.visible = !this.prologueFuelCollected && !pData.generatorStarted;
+      this.prologueGeneratorStarted = pData.generatorStarted;
+      this.prologueElevatorUnlocked = pData.elevatorUnlocked;
+      if (this.prologueGeneratorStarted) {
+        this.prologueMap.setDoorOpen('mag_door', true);
+        this.prologueScene.updateKeypadScreen(this.prologueElevatorUnlocked ? 'OPEN' : '----', this.prologueElevatorUnlocked ? 'unlocked' : 'ready');
+      }
+      if (this.prologueElevatorUnlocked) {
+        this.prologueMap.setDoorOpen('elevator_door', true);
+      }
+      const clueSet = new Set(pData.cluesFound);
+      this.prologueMap.clues.forEach((c) => {
+        if (clueSet.has(c.id)) {
+          c.found = true;
+          const halo = this.prologueScene.clueMeshes.get(c.id)?.getObjectByName('clueHalo');
+          if (halo) halo.visible = false;
+        }
+      });
+      this.prologueScene.refreshClueSheets();
+      const noteSet = new Set(pData.notesRead);
+      this.prologueNoteReadIds = noteSet;
+      this.prologueMap.notes.forEach((n) => {
+        if (noteSet.has(n.id)) n.read = true;
+      });
+      const batSet = new Set(pData.batteriesCollected);
+      this.prologueMap.batteries.forEach((b) => {
+        if (batSet.has(b.id)) {
+          b.collected = true;
+          const bm = this.prologueScene.batteryMeshes.get(b.id);
+          if (bm) bm.visible = false;
+        }
+      });
+      const tapeSet = new Set(pData.tapesPlayed);
+      this.prologueTapesPlayed = 0;
+      this.prologueMap.tapes.forEach((t) => {
+        if (tapeSet.has(t.id)) {
+          t.played = true;
+          this.prologueTapesPlayed++;
+          const rig = this.prologueScene.tapeMeshes.get(t.id);
+          if (rig) {
+            rig.ledMat.color.setHex(0x69b88a);
+            rig.ledMat.emissive.setHex(0x3ba86b);
+          }
+        }
+      });
+      this.enterPrologueGameplay(true);
+      this.elapsedSeconds = pData.elapsedSeconds;
+      if (typeof pData.playerX === 'number' && typeof pData.playerZ === 'number') {
+        const safePos = this.prologueMap.resolveSolidOverlap(pData.playerX, pData.playerZ, PLAYER_RADIUS);
+        this.playerX = safePos.x;
+        this.playerZ = safePos.z;
+      }
+      if (typeof pData.yaw === 'number') this.yaw = pData.yaw;
+      if (typeof pData.pitch === 'number') this.pitch = THREE.MathUtils.clamp(pData.pitch, -1.25, 1.25);
+      if (typeof pData.crouching === 'boolean') this.crouching = pData.crouching;
+      if (typeof pData.flashlightOn === 'boolean') {
+        this.flashlightOn = pData.hasFlashlight && pData.flashlightOn;
+      }
+      this.battery = THREE.MathUtils.clamp(pData.battery, 10, 100);
+      this.playerEyeY = this.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
+      this.camera.position.set(this.playerX, this.prologueMap.origin.y + this.playerEyeY, this.playerZ);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      this.showSubtitle('Завод', 'Загружено сохранение: Пролог (Проходная Завода №13).');
+      this.emitHud();
+      return;
+    }
+
+    const data = resolved.data;
     this.resetWorldState();
     this.keys.clear();
     this.factory.setTrenchBreak(1);
-    this.elapsedSeconds = Math.max(0, Number(data.elapsedSeconds) || 0);
-    this.battery = Math.min(100, Math.max(35, Number(data.battery) || 100));
-    if (typeof data.bolts === 'number' && Number.isFinite(data.bolts)) {
-      this.bolts = Math.max(0, Math.min(this.boltsMax, Math.round(data.bolts)));
-    }
-    this.transformTriggered = Boolean(data.transformTriggered);
-    this.powerRestored = Boolean(data.powerRestored);
-    this.blastDoorsOpen = Boolean(data.blastDoorsOpen);
-    this.chaseDone = Boolean(data.chaseDone || data.puzzleEntered);
-    this.puzzleEntered = Boolean(data.puzzleEntered);
-    this.puzzleSolved = Boolean(data.puzzleSolved);
-    this.puzzleGearCollected = Boolean(data.puzzleGearCollected);
-    this.eastUnlocked = Boolean(data.eastUnlocked);
-    this.secretDoorOpen = Boolean(data.secretDoorOpen);
-    this.secretDiskCollected = Boolean(data.secretDiskCollected);
-    this.denisKilled = Boolean(data.denisKilled);
-    this.gateOpen = Boolean(data.gateOpen || data.denisKilled);
-    const rawStage = data.checkpointStage as string | undefined;
+    this.elapsedSeconds = data.elapsedSeconds;
+    this.battery = Math.min(100, Math.max(35, data.battery));
+    this.bolts = Math.max(0, Math.min(this.boltsMax, Math.round(data.bolts)));
+    this.mapDownloaded = data.mapDownloaded;
+    this.transformTriggered = data.transformTriggered;
+    this.powerRestored = data.powerRestored;
+    this.blastDoorsOpen = data.blastDoorsOpen;
+    this.chaseDone = data.chaseDone || data.puzzleEntered;
+    this.puzzleEntered = data.puzzleEntered;
+    this.puzzleSolved = data.puzzleSolved;
+    this.puzzleGearCollected = data.puzzleGearCollected;
+    this.eastUnlocked = data.eastUnlocked;
+    this.secretDoorOpen = data.secretDoorOpen;
+    this.secretDiskCollected = data.secretDiskCollected;
+    this.denisKilled = data.denisKilled;
+    this.gateOpen = data.gateOpen || data.denisKilled;
     this.bossPhase = 0;
-    this.checkpointStage =
-      rawStage === 'boss_phase2' || rawStage === 'east'
-        ? 'east'
-        : rawStage === 'puzzle'
-          ? 'puzzle'
-          : 'west';
+    this.checkpointStage = data.checkpointStage;
+    this.readNoteIds = new Set(data.readNoteIds);
+    this.map.notes.forEach((n) => {
+      n.read = this.readNoteIds.has(n.id);
+    });
 
-    const toStrSet = (v: unknown) =>
-      new Set(Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : []);
-
-    const fuseSet = toStrSet(data.fusesCollected);
+    const fuseSet = new Set(data.fusesCollected);
     this.fusesCollected = 0;
     this.map.fuses.forEach((f) => {
       if (fuseSet.has(f.id)) {
@@ -2071,7 +2050,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const batSet = toStrSet(data.batteriesCollected);
+    const batSet = new Set(data.batteriesCollected);
     this.map.batteries.forEach((b) => {
       if (batSet.has(b.id)) {
         b.collected = true;
@@ -2080,7 +2059,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const boltSet = toStrSet(data.boltsCollected);
+    const boltSet = new Set(data.boltsCollected);
     this.map.bolts.forEach((bp) => {
       if (boltSet.has(bp.id)) {
         bp.collected = true;
@@ -2089,7 +2068,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const tapeSet = toStrSet(data.tapesPlayed);
+    const tapeSet = new Set(data.tapesPlayed);
     this.tapesPlayed = 0;
     this.map.tapes.forEach((tp) => {
       if (tapeSet.has(tp.id)) {
@@ -2103,7 +2082,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const clueSet = toStrSet(data.cluesFound);
+    const clueSet = new Set(data.cluesFound);
     this.cluesFound = 0;
     this.map.puzzleClues.forEach((cl) => {
       if (clueSet.has(cl.id)) {
@@ -2114,12 +2093,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const rawValves = Array.isArray(data.valveValues) ? data.valveValues : [];
-    const valveMap = new Map(
-      rawValves
-        .filter((v): v is { id: string; value: number } => Boolean(v) && typeof v === 'object' && typeof v.id === 'string' && typeof v.value === 'number' && Number.isFinite(v.value))
-        .map((v) => [v.id, v.value]),
-    );
+    const valveMap = new Map(data.valveValues.map((v) => [v.id, v.value]));
     this.map.puzzleValves.forEach((v) => {
       const val = valveMap.get(v.id);
       if (typeof val === 'number' && val >= 1 && val <= 5) {
@@ -2171,37 +2145,9 @@ export class FactoryGameEngine {
       this.map.secretDisk.collected = true;
       this.factory.secretDiskMesh.visible = false;
     }
-    if (data.usedLockerCounts && typeof data.usedLockerCounts === 'object' && !Array.isArray(data.usedLockerCounts)) {
-      const cleanCounts: Record<string, number> = {};
-      for (const [k, v] of Object.entries(data.usedLockerCounts)) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-          cleanCounts[k] = Math.min(999, Math.floor(v));
-        }
-      }
-      this.usedLockerCounts = cleanCounts;
-    }
-    if (data.denisHabits && typeof data.denisHabits === 'object' && !Array.isArray(data.denisHabits)) {
-      const base = createHabitTracker();
-      const raw = data.denisHabits as Record<string, unknown>;
-      const numField = (key: keyof PlayerHabitTracker, min: number, max: number) => {
-        const val = raw[key];
-        return typeof val === 'number' && Number.isFinite(val)
-          ? Math.max(min, Math.min(max, val))
-          : base[key];
-      };
-      this.denisHabits = {
-        lockerHides: numField('lockerHides', 0, 20),
-        sprints: numField('sprints', 0, 25),
-        flashlightSpots: numField('flashlightSpots', 0, 20),
-        doorSlams: numField('doorSlams', 0, 15),
-        steamBlasts: numField('steamBlasts', 0, 12),
-        boltThrows: numField('boltThrows', 0, 25),
-        lastBoltTime: numField('lastBoltTime', -999, 1e9),
-        recentBoltCount: numField('recentBoltCount', 0, 6),
-      };
-    }
-    const closedDoorSet = toStrSet(data.closedCompartmentDoors);
+    this.usedLockerCounts = { ...data.usedLockerCounts };
+    this.denisHabits = { ...data.denisHabits };
+    const closedDoorSet = new Set(data.closedCompartmentDoors);
     this.map.compartmentDoors.forEach((cd) => {
       const shouldBeOpen = !closedDoorSet.has(cd.id);
       this.map.setCompartmentDoorOpen(cd.id, shouldBeOpen, false);
@@ -2221,7 +2167,7 @@ export class FactoryGameEngine {
       d.beaconMat.emissive.setHex(def?.open ? 0x52eb94 : 0xe62d22);
     });
 
-    const relaySet = toStrSet(data.relaysActive);
+    const relaySet = new Set(data.relaysActive);
     this.relaysActive = 0;
     this.map.relays.forEach((rel) => {
       if (relaySet.has(rel.id)) {
@@ -2235,7 +2181,7 @@ export class FactoryGameEngine {
       }
     });
 
-    const tpSet = toStrSet(data.trapPartsCollected);
+    const tpSet = new Set(data.trapPartsCollected);
     this.trapPartsCollected = 0;
     this.map.trapParts.forEach((tp) => {
       if (tpSet.has(tp.id)) {
@@ -2341,6 +2287,27 @@ export class FactoryGameEngine {
       this.showSubtitle('Завод', 'Смена продолжена: Южная проходная.');
     }
 
+    // Restore exact player position & camera for non-finale saves
+    const allowExactPos = !this.denisKilled && this.checkpointStage !== 'east';
+    if (allowExactPos && typeof data.playerX === 'number' && typeof data.playerZ === 'number') {
+      this.playerX = data.playerX;
+      this.playerZ = data.playerZ;
+    }
+    if (allowExactPos && typeof data.yaw === 'number') this.yaw = data.yaw;
+    if (typeof data.pitch === 'number') this.pitch = THREE.MathUtils.clamp(data.pitch, -1.25, 1.25);
+    if (typeof data.crouching === 'boolean') this.crouching = data.crouching;
+    if (typeof data.flashlightOn === 'boolean') this.flashlightOn = data.flashlightOn;
+    if (!this.denisKilled && this.checkpointStage !== 'east' && !this.puzzleEntered) {
+      if (typeof data.denisX === 'number' && typeof data.denisZ === 'number') {
+        const safeDenis = this.map.resolveSolidOverlap(data.denisX, data.denisZ, 0.55);
+        this.denisX = safeDenis.x;
+        this.denisZ = safeDenis.z;
+      }
+      if (typeof data.denisYaw === 'number') this.denisYaw = data.denisYaw;
+      if (typeof data.denisSuspicion === 'number') this.denisSuspicion = data.denisSuspicion;
+      if (data.denisState && data.denisState !== 'vent') this.denisState = data.denisState;
+    }
+
     // Prevent softlock if an older save placed the player inside the chase tunnel before power was restored
     if (
       !this.powerRestored &&
@@ -2355,9 +2322,26 @@ export class FactoryGameEngine {
     const fixedSpawn = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
     this.playerX = fixedSpawn.x;
     this.playerZ = fixedSpawn.z;
+    this.playerEyeY = this.crouching ? PLAYER_EYE_CROUCH : PLAYER_EYE_STAND;
     this.denisPath = [];
     this.denis.root.position.set(this.denisX, 0, this.denisZ);
+    this.denis.root.rotation.y = this.denisYaw;
+    this.prologueScene.root.visible = false;
+    this.prologueScene.shaftGroup.visible = false;
+    this.factory.root.visible = true;
+    if (this.chaseRig) this.chaseRig.root.visible = true;
+    this.denis.root.visible = !this.denisKilled;
+    this.playerBody.fuelCanGroup.visible = false;
+    this.phoneOpen = false;
+    this.mapExpanded = false;
+    this.cullFactoryProps(this.playerX, this.playerZ);
+    this.cullAccum = 0;
+    this.shadowRedrawAccum = 0;
+    this.camera.position.set(this.playerX, this.playerEyeY, this.playerZ);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
     this.phase = 'playing';
+    this.pausedFromPhase = 'playing';
     this.requestPointerLockSafe();
     this.emitHud();
   }
@@ -2374,7 +2358,9 @@ export class FactoryGameEngine {
       this.prologueScene.root.visible = false;
       this.factory.setTrenchBreak(1);
       this.flashlightOn = true;
-      this.radarEquipped = !this.getChallenges().noRadar;
+      this.radarEquipped = false;
+      this.mapDownloaded = true;
+      this.phoneOpen = false;
       this.playerBody.fuelCanGroup.visible = false;
       this.requestPointerLockSafe();
     } else if (withCutscene) {
@@ -2423,6 +2409,9 @@ export class FactoryGameEngine {
     this.prologueSilhouetteTimer = 0;
     this.prologueHasFlashlight = false;
     this.prologueHasRadar = false;
+    this.phoneOpen = false;
+    this.mapDownloaded = false;
+    this.phoneDownloadFlash = 0;
     this.prologueFlPickupAnim = 0;
     this.prologueRadarPickupAnim = 0;
     this.prologueTensionTimer = 18;
@@ -2445,7 +2434,7 @@ export class FactoryGameEngine {
     });
     this.prologueScene.fuelCanMesh.visible = true;
     this.prologueScene.flashlightPickupMesh.visible = true;
-    this.prologueScene.radarPickupMesh.visible = true;
+    this.prologueScene.radarPickupMesh.visible = false;
     this.prologueScene.setOuterDoorClose(1);
     this.prologueScene.shaftGroup.visible = false;
     this.prologueScene.elevDoorRig.openProgress = 0;
@@ -2478,12 +2467,14 @@ export class FactoryGameEngine {
     if (!fromSave) {
       this.prologueHasFlashlight = false;
       this.prologueHasRadar = false;
+      this.mapDownloaded = false;
+      this.phoneOpen = false;
       this.flashlightOn = false;
       this.radarEquipped = false;
       this.battery = 100;
     } else {
       this.flashlightOn = this.prologueHasFlashlight;
-      this.radarEquipped = this.prologueHasRadar && !this.getChallenges().noRadar;
+      this.radarEquipped = false;
     }
     this.flashlightBounce.intensity = this.flashlightOn ? 3.1 : 0.12;
     this.stamina = 100;
@@ -2534,12 +2525,13 @@ export class FactoryGameEngine {
     if (this.chaseRig) this.chaseRig.root.visible = true;
     this.factory.setTrenchBreak(1);
     this.factory.emberParticles.visible = true;
-    // Guarantee player enters Main Hall with core gear ready
+    // Guarantee player enters Main Hall with core gear ready (preserve downloaded map state)
     this.prologueHasFlashlight = true;
-    this.prologueHasRadar = true;
+    this.prologueHasRadar = false;
+    this.phoneOpen = false;
     this.flashlightOn = true;
     this.battery = Math.max(this.battery, 65);
-    this.radarEquipped = !this.getChallenges().noRadar;
+    this.radarEquipped = false;
     try {
       localStorage.removeItem(FactoryGameEngine.PROLOGUE_SAVE_KEY);
     } catch {
@@ -2655,8 +2647,15 @@ export class FactoryGameEngine {
     if (!this.prologueHasFlashlight) {
       check('flashlight_pickup', 'flashlight_pickup', this.prologueMap.flashlightPickup.x, this.prologueMap.flashlightPickup.z, '[E] Взять советский фонарь', 2.7);
     }
-    if (!this.prologueHasRadar) {
-      check('radar_pickup', 'radar_pickup', this.prologueMap.radarPickup.x, this.prologueMap.radarPickup.z, '[E] Взять локатор «МД-13»', 2.7);
+    if (!this.mapDownloaded) {
+      const archivePc = this.prologueMap.props.find((p) => p.id === 'p_a_crt');
+      const dispatchPc = this.prologueMap.props.find((p) => p.id === 'p_d_crt1');
+      if (archivePc) {
+        check('map_terminal', 'p_a_crt', archivePc.x, archivePc.z, '[E] Скачать схему завода на телефон', 2.9);
+      }
+      if (dispatchPc) {
+        check('map_terminal', 'p_d_crt1', dispatchPc.x, dispatchPc.z, '[E] Скачать схему завода на телефон', 2.9);
+      }
     }
     if (!this.prologueFuelCollected) {
       check('fuel', 'fuel_can', this.prologueMap.fuelCan.x, this.prologueMap.fuelCan.z, '[E] Взять канистру топлива АИ-92', 2.7);
@@ -2709,6 +2708,7 @@ export class FactoryGameEngine {
       const wasNew = !c.found;
       c.found = true;
       this.prologueNoteReadIds.add(c.id);
+      this.phoneOpen = false;
       this.activeNote = {
         id: c.id,
         x: c.x,
@@ -2760,21 +2760,13 @@ export class FactoryGameEngine {
       return;
     }
 
-    if (target.kind === 'radar_pickup') {
-      this.prologueHasRadar = true;
-      this.prologueMap.radarPickup.collected = true;
-      this.prologueScene.radarPickupMesh.visible = false;
-      this.radarEquipped = !this.getChallenges().noRadar;
-      this.prologueRadarPickupAnim = 1.0;
-      this.camShake = Math.max(this.camShake, 0.045);
+    if (target.kind === 'map_terminal') {
+      this.mapDownloaded = true;
+      this.phoneDownloadFlash = 1.0;
+      this.phoneOpen = true;
       this.audio.playEquipmentPickup('radar');
       this.savePrologueProgress();
-      this.showSubtitle(
-        'Завод',
-        this.getChallenges().noRadar
-          ? 'Найден локатор «МД-13», но он отключён правилами челленджа.'
-          : 'Найден локатор «МД-13»! [R] — достать/убрать. Под полом слабый сигнал из шахты...',
-      );
+      this.showSubtitle('Завод', 'Схема Завода №13 загружена на телефон. Нажмите [M], чтобы приблизить или убрать.');
       this.emitHud();
       return;
     }
@@ -2784,6 +2776,7 @@ export class FactoryGameEngine {
       if (!n) return;
       n.read = true;
       this.prologueNoteReadIds.add(n.id);
+      this.phoneOpen = false;
       this.activeNote = n;
       this.keys.clear();
       this.isDraggingLook = false;
@@ -2873,6 +2866,7 @@ export class FactoryGameEngine {
         this.showSubtitle('Завод', 'Терминал «КП-13» обесточен! Запусти генератор в Электрощитовой на западе.');
         return;
       }
+      this.phoneOpen = false;
       this.prologueKeypadOpen = true;
       this.prologueKeypadInput = '';
       this.prologueKeypadError = false;
@@ -3170,6 +3164,7 @@ export class FactoryGameEngine {
     this.flashlightOn = true;
     this.activeNote = null;
     this.mapExpanded = false;
+    this.phoneOpen = false;
     this.subtitle = null;
     this.subtitleTimer = 0;
     this.camShake = 0;
@@ -3450,6 +3445,7 @@ export class FactoryGameEngine {
     }
     this.pausedFromPhase = this.phase;
     this.prologueKeypadOpen = false;
+    this.phoneOpen = false;
     this.phase = 'paused';
     this.keys.clear();
     this.holdingBreath = false;
@@ -3503,24 +3499,25 @@ export class FactoryGameEngine {
   }
 
   public toggleMapExpanded() {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'prologue') return;
+    if (this.activeNote || this.prologueKeypadOpen || this.hidingLocker) return;
     if (this.cctvActive) {
       this.cctvActive = false;
       this.cctvDenisVisible = false;
       this.cctvScareTimer = 0;
       this.cullFactoryProps(this.playerX, this.playerZ);
     }
-    this.mapExpanded = !this.mapExpanded;
-    if (this.mapExpanded) {
-      this.keys.clear();
-      this.isDraggingLook = false;
-      this.playerMoveSpeed = 0;
-      this.audio.stopPlayerFootsteps();
-      this.exitPointerLockSafe();
-    } else if (!this.activeNote) {
-      this.requestPointerLockSafe();
-    }
+    this.mapExpanded = false;
+    this.phoneOpen = !this.phoneOpen;
     this.audio.playFlashlightClick();
+    if (this.phoneOpen && !this.mapDownloaded) {
+      this.showSubtitle(
+        'Завод',
+        this.phase === 'prologue'
+          ? 'Схема не загружена — найдите терминал в Архиве или Диспетчерской.'
+          : 'Схема не загружена — скачайте её с терминала у пульта видеонаблюдения.',
+      );
+    }
     this.emitHud();
   }
 
@@ -3625,7 +3622,7 @@ export class FactoryGameEngine {
     this.audio.setVolume(next.volume);
     this.audio.setAmbienceVolume(next.ambienceVolume);
     this.audio.setVoiceEnabled(next.voiceEnabled);
-    this.audio.setRadarPingEnabled(next.radarPingEnabled);
+    this.audio.setRadarPingEnabled(false);
     this.audio.setHeartbeatEnabled(next.heartbeatEnabled);
 
     if (this.devMode && this.devFullbright) {
@@ -3832,11 +3829,7 @@ export class FactoryGameEngine {
 
     if (this.cctvActive) {
       if (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') {
-        if (this.mapExpanded && e.code !== 'KeyE') {
-          this.toggleMapExpanded();
-        } else {
-          this.exitCctv();
-        }
+        this.exitCctv();
       } else if (e.code === 'KeyM' && !e.repeat) {
         this.toggleMapExpanded();
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
@@ -3848,7 +3841,7 @@ export class FactoryGameEngine {
     }
 
     if (e.code === 'Escape' || e.code === 'KeyP') {
-      if (this.mapExpanded) {
+      if (this.phoneOpen && e.code === 'Escape') {
         this.toggleMapExpanded();
         return;
       }
@@ -3870,15 +3863,8 @@ export class FactoryGameEngine {
       if (this.activeNote) return;
       if (e.code === 'KeyF' && !e.repeat) {
         this.toggleFlashlight();
-      } else if (e.code === 'KeyR' && !e.repeat) {
-        if (!this.prologueHasRadar) {
-          this.showSubtitle('Завод', 'Локатор «МД-13» ещё не найден — проверь стол в КПП охраны.');
-        } else if (this.getChallenges().noRadar) {
-          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
-        } else {
-          this.radarEquipped = !this.radarEquipped;
-          this.audio.playFlashlightClick();
-        }
+      } else if (e.code === 'KeyM' && !e.repeat) {
+        this.toggleMapExpanded();
       } else if (e.code === 'KeyC' && this.settings.crouchMode === 'toggle' && !e.repeat) {
         this.crouching = !this.crouching;
         if (this.crouching) this.sprintToggled = false;
@@ -3918,24 +3904,6 @@ export class FactoryGameEngine {
       if (!this.hidingLocker && this.settings.sprintMode === 'toggle' && !e.repeat) {
         this.sprintToggled = !this.sprintToggled;
         if (this.sprintToggled) this.crouching = false;
-      }
-    } else if (e.code === 'KeyR') {
-      if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
-        if (this.getChallenges().noRadar) {
-          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
-          return;
-        }
-        this.radarEquipped = !this.radarEquipped;
-        if (this.radarEquipped) this.lastRadarBlipsTime = -1;
-        this.audio.playFlashlightClick();
-      }
-    } else if (e.code === 'KeyT') {
-      if (!e.repeat && !this.hidingLocker && !this.mapExpanded) {
-        if (this.getChallenges().noRadar) {
-          this.showSubtitle('Завод', 'Челлендж «Без радара»: локатор МД-13 отключён.');
-          return;
-        }
-        this.toggleRadarTargetMode();
       }
     } else if (e.code === 'KeyQ') {
       this.throwBolt();
@@ -4323,7 +4291,12 @@ export class FactoryGameEngine {
       }
     }
     if (canReach(this.factory.cctvConsole.x, this.factory.cctvConsole.z, 3.6)) {
-      return { kind: 'cctv_console', prompt: '[E] Открыть пульт камер видеонаблюдения' };
+      return {
+        kind: 'cctv_console',
+        prompt: this.mapDownloaded
+          ? '[E] Открыть пульт камер видеонаблюдения'
+          : '[E] Скачать схему завода и открыть камеры',
+      };
     }
     const chaseEntry = this.map.blastDoors.find((d) => d.id === 'door_chase_entry');
     if (
@@ -4751,6 +4724,14 @@ export class FactoryGameEngine {
     }
 
     if (target.kind === 'cctv_console') {
+      if (!this.mapDownloaded) {
+        this.mapDownloaded = true;
+        this.phoneDownloadFlash = 1.0;
+        this.audio.playEquipmentPickup('radar');
+        this.saveProgress();
+        this.showSubtitle('Завод', 'Схема Завода №13 загружена на телефон [M]. Открыт пульт видеонаблюдения.');
+      }
+      this.phoneOpen = false;
       this.cctvActive = true;
       this.cctvDenisVisible = false;
       this.cctvScareTimer = 0;
@@ -4798,6 +4779,7 @@ export class FactoryGameEngine {
             echo: 0.0,
           });
         }
+        this.phoneOpen = false;
         this.activeNote = n;
         this.keys.clear();
         this.isDraggingLook = false;
@@ -5788,14 +5770,18 @@ export class FactoryGameEngine {
           const adaptedChance = Math.min(0.95, esc.lockerCheckChance + adapt.lockerCheckBonus);
           const adaptedRipThreshold = Math.max(1, esc.ripOpenUsesThreshold + adapt.ripOpenThresholdDelta);
           if (uses > 0 || nearbyLocker.id === this.lastLockerUsedId || Math.random() < adaptedChance) {
-            this.lockerKnockCooldown = 8.8;
-            const prox = Math.max(0, 1 - distToPlayer / 28);
-            if (prox > 0.06) {
-              this.audio.playLockerKnock(prox, this.getSpatialAudioHints(nearbyLocker.x, nearbyLocker.z));
-              if (distToPlayer < 10) this.camShake = Math.max(this.camShake, 0.08 * prox);
+            this.lockerKnockCooldown = Math.max(5.5, 8.8 - adapt.aggressionTier * 0.9);
+            const prox = Math.max(0, 1 - distToPlayer / 30);
+            if (prox > 0.05) {
+              const adaptedVol = Math.min(1, prox * (1 + Math.min(0.45, uses * 0.16)));
+              this.audio.playLockerKnock(adaptedVol, this.getSpatialAudioHints(nearbyLocker.x, nearbyLocker.z));
+              if (distToPlayer < 13) this.camShake = Math.max(this.camShake, (uses >= 2 ? 0.15 : 0.09) * prox);
+              if (this.hidingLocker?.id === nearbyLocker.id) {
+                this.denisDanger = Math.max(this.denisDanger, uses >= 2 ? 0.92 : 0.72);
+              }
             }
-            if (uses >= 1 && this.denisLineCooldown <= 0) {
-              this.denisLineCooldown = 8.5;
+            if ((uses >= 1 || this.denisHabits.lockerHides >= 2) && this.denisLineCooldown <= 0) {
+              this.denisLineCooldown = 7.2;
               this.showSubtitle(
                 this.getDenisSpeaker(),
                 DENIS_LOCKER_MEMORY_LINES[Math.floor(Math.random() * DENIS_LOCKER_MEMORY_LINES.length)],
@@ -5811,6 +5797,7 @@ export class FactoryGameEngine {
               if (rig) rig.targetOpen = 1;
               this.hidingLocker = null;
               this.audio.playDoorSlam();
+              this.camShake = Math.max(this.camShake, 0.28);
               this.denisState = 'hunt';
               this.denisTargetX = this.playerX;
               this.denisTargetZ = this.playerZ;
@@ -5871,6 +5858,7 @@ export class FactoryGameEngine {
     this.cctvDenisVisible = false;
     this.cctvScareTimer = 0;
     this.mapExpanded = false;
+    this.phoneOpen = false;
     this.phase = 'jumpscare';
     this.denisState = 'caught';
     this.denisLunge = 1;
@@ -6016,9 +6004,6 @@ export class FactoryGameEngine {
       out.push({ id: 'survivor', title: 'Свободный слесарь', detail: 'Вырвался через Южную проходную' });
     }
     const ch = this.getChallenges();
-    if (ch.noRadar) {
-      out.push({ id: 'ch_no_radar', title: 'Вслепую', detail: 'Пройдено без радара МД-13' });
-    }
     if (ch.ironman) {
       out.push({ id: 'ch_ironman', title: 'Одна жизнь', detail: 'Пройдено без сохранений и чекпоинтов' });
     }
@@ -6561,17 +6546,10 @@ export class FactoryGameEngine {
     const throwProgress = this.throwAnimActive
       ? Math.min(1, this.throwAnimTime / this.throwAnimDuration)
       : 0;
-    const showHandheldRadar = this.radarEquipped && !this.mapExpanded && !this.getChallenges().noRadar;
-    if (showHandheldRadar && this.phase === 'playing') {
-      if (
-        this.lastRadarBlipsTime < 0 ||
-        this.simTime < this.lastRadarBlipsTime ||
-        this.simTime - this.lastRadarBlipsTime >= 0.08
-      ) {
-        this.lastRadarBlipsTime = this.simTime;
-        this.cachedRadarBlips = this.buildRadarBlips();
-      }
-    }
+    const showPhoneInHand = this.phoneOpen && !this.activeNote && !this.hidingLocker;
+    const phoneState = showPhoneInHand || this.phoneDownloadFlash > 0
+      ? this.buildPhoneScreenState(dt)
+      : undefined;
     this.playerBody.update(
       this.simTime,
       this.playerX,
@@ -6585,16 +6563,22 @@ export class FactoryGameEngine {
       !this.hidingLocker && this.phase === 'playing',
       this.headBobPhase,
       {
-        blips: this.phase === 'playing' && showHandheldRadar ? this.cachedRadarBlips : this.emptyBlips,
-        sweepAngle: this.radarSweepAngle,
-        danger: this.denisDanger,
-        denisDist: this.denisKilled ? 999 : Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ),
+        blips: this.emptyBlips,
+        sweepAngle: 0,
+        danger: 0,
+        denisDist: 999,
         powerRestored: this.powerRestored,
-        denisOnly: this.radarTargetMode === 'denis',
+        denisOnly: false,
       },
-      showHandheldRadar,
+      false,
       throwProgress,
       dt,
+      false,
+      0,
+      0,
+      0,
+      showPhoneInHand,
+      phoneState,
     );
 
     this.camera.updateMatrixWorld();
@@ -7525,86 +7509,7 @@ export class FactoryGameEngine {
   }
 
   private buildRadarBlips(): RadarBlip[] {
-    const blips: RadarBlip[] = [];
-    const maxRange = 46;
-    const cosY = Math.cos(this.yaw);
-    const sinY = Math.sin(this.yaw);
-
-    const project = (wx: number, wz: number, kind: RadarBlip['kind'], strength: number) => {
-      const dx = wx - this.playerX;
-      const dz = wz - this.playerZ;
-      const d = Math.hypot(dx, dz);
-      const clampedD = Math.min(maxRange, d);
-      const scale = d > 0.01 ? clampedD / (maxRange * d) : 0;
-      const lx = (dx * cosY - dz * sinY) * scale;
-      const lz = (dx * sinY + dz * cosY) * scale;
-      blips.push({ relX: lx, relZ: lz, strength, kind });
-    };
-
-    // Radar tracks Denis accurately on foot, and drops direct lock while he crawls inside overhead vents!
-    const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
-    if (!this.denisKilled && this.denisState !== 'vent') {
-      project(this.denisX, this.denisZ, 'denis', Math.max(0.45, 1 - denisDist / 90));
-    }
-
-    if (this.radarTargetMode === 'denis') {
-      return blips;
-    }
-
-    if (!this.powerRestored) {
-      for (const f of this.map.fuses) {
-        if (!f.collected) project(f.x, f.z, 'fuse', 0.85);
-      }
-      for (const tp of this.map.tapes) {
-        if (!tp.played) project(tp.x, tp.z, 'tape', 0.68);
-      }
-      if (this.fusesCollected >= this.map.fuses.length) {
-        project(this.map.breaker.x, this.map.breaker.z, 'breaker', 1);
-      }
-    } else if (!this.puzzleEntered) {
-      project(CHASE_DOOR_X, CHASE_CENTER_Z, 'puzzle_mech', 1);
-    } else if (!this.eastUnlocked) {
-      if (!this.puzzleSolved) {
-        for (const cl of this.map.puzzleClues) {
-          if (!cl.found) project(cl.x, cl.z, 'code_plaque', 0.85);
-        }
-        for (const v of this.map.puzzleValves) {
-          project(v.x, v.z, 'puzzle_valve', 0.9);
-        }
-        project(this.map.puzzleConfirm.x, this.map.puzzleConfirm.z, 'puzzle_mech', 0.95);
-      } else if (!this.puzzleGearCollected) {
-        project(this.map.puzzleGear.x, this.map.puzzleGear.z, 'puzzle_gear', 1);
-      } else {
-        project(this.map.puzzleMechanism.x, this.map.puzzleMechanism.z, 'puzzle_mech', 1);
-      }
-      if (this.secretDoorOpen && !this.secretDiskCollected) {
-        project(this.map.secretDisk.x, this.map.secretDisk.z, 'secret_disk', 0.94);
-      }
-    } else if (!this.denisKilled) {
-      if (this.secretDoorOpen && !this.secretDiskCollected) {
-        project(this.map.secretDisk.x, this.map.secretDisk.z, 'secret_disk', 0.88);
-      }
-      if (this.relaysActive < this.map.relays.length) {
-        for (const rel of this.map.relays) {
-          if (!rel.active) project(rel.x, rel.z, 'relay', 0.96);
-        }
-      } else if (!this.trapArmed) {
-        for (const tp of this.map.trapParts) {
-          if (!tp.collected) project(tp.x, tp.z, 'trap_part', 0.92);
-        }
-        if (this.trapPartsCollected >= this.map.trapParts.length) {
-          project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 1);
-        }
-      } else {
-        project(this.map.press.x, this.map.press.z, 'kill_zone', 1);
-      }
-    } else {
-      project(this.map.descentTarget.x, this.map.descentTarget.z, 'descent', 1);
-      project(this.map.gate.x, this.map.gate.z, 'exit', 0.96);
-      project(this.map.pressConsole.x, this.map.pressConsole.z, 'press_console', 0.9);
-    }
-
-    return blips;
+    return this.emptyBlips;
   }
 
   private getCurrentObjectiveTarget(): { x: number; y: number; z: number; label: string; color: string } {
@@ -7795,10 +7700,9 @@ export class FactoryGameEngine {
     const interact =
       this.phase === 'prologue' && !this.activeNote && !this.prologueKeypadOpen
         ? this.findPrologueInteractable()
-        : this.phase === 'playing' && !this.activeNote && !this.mapExpanded
+        : this.phase === 'playing' && !this.activeNote
         ? this.findNearestInteractable()
         : null;
-    const showMap = (this.radarMode === 'map' || this.mapExpanded) && this.phase === 'playing';
     const tgt = this.phase === 'playing' ? this.getCurrentObjectiveTarget() : null;
     const objectiveDistance = tgt ? Math.round(Math.hypot(tgt.x - this.playerX, tgt.z - this.playerZ)) : null;
 
@@ -7895,141 +7799,12 @@ export class FactoryGameEngine {
           : null,
       radarMode: this.radarMode,
       radarTargetMode: this.radarTargetMode,
-      mapExpanded: this.mapExpanded,
+      mapExpanded: false,
+      phoneOpen: this.phoneOpen,
+      mapDownloaded: this.mapDownloaded,
       radarBlips: this.emptyBlips,
-      radarSweepAngle: this.radarSweepAngle,
-      mapData: showMap && tgt
-        ? {
-            playerX: this.playerX,
-            playerZ: this.playerZ,
-            playerYaw: this.yaw,
-            denisX: this.denisX,
-            denisZ: this.denisZ,
-            denisYaw: this.denisYaw,
-            denisForm: this.denisForm,
-            denisState: this.denisState,
-            denisVisible: !this.denisKilled && this.denisState !== 'vent',
-            denisInVent: this.denisState === 'vent',
-            denisKilled: this.denisKilled,
-            denisTrail: this.denisTrail.slice(-20),
-            powerRestored: this.powerRestored,
-            blastDoorsOpen: this.blastDoorsOpen,
-            puzzleEntered: this.puzzleEntered,
-            puzzleSolved: this.puzzleSolved,
-            puzzleGearCollected: this.puzzleGearCollected,
-            eastUnlocked: this.eastUnlocked,
-            trapArmed: this.trapArmed,
-            bossPhase: this.bossPhase,
-            fuses: this.map.fuses.map((f) => ({
-              x: f.x,
-              z: f.z,
-              code: f.code,
-              zoneName: f.zoneName,
-              collected: f.collected,
-            })),
-            trapParts: this.map.trapParts.map((tp) => ({
-              x: tp.x,
-              z: tp.z,
-              code: tp.code,
-              zoneName: tp.zoneName,
-              collected: tp.collected,
-            })),
-            relays: this.map.relays.map((r) => ({
-              x: r.x,
-              z: r.z,
-              code: r.code,
-              zoneName: r.zoneName,
-              active: r.active,
-            })),
-            batteries: this.map.batteries.map((b) => ({ x: b.x, z: b.z, collected: b.collected })),
-            tapes: this.map.tapes.map((tp) => ({ x: tp.x, z: tp.z, played: tp.played })),
-            notes: this.map.notes.map((n) => ({ x: n.x, z: n.z, read: this.readNoteIds.has(n.id) })),
-            steamValves: this.factory.steamValves.map((v) => ({
-              x: v.x,
-              z: v.z,
-              cooldown: v.cooldown,
-              dirX: v.dirX,
-              dirZ: v.dirZ,
-              active: v.burstTimer > 0,
-            })),
-            puzzleValves: this.map.puzzleValves.map((pv) => ({
-              x: pv.x,
-              z: pv.z,
-              value: pv.value,
-              couplesTo: pv.couplesTo,
-            })),
-            puzzleClues: this.map.puzzleClues.map((pc) => ({
-              x: pc.x,
-              z: pc.z,
-              valveRoman: pc.valveRoman,
-              found: pc.found,
-              label: pc.found ? pc.label : undefined,
-              formula: pc.found ? pc.formula : undefined,
-            })),
-            puzzleGear: {
-              x: this.map.puzzleGear.x,
-              z: this.map.puzzleGear.z,
-              collected: this.map.puzzleGear.collected,
-            },
-            puzzleMech: {
-              x: this.map.puzzleMechanism.x,
-              z: this.map.puzzleMechanism.z,
-            },
-            secretDoorOpen: this.secretDoorOpen,
-            secretDiskCollected: this.secretDiskCollected,
-            secretSwitch: {
-              x: this.map.secretSwitch.x,
-              z: this.map.secretSwitch.z,
-              activated: this.secretDoorOpen,
-            },
-            secretDisk: {
-              x: this.map.secretDisk.x,
-              z: this.map.secretDisk.z,
-              collected: this.secretDiskCollected,
-            },
-            lockers: this.map.lockers.map((l) => ({ x: l.x, z: l.z })),
-            blastDoors: this.map.blastDoors.map((d) => ({
-              x: d.x,
-              z: d.z,
-              width: d.width,
-              depth: d.depth,
-              open: d.open,
-              axis: d.axis,
-            })),
-            compartmentDoors: this.map.compartmentDoors.map((d) => ({
-              x: d.x,
-              z: d.z,
-              width: d.width,
-              depth: d.depth,
-              open: d.open,
-              axis: d.axis,
-            })),
-            cctvCameras: this.factory.cctvCameras,
-            cctvConsole: this.factory.cctvConsole,
-            routeCells: (() => {
-              const pc = this.map.worldToCell(this.playerX, this.playerZ);
-              const key = `${pc.cx},${pc.cz}|${Math.round(tgt.x)},${Math.round(tgt.z)}`;
-              if (key !== this.cachedRouteKey) {
-                this.cachedRouteKey = key;
-                this.cachedRouteCells = this.map.findPath(this.playerX, this.playerZ, tgt.x, tgt.z);
-              }
-              return this.cachedRouteCells;
-            })(),
-            craneX: this.factory.craneTrolley.position.x,
-            craneZ: this.factory.craneTrolley.position.z,
-            breakerX: this.map.breaker.x,
-            breakerZ: this.map.breaker.z,
-            pressX: this.map.press.x,
-            pressZ: this.map.press.z,
-            pressConsoleX: this.map.pressConsole.x,
-            pressConsoleZ: this.map.pressConsole.z,
-            gateX: this.map.gate.x,
-            gateZ: this.map.gate.z,
-            descentX: this.map.descentTarget.x,
-            descentZ: this.map.descentTarget.z,
-            simTime: this.simTime,
-          }
-        : null,
+      radarSweepAngle: 0,
+      mapData: null,
       waypoint: null,
       pointerLocked: this.pointerLocked,
       objectiveText: isPrologue ? this.getPrologueObjectiveText() : this.getObjectiveText(),
@@ -8082,7 +7857,8 @@ export class FactoryGameEngine {
               ? 'ТОПЛИВО В РУКАХ'
               : 'НЕТ ПИТАНИЯ',
             hasFlashlight: this.prologueHasFlashlight,
-            hasRadar: this.prologueHasRadar,
+            hasRadar: false,
+            mapDownloaded: this.mapDownloaded,
           }
         : undefined,
       devCoords: this.devMode
@@ -8094,6 +7870,211 @@ export class FactoryGameEngine {
         : undefined,
       devZones: this.devMode ? this.getDevZones() : undefined,
     });
+  }
+
+  private getFactoryPhoneGrid(): PhoneMapGrid {
+    if (!this.cachedFactoryPhoneGrid) {
+      this.cachedFactoryPhoneGrid = {
+        width: this.map.width,
+        height: this.map.height,
+        cellSize: this.map.cellSize,
+        originX: (this.map.minCx - 0.5) * this.map.cellSize,
+        originZ: (this.map.minCz - 0.5) * this.map.cellSize,
+        walls: this.map.walls,
+        zones: this.map.zones,
+      };
+    }
+    return this.cachedFactoryPhoneGrid;
+  }
+
+  private getProloguePhoneGrid(): PhoneMapGrid | null {
+    if (!this.prologueMap) return null;
+    if (!this.cachedProloguePhoneGrid) {
+      this.cachedProloguePhoneGrid = {
+        width: this.prologueMap.width,
+        height: this.prologueMap.height,
+        cellSize: this.prologueMap.cellSize,
+        originX: this.prologueMap.origin.x,
+        originZ: this.prologueMap.origin.z,
+        walls: this.prologueMap.walls,
+        zones: this.prologueMap.zones,
+      };
+    }
+    return this.cachedProloguePhoneGrid;
+  }
+
+  private buildPhoneScreenState(dt: number): PhoneScreenState {
+    if (this.phoneDownloadFlash > 0) {
+      this.phoneDownloadFlash = Math.max(0, this.phoneDownloadFlash - dt * 1.4);
+    }
+    const isPrologue = this.phase === 'prologue';
+    const zoneId = isPrologue
+      ? this.prologueMap.getZoneAt(this.playerX, this.playerZ)
+      : this.map.getZoneAt(this.playerX, this.playerZ);
+    const zoneName = ZONE_LABELS[zoneId] ?? this.map.getZoneLabel(zoneId);
+
+    if (isPrologue) {
+      const prologueHints: PhoneHintMarker[] = [];
+      if (!this.mapDownloaded) {
+        const archivePc = this.prologueMap.props.find((p) => p.id === 'p_a_crt');
+        const dispatchPc = this.prologueMap.props.find((p) => p.id === 'p_d_crt1');
+        if (archivePc) prologueHints.push({ x: archivePc.x, z: archivePc.z, kind: 'terminal', label: 'ПК' });
+        if (dispatchPc) prologueHints.push({ x: dispatchPc.x, z: dispatchPc.z, kind: 'terminal', label: 'ПК' });
+      } else {
+        if (!this.prologueFuelCollected) {
+          prologueHints.push({ x: this.prologueMap.fuelCan.x, z: this.prologueMap.fuelCan.z, kind: 'objective', label: 'АИ-92' });
+        } else if (!this.prologueGeneratorStarted) {
+          prologueHints.push({ x: this.prologueMap.generator.x, z: this.prologueMap.generator.z, kind: 'objective', label: 'ГЕН.' });
+        }
+        this.prologueMap.clues.forEach((c) => {
+          if (!c.found) prologueHints.push({ x: c.x, z: c.z, kind: 'clue' });
+        });
+        if (this.prologueGeneratorStarted && !this.prologueElevatorUnlocked) {
+          prologueHints.push({ x: this.prologueMap.keypad.x, z: this.prologueMap.keypad.z, kind: 'terminal', label: 'КП-13' });
+        }
+        if (this.prologueElevatorUnlocked) {
+          prologueHints.push({ x: this.prologueMap.elevatorCenter.x, z: this.prologueMap.elevatorCenter.z, kind: 'exit', label: 'ЛИФТ' });
+        }
+      }
+      return {
+        phase: 'prologue',
+        zoneName,
+        elapsedSeconds: this.elapsedSeconds,
+        battery: this.battery,
+        mapDownloaded: this.mapDownloaded,
+        playerX: this.playerX,
+        playerZ: this.playerZ,
+        playerYaw: this.yaw,
+        grid: this.getProloguePhoneGrid(),
+        snapshot: null,
+        prologueHints,
+        downloadFlash: this.phoneDownloadFlash,
+      };
+    }
+
+    // Main factory snapshot — subtle objective/room hints only; NEVER leak Denis position or radar blips!
+    return {
+      phase: 'playing',
+      zoneName,
+      elapsedSeconds: this.elapsedSeconds,
+      battery: this.battery,
+      mapDownloaded: this.mapDownloaded,
+      playerX: this.playerX,
+      playerZ: this.playerZ,
+      playerYaw: this.yaw,
+      powerRestored: this.powerRestored,
+      puzzleEntered: this.puzzleEntered,
+      eastUnlocked: this.eastUnlocked,
+      denisKilled: this.denisKilled,
+      grid: this.getFactoryPhoneGrid(),
+      snapshot: {
+        playerX: this.playerX,
+        playerZ: this.playerZ,
+        playerYaw: this.yaw,
+        denisX: 0,
+        denisZ: 0,
+        denisYaw: 0,
+        denisForm: this.denisForm,
+        denisState: 'patrol',
+        denisVisible: false,
+        denisInVent: false,
+        denisKilled: this.denisKilled,
+        denisTrail: [],
+        powerRestored: this.powerRestored,
+        blastDoorsOpen: this.blastDoorsOpen,
+        puzzleEntered: this.puzzleEntered,
+        puzzleSolved: this.puzzleSolved,
+        puzzleGearCollected: this.puzzleGearCollected,
+        eastUnlocked: this.eastUnlocked,
+        trapArmed: this.trapArmed,
+        bossPhase: this.bossPhase,
+        fuses: this.map.fuses.map((f) => ({
+          x: f.x,
+          z: f.z,
+          code: f.code,
+          zoneName: f.zoneName,
+          collected: f.collected,
+        })),
+        trapParts: this.map.trapParts.map((tp) => ({
+          x: tp.x,
+          z: tp.z,
+          code: tp.code,
+          zoneName: tp.zoneName,
+          collected: tp.collected,
+        })),
+        relays: this.map.relays.map((r) => ({
+          x: r.x,
+          z: r.z,
+          code: r.code,
+          zoneName: r.zoneName,
+          active: r.active,
+        })),
+        batteries: [],
+        tapes: [],
+        notes: [],
+        steamValves: [],
+        puzzleValves: this.map.puzzleValves.map((pv) => ({
+          x: pv.x,
+          z: pv.z,
+          value: pv.value,
+          couplesTo: pv.couplesTo,
+        })),
+        puzzleClues: this.map.puzzleClues.map((pc) => ({
+          x: pc.x,
+          z: pc.z,
+          valveRoman: pc.valveRoman,
+          found: pc.found,
+        })),
+        puzzleGear: {
+          x: this.map.puzzleGear.x,
+          z: this.map.puzzleGear.z,
+          collected: this.map.puzzleGear.collected,
+        },
+        puzzleMech: {
+          x: this.map.puzzleMechanism.x,
+          z: this.map.puzzleMechanism.z,
+        },
+        secretDoorOpen: this.secretDoorOpen,
+        secretDiskCollected: this.secretDiskCollected,
+        secretSwitch: {
+          x: this.map.secretSwitch.x,
+          z: this.map.secretSwitch.z,
+          activated: this.secretDoorOpen,
+        },
+        secretDisk: {
+          x: this.map.secretDisk.x,
+          z: this.map.secretDisk.z,
+          collected: this.secretDiskCollected,
+        },
+        lockers: [],
+        blastDoors: this.map.blastDoors.map((d) => ({
+          x: d.x,
+          z: d.z,
+          width: d.width,
+          depth: d.depth,
+          open: d.open,
+          axis: d.axis,
+        })),
+        compartmentDoors: [],
+        cctvCameras: [],
+        cctvConsole: this.factory.cctvConsole,
+        routeCells: [],
+        craneX: this.factory.craneTrolley.position.x,
+        craneZ: this.factory.craneTrolley.position.z,
+        breakerX: this.map.breaker.x,
+        breakerZ: this.map.breaker.z,
+        pressX: this.map.press.x,
+        pressZ: this.map.press.z,
+        pressConsoleX: this.map.pressConsole.x,
+        pressConsoleZ: this.map.pressConsole.z,
+        gateX: this.map.gate.x,
+        gateZ: this.map.gate.z,
+        descentX: this.map.descentTarget.x,
+        descentZ: this.map.descentTarget.z,
+        simTime: this.simTime,
+      },
+      downloadFlash: this.phoneDownloadFlash,
+    };
   }
 
   public getMapGridForUi() {
@@ -8264,8 +8245,11 @@ export class FactoryGameEngine {
       }
       const silAlpha = this.prologueSilhouetteTimer > 0 ? Math.min(1, this.prologueSilhouetteTimer / 0.8) : 0;
 
-      // Update player movement inside Prologue
+      // Update player movement & elapsed run timer inside Prologue
       const locked = Boolean(this.activeNote) || this.prologueKeypadOpen;
+      if (!locked && !this.devMode) {
+        this.elapsedSeconds += dt;
+      }
       if (!locked) {
         // Use the EXACT same forward/strafe convention & basis vectors as Main Hall ('playing')
         // so keyboard AND mobile joystick (up = +touchMoveZ) always move in the true camera direction!
@@ -8430,12 +8414,6 @@ export class FactoryGameEngine {
         this.scene.fog.density = this.prologueGeneratorStarted ? 0.015 : 0.018;
       }
       this.playerBody.root.visible = false;
-      const showPrologueRadar =
-        this.prologueHasRadar &&
-        this.radarEquipped &&
-        !this.getChallenges().noRadar &&
-        !this.activeNote &&
-        !this.prologueKeypadOpen;
       if (this.prologueFlPickupAnim > 0) {
         this.prologueFlPickupAnim = Math.max(0, this.prologueFlPickupAnim - dt * 0.92);
       }
@@ -8443,28 +8421,11 @@ export class FactoryGameEngine {
         this.prologueRadarPickupAnim = Math.max(0, this.prologueRadarPickupAnim - dt * 0.88);
       }
       const carryingFuel = this.prologueFuelCollected && !this.prologueGeneratorStarted;
-      this.radarSweepAngle = (this.radarSweepAngle + dt * 2.1) % (Math.PI * 2);
-      const pBlips: RadarBlip[] = [];
-      if (showPrologueRadar) {
-        const dx = this.prologueMap.elevatorCenter.x - this.playerX;
-        const dz = this.prologueMap.elevatorCenter.z - this.playerZ;
-        const d = Math.hypot(dx, dz);
-        const maxRange = 46;
-        const clampedD = Math.min(maxRange, d);
-        const scale = d > 0.01 ? clampedD / (maxRange * d) : 0;
-        const cosY = Math.cos(this.yaw);
-        const sinY = Math.sin(this.yaw);
-        const relX = (dx * cosY - dz * sinY) * scale;
-        const relZ = (dx * sinY + dz * cosY) * scale;
-        // Faint deep-shaft anomaly ping coming from directly under elevator №13!
-        pBlips.push({
-          relX,
-          relZ,
-          strength: 0.48 + 0.14 * Math.sin(this.simTime * 2.4),
-          kind: 'denis',
-        });
-      }
       const showPrologueHands = !this.activeNote && !this.prologueKeypadOpen;
+      const showPhoneInHand = this.phoneOpen && showPrologueHands;
+      const phoneState = showPhoneInHand || this.phoneDownloadFlash > 0
+        ? this.buildPhoneScreenState(dt)
+        : undefined;
       this.playerBody.update(
         this.simTime,
         this.playerX,
@@ -8478,20 +8439,22 @@ export class FactoryGameEngine {
         showPrologueHands,
         this.simTime * (this.sprinting ? 11.5 : 7.8),
         {
-          blips: pBlips,
-          sweepAngle: this.radarSweepAngle,
-          danger: this.prologueElevatorUnlocked ? 0.25 : 0.08,
-          denisDist: 28,
+          blips: this.emptyBlips,
+          sweepAngle: 0,
+          danger: 0,
+          denisDist: 999,
           powerRestored: this.prologueGeneratorStarted,
           denisOnly: false,
         },
-        showPrologueRadar,
+        false,
         0,
         dt,
         carryingFuel,
         this.prologueFlPickupAnim,
-        this.prologueRadarPickupAnim,
+        0,
         this.prologueMap.origin.y,
+        showPhoneInHand,
+        phoneState,
       );
 
       // Eerie distant shaft tension events (clangs, structural groans & brief silhouette flicker)
@@ -8512,6 +8475,7 @@ export class FactoryGameEngine {
         this.prologueElevatorUnlocked,
         this.prologueGeneratorStarted,
         silAlpha,
+        this.mapDownloaded,
       );
       this.prologueScene.applyDynamicLights(
         this.dynamicLights,
@@ -8964,37 +8928,7 @@ export class FactoryGameEngine {
       }
       this.updateWorldEffects(dt);
       this.audio.updateAmbience(this.simTime, this.devMode ? 0 : this.denisDanger, this.powerRestored, !this.devMode);
-      const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
-      if (!this.devMode) {
-        this.audio.maybePlayRadarPing(
-          this.simTime,
-          denisDist < 38 && this.denisState !== 'vent',
-          this.denisDanger,
-        );
-      }
-      // Authentic Alien: Isolation motion-tracker acoustic leak when pinging close to Denis!
-      this.denisRadarLeakCooldown = Math.max(0, this.denisRadarLeakCooldown - dt);
-      if (
-        !this.devMode &&
-        !this.denisKilled &&
-        this.denisState !== 'vent' &&
-        this.denisState !== 'hunt' &&
-        this.denisRadarLeakCooldown <= 0 &&
-        shouldRadarPingLeak(
-          this.radarMode === 'radar' || this.radarTargetMode === 'denis',
-          denisDist,
-          this.hidingLocker !== null,
-          this.holdingBreath,
-        ) &&
-        this.denisDanger > 0.38
-      ) {
-        this.denisRadarLeakCooldown = 7.5;
-        this.alertDenis(this.playerX, this.playerZ, false, 'footstep', 0.68);
-        if (this.denisLineCooldown <= 0) {
-          this.denisLineCooldown = 7.0;
-          this.showSubtitle('Завод', DENIS_RADAR_LEAK_LINE, true);
-        }
-      }
+      // Handheld radar removed: no phantom radar ping beeps or acoustic leaks to Denis.
 
       // Random industrial horror ambient events & Soviet PA announcements (disabled in Dev mode!)
       if (!this.devMode) {
@@ -9023,6 +8957,7 @@ export class FactoryGameEngine {
       }
 
       // 1) Denis sector power sabotage: occasionally kills fluorescent tubes around him!
+      const denisDist = Math.hypot(this.denisX - this.playerX, this.denisZ - this.playerZ);
       if (this.blackoutTimer > 0) this.blackoutTimer = Math.max(0, this.blackoutTimer - dt);
       this.blackoutCooldown = Math.max(0, this.blackoutCooldown - dt);
       if (

@@ -450,7 +450,7 @@ export function GameScreens({
                   className="w-14 h-14 object-contain shrink-0"
                 />
                 <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="font-mono-num text-xs text-[#8ee38b]">ПУЛЬТ УПРАВЛЕНИЯ · МД-13</span>
+                  <span className="font-mono-num text-xs text-[#8ee38b]">ПУЛЬТ УПРАВЛЕНИЯ · СМЕНА</span>
                   <span className="text-[11px] text-[#9fa7ae] leading-snug">
                     Чувствительность, режимы бега/приседания и отклик камеры.
                   </span>
@@ -585,12 +585,8 @@ export function GameScreens({
                     <KeyPrompt glyph="g" size={16} color="#e6ddd0" />
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span>Радар МД-13</span>
-                    <KeyPrompt glyph="r" size={16} color="#69b88a" />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span>Цель: Денис</span>
-                    <KeyPrompt glyph="t" size={16} color="#d4493b" />
+                    <span>Телефон (схема)</span>
+                    <span className="px-1.5 py-[1px] text-[10px] font-mono-num leading-none border border-[#69b88a]/60 text-[#69b88a]">M</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span>Затаить дыхание</span>
@@ -818,12 +814,6 @@ export function GameScreens({
                   'Выключены',
                 )}
                 {renderToggleRow(
-                  'Сигнал радара МД-13',
-                  'Звуковой пинг при сканировании',
-                  settings.radarPingEnabled,
-                  () => onUpdateSettings({ ...settings, radarPingEnabled: !settings.radarPingEnabled }),
-                )}
-                {renderToggleRow(
                   'Сердцебиение и дыхание',
                   'Звуки стресса при приближении угрозы',
                   settings.heartbeatEnabled,
@@ -907,13 +897,13 @@ export function GameScreens({
             <div className="w-44 h-44 shrink-0 crt-flicker">
               <img
                 src={UI_ASSETS.crtRadar}
-                alt="Радар МД-13"
+                alt="Терминал смены"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.75)]"
               />
             </div>
             <div className="text-center text-[11px] font-mono-num text-[#8ab889] leading-relaxed">
-              Радиолокатор МД-13
+              Телефон со схемой · [M]
               <br />
               Записки: {hud.notesRead}/{hud.notesTotal} · Концовки: {hud.endingsUnlocked ?? 0}/{hud.endingsTotal ?? 4}
             </div>
@@ -947,8 +937,8 @@ export function GameScreens({
                   <KeyPrompt glyph="q" size={16} color="#dcebd9" />
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span>Радар МД-13</span>
-                  <KeyPrompt glyph="r" size={16} color="#69b88a" />
+                  <span>Телефон (схема)</span>
+                  <span className="px-1.5 py-[1px] text-[10px] font-mono-num leading-none border border-[#69b88a]/60 text-[#69b88a]">M</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span>Дыхание</span>
@@ -1223,6 +1213,19 @@ export function GameScreens({
           }}
         />
 
+        {/* Subtle moonlit factory key art blending softly into the right edge behind the live 3D foundry */}
+        <img
+          src={UI_ASSETS.factoryKeyart}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none fixed inset-y-0 right-0 h-full w-[min(64vw,860px)] object-cover opacity-[0.16] mix-blend-screen"
+          style={{
+            maskImage: 'linear-gradient(270deg, black 0%, rgba(0,0,0,0.45) 48%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(270deg, black 0%, rgba(0,0,0,0.45) 48%, transparent 100%)',
+          }}
+        />
+
         {/* Subtle left-side uploaded vent grating trim */}
         <div
           aria-hidden="true"
@@ -1374,7 +1377,7 @@ export function GameScreens({
                   Челленджи смены
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {(['noRadar', 'ironman', 'speedrun'] as Array<keyof ChallengeModes>).map((k) => {
+                  {(['ironman', 'speedrun'] as Array<keyof ChallengeModes>).map((k) => {
                     const meta = CHALLENGE_META[k];
                     const on = activeChallenges[k];
                     return (
@@ -1467,12 +1470,12 @@ export function GameScreens({
             >
               <img
                 src={UI_ASSETS.crtRadar}
-                alt="Терминал радара МД-13"
+                alt="Терминал сводки"
                 referrerPolicy="no-referrer"
                 className="w-28 h-28 object-contain opacity-85 group-hover:opacity-100 drop-shadow-[0_14px_28px_rgba(0,0,0,0.85)]"
               />
               <span className="font-mono-num text-[10px] tracking-widest text-[#9fd99c]/80 group-hover:text-[#c7f7c4]">
-                МД-13 · СВОДКА
+                АРХИВ · СВОДКА
               </span>
             </button>
           </div>
@@ -2033,7 +2036,7 @@ export function GameScreens({
               <div className="flex flex-col gap-1">
                 <span className="text-xs text-[#8f969c]">Атмосфера и звук</span>
                 <span>Процедурный промышленный звук Web Audio</span>
-                <span>Шесть архивных кассет и радиолокатор МД-13</span>
+                <span>Шесть архивных кассет и схема на телефоне</span>
               </div>
 
               <div className="flex flex-col gap-1 pt-2">

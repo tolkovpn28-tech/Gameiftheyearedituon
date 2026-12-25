@@ -11,6 +11,7 @@ import {
   type SanyaRigController,
 } from './sanyaRig';
 
+import { drawPhoneScreen, type PhoneScreenState } from './phoneMapCanvas';
 import { computeRadarBlipSweepState } from './radarSweep';
 import type { RadarBlip } from './types';
 
@@ -26,10 +27,12 @@ export interface PlayerRadarFeed {
 export interface PlayerBodyRig {
   /** World-space lower body (torso, belt, legs, laced boots, swinging left arm) synced to player position/yaw. */
   root: THREE.Group;
-  /** Camera-space right forearm (flashlight) + left forearm (live Soviet CRT radar «МД-13») + throw hand. */
+  /** Camera-space right forearm (flashlight) + throw hand. */
   handGroup: THREE.Group;
   /** Camera-space held red fuel canister (shown in Prologue while carrying АИ-92 to the generator). */
   fuelCanGroup: THREE.Group;
+  /** Camera-space rugged handheld phone/PDA displaying the downloaded factory map (toggled with [M]). */
+  phoneGroup: THREE.Group;
   update: (
     time: number,
     playerX: number,
@@ -50,6 +53,8 @@ export interface PlayerBodyRig {
     flPickupAnim?: number,
     radarPickupAnim?: number,
     floorY?: number,
+    phoneOpen?: boolean,
+    phoneState?: PhoneScreenState,
   ) => void;
   applySanyaModel: (
     rawScene: THREE.Group,
@@ -114,6 +119,8 @@ export function createPlayerBody(): PlayerBodyRig {
   const handGroup = new THREE.Group();
   const fuelCanGroup = new THREE.Group();
   fuelCanGroup.visible = false;
+  const phoneGroup = new THREE.Group();
+  phoneGroup.visible = false;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -1207,6 +1214,110 @@ export function createPlayerBody(): PlayerBodyRig {
   };
   drawRadarScreen(0);
 
+  // --- RUGGED 2007 HANDHELD PHONE / PDA WITH LIVE MAP SCREEN (Camera-space) ---
+  const phoneCanvas = document.createElement('canvas');
+  phoneCanvas.width = 512;
+  phoneCanvas.height = 640;
+  const phoneCtx = phoneCanvas.getContext('2d')!;
+  const phoneTex = new THREE.CanvasTexture(phoneCanvas);
+  phoneTex.colorSpace = THREE.SRGBColorSpace;
+  phoneTex.anisotropy = 8;
+  phoneTex.minFilter = THREE.LinearFilter;
+  phoneTex.magFilter = THREE.LinearFilter;
+  textures.push(phoneTex);
+
+  const phoneChassisMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x22262a,
+      roughness: 0.62,
+      metalness: 0.35,
+    }),
+  );
+  const phoneScreenMat = tMat(
+    new THREE.MeshBasicMaterial({
+      map: phoneTex,
+      toneMapped: false,
+    }),
+  );
+  const phoneLedMat = tMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x69b88a,
+      emissive: new THREE.Color(0x52eb94),
+      emissiveIntensity: 1.6,
+      roughness: 0.25,
+    }),
+  );
+  const phoneGlowLight = new THREE.PointLight(0x7be6a8, 0.22, 1.4, 2);
+  phoneGlowLight.position.set(0, 0, 0.14);
+  phoneGroup.add(phoneGlowLight);
+
+  // Outer rugged polymer shell (portrait 0.132 × 0.172 × 0.016 m)
+  const phoneBody = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.132, 0.172, 0.016)), phoneChassisMat);
+  phoneGroup.add(phoneBody);
+  // Rubberized corner bumpers
+  for (const bx of [-0.067, 0.067]) {
+    const sideBump = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.011, 0.156, 0.02)), rubberMat);
+    sideBump.position.set(bx, 0, 0);
+    phoneGroup.add(sideBump);
+  }
+  for (const by of [-0.086, 0.086]) {
+    const endBump = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.128, 0.011, 0.02)), rubberMat);
+    endBump.position.set(0, by, 0);
+    phoneGroup.add(endBump);
+  }
+  // Brushed gunmetal front bezel framing LCD glass
+  const pBezelTop = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.124, 0.015, 0.008)), gunmetalMat);
+  pBezelTop.position.set(0, 0.072, 0.009);
+  const pBezelBot = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.124, 0.018, 0.008)), gunmetalMat);
+  pBezelBot.position.set(0, -0.071, 0.009);
+  const pBezelL = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.009, 0.145, 0.008)), gunmetalMat);
+  pBezelL.position.set(-0.056, 0, 0.009);
+  const pBezelR = pBezelL.clone();
+  pBezelR.position.set(0.056, 0, 0.009);
+  phoneGroup.add(pBezelTop, pBezelBot, pBezelL, pBezelR);
+  // Corner brass screws
+  for (const [sx, sy] of [[-0.054, 0.072], [0.054, 0.072], [-0.054, -0.071], [0.054, -0.071]] as const) {
+    const sc = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.0028, 0.0028, 0.004, 6)), brassMat);
+    sc.rotation.x = Math.PI / 2;
+    sc.position.set(sx, sy, 0.0135);
+    phoneGroup.add(sc);
+  }
+  // Earpiece speaker grille + tiny status LED
+  const earpiece = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.028, 0.0032, 0.003)), rubberMat);
+  earpiece.position.set(0, 0.073, 0.013);
+  const phoneLed = new THREE.Mesh(tGeo(new THREE.SphereGeometry(0.0028, 8, 8)), phoneLedMat);
+  phoneLed.position.set(0.032, 0.073, 0.0135);
+  // Lower hardware bar / home button
+  const homeBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.032, 0.007, 0.004)), chromeMat);
+  homeBtn.position.set(0, -0.071, 0.0135);
+  // Side buttons (volume/lock)
+  const lockBtn = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.004, 0.018, 0.008)), chromeMat);
+  lockBtn.position.set(0.072, 0.024, 0);
+  const volUp = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.004, 0.024, 0.008)), gunmetalMat);
+  volUp.position.set(-0.072, 0.022, 0);
+  phoneGroup.add(earpiece, phoneLed, homeBtn, lockBtn, volUp);
+
+  // Live portrait LCD map plane (0.104 × 0.130 m -> exact 4:5 aspect matching 512×640 canvas)
+  const phoneScreen = new THREE.Mesh(tGeo(new THREE.PlaneGeometry(0.104, 0.130)), phoneScreenMat);
+  phoneScreen.position.set(0, 0.001, 0.0102);
+  phoneGroup.add(phoneScreen);
+
+  // Gloved left hand cradling the phone bottom-left corner so it feels grounded in first-person
+  const pHandPalm = new THREE.Mesh(tGeo(new THREE.BoxGeometry(0.044, 0.068, 0.034)), gloveLeatherMat);
+  pHandPalm.position.set(-0.076, -0.046, -0.008);
+  pHandPalm.rotation.set(0.12, 0.22, 0.22);
+  const pThumb = new THREE.Mesh(tGeo(new THREE.CapsuleGeometry(0.0085, 0.032, 6, 8)), gloveLeatherMat);
+  pThumb.position.set(-0.065, -0.042, 0.015);
+  pThumb.rotation.set(0.12, 0.08, -0.45);
+  const pWrist = new THREE.Mesh(tGeo(new THREE.CylinderGeometry(0.034, 0.042, 0.12, 12)), jacketMat);
+  pWrist.position.set(-0.092, -0.135, -0.022);
+  pWrist.rotation.set(0.28, 0.18, -0.32);
+  phoneGroup.add(pHandPalm, pThumb, pWrist);
+
+  let phoneRaise = 0;
+  let lastPhoneDrawTime = -1;
+  let lastPhoneDownloaded = false;
+
   // Build compact camera-space Soviet red steel jerrycan (АИ-92) carried in left-lower view during Prologue
   const fuelRedMat = tMat(new THREE.MeshStandardMaterial({ color: 0x9b241b, roughness: 0.44, metalness: 0.42 }));
   const fuelDarkMat = tMat(new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.56, metalness: 0.65 }));
@@ -1234,20 +1345,30 @@ export function createPlayerBody(): PlayerBodyRig {
     visible: boolean,
     bobPhase: number,
     radarFeed?: PlayerRadarFeed,
-    radarEquipped = true,
+    _radarEquipped = false,
     throwProgress = 0,
     dt = 0.016,
     carryingFuel = false,
     flPickupAnim = 0,
-    radarPickupAnim = 0,
+    _radarPickupAnim = 0,
     floorY = 0,
+    phoneOpen = false,
+    phoneState?: PhoneScreenState,
   ) => {
+    const radarEquipped = false;
+    const radarPickupAnim = 0;
+    void _radarEquipped;
+    void _radarPickupAnim;
     const usingSanyaModel = sanyaRigCtrl !== null;
     root.visible = visible;
     handGroup.visible = visible && !usingSanyaModel;
     sanyaPropsGroup.visible = visible && usingSanyaModel;
-    fuelCanGroup.visible = visible && carryingFuel;
-    if (!visible) return;
+    fuelCanGroup.visible = visible && carryingFuel && !phoneOpen;
+    if (!visible) {
+      phoneRaise = 0;
+      phoneGroup.visible = false;
+      return;
+    }
 
     root.position.set(playerX, floorY, playerZ);
     root.rotation.y = yaw;
@@ -1568,22 +1689,39 @@ export function createPlayerBody(): PlayerBodyRig {
       }
     }
 
-    // Throttle handheld CRT radar canvas texture uploads (~20 Hz), but redraw instantly on mode/power switch or restart
-    const radarActive = usingSanyaModel ? radarPropGroup.visible : leftRadarRig.visible;
-    const radarInterval = isTouchSanya ? 0.09 : 0.05;
-    const feedDenisOnly = Boolean(radarFeed?.denisOnly);
-    const feedPowerOn = Boolean(radarFeed?.powerRestored);
-    const forceRadarRedraw =
-      time < lastRadarDrawTime || feedDenisOnly !== lastDenisOnly || feedPowerOn !== lastPowerOn;
-    if (radarActive && (forceRadarRedraw || time - lastRadarDrawTime >= radarInterval)) {
-      lastRadarDrawTime = time;
-      lastDenisOnly = feedDenisOnly;
-      lastPowerOn = feedPowerOn;
-      drawRadarScreen(time, radarFeed);
+    // Legacy handheld CRT radar is permanently hidden (replaced by diegetic phone map)
+    radarPropGroup.visible = false;
+    leftRadarRig.visible = false;
+    radarDangerLedMat.emissiveIntensity = 0;
+    void radarFeed;
+    void drawRadarScreen;
+
+    // Smoothly raise/lower Sanya's rugged phone right up to the camera when [M] is toggled
+    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 11 : 10, safeDt);
+    const phoneEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
+    phoneGroup.visible = phoneRaise > 0.015;
+    if (phoneGroup.visible) {
+      const px = THREE.MathUtils.lerp(-0.16, -0.015, phoneEase) + bobX * (0.45 * (1 - phoneEase * 0.65));
+      const py = THREE.MathUtils.lerp(-0.46, -0.012, phoneEase) + breathY * 0.55 - bobY * 0.45;
+      const pz = THREE.MathUtils.lerp(-0.34, -0.255, phoneEase);
+      phoneGroup.position.set(px, py, pz);
+      phoneGroup.rotation.set(
+        THREE.MathUtils.lerp(0.62, 0.02, phoneEase) + Math.sin(bobPhase) * 0.008 * moveFactor,
+        THREE.MathUtils.lerp(0.32, 0.03, phoneEase) - bobX * 0.35,
+        THREE.MathUtils.lerp(-0.16, -0.01, phoneEase),
+      );
+      phoneGlowLight.intensity = 0.24 * phoneEase;
+      const phoneInterval = isTouchSanya ? 0.12 : 0.075;
+      const dlChanged = Boolean(phoneState?.mapDownloaded) !== lastPhoneDownloaded;
+      if (phoneState && (lastPhoneDrawTime < 0 || time < lastPhoneDrawTime || dlChanged || time - lastPhoneDrawTime >= phoneInterval)) {
+        lastPhoneDrawTime = time;
+        lastPhoneDownloaded = Boolean(phoneState.mapDownloaded);
+        drawPhoneScreen(phoneCtx, phoneCanvas.width, phoneCanvas.height, time, phoneState);
+        phoneTex.needsUpdate = true;
+      }
+      phoneLedMat.emissive.setHex(phoneState?.mapDownloaded ? 0x52eb94 : 0xe07850);
+      phoneLedMat.emissiveIntensity = phoneState?.mapDownloaded ? 1.8 : 1.1;
     }
-    const danger = radarFeed?.danger ?? 0;
-    const alertPulse = danger > 0.2 ? (Math.sin(time * (8 + danger * 18)) > 0 ? 1 : 0.15) : 0;
-    radarDangerLedMat.emissiveIntensity = alertPulse * (1.2 + danger * 3.0);
 
     lensMat.emissiveIntensity = flashlightOn ? 3.8 : 0.0;
     lensMat.color.setHex(flashlightOn ? 0xfff4d9 : 0x22262a);
@@ -1710,6 +1848,7 @@ export function createPlayerBody(): PlayerBodyRig {
     root,
     handGroup,
     fuelCanGroup,
+    phoneGroup,
     update,
     applySanyaModel,
     hasLoadedModel: () => loadedSanyaScene !== null,

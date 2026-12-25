@@ -77,6 +77,8 @@ const INITIAL_HUD: GameHudState = {
   radarMode: 'radar',
   radarTargetMode: 'all',
   mapExpanded: false,
+  phoneOpen: false,
+  mapDownloaded: false,
   radarBlips: [],
   radarSweepAngle: 0,
   mapData: null,
@@ -416,7 +418,6 @@ export default function App() {
         onSelectCctv={(idx) => engineRef.current?.selectCctvCamera(idx)}
         onExitCctv={() => engineRef.current?.exitCctv()}
         onToggleMap={() => engineRef.current?.toggleMapExpanded()}
-        mapGrid={engineRef.current?.getMapGridForUi() ?? null}
         onKeypadDigit={(digit) => engineRef.current?.pressKeypadDigit(digit)}
         onKeypadClear={() => engineRef.current?.clearKeypad()}
         onKeypadSubmit={() => engineRef.current?.submitKeypad()}
@@ -436,7 +437,7 @@ export default function App() {
         onFlashlight={() => engineRef.current?.toggleFlashlight()}
         onCrouch={() => engineRef.current?.toggleCrouch()}
         onShout={() => engineRef.current?.triggerShout()}
-        onToggleRadarTarget={() => engineRef.current?.toggleRadarTargetMode()}
+        onToggleMap={() => engineRef.current?.toggleMapExpanded()}
       />
 
       {/* Menu, Pause, Settings, Caught, Escaped */}

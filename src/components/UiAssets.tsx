@@ -29,12 +29,20 @@ export const UI_ASSETS = {
   ventGrating: '/assets/aistudio/vent_grating_1b2cb490.png',
   paddedWall: '/assets/aistudio/padded_wall_7f609a38.png',
 
-  // Weathered pixel hazard plates
+  // Weathered pixel hazard plates & industrial controls
   signRadiation: '/assets/aistudio/board__1__56ae416d.png',
   signBiohazard: '/assets/aistudio/board__2__f5bab553.png',
   signVoltage: '/assets/aistudio/board__3__d5459de8.png',
   signSkull: '/assets/aistudio/board__4__c5a7dcdc.png',
+  signExit: '/assets/aistudio/board__5__d684f405.png',
+  signHazard: '/assets/aistudio/board__6__136531e1.png',
   keypadSprite: '/assets/aistudio/misc__1__effee78d.png',
+  cardReader: '/assets/aistudio/misc__2__deaf8a8f.png',
+  emergButton: '/assets/aistudio/misc__3__0e343c16.png',
+  toggleBank: '/assets/aistudio/misc__4__f8d07871.png',
+  dialA: '/assets/aistudio/misc__5__61590585.png',
+  dialB: '/assets/aistudio/misc__6__4858caa5.png',
+  factoryKeyart: '/assets/aistudio/factory_keyart.jpg',
   pauseText: '/assets/aistudio/Cropped_Pause-Text_babea5c4.png',
 } as const;
 

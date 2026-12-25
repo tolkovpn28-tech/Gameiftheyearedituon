@@ -413,6 +413,8 @@ export interface GameHudState {
   radarMode: 'radar' | 'map';
   radarTargetMode?: 'all' | 'denis';
   mapExpanded: boolean;
+  phoneOpen?: boolean;
+  mapDownloaded?: boolean;
   radarBlips: RadarBlip[];
   radarSweepAngle: number;
   mapData: MapSnapshot | null;
@@ -458,6 +460,7 @@ export interface PrologueHudState {
   fuelCollected: boolean;
   hasFlashlight: boolean;
   hasRadar: boolean;
+  mapDownloaded?: boolean;
   generatorStarted: boolean;
   elevatorUnlocked: boolean;
   keypadOpen: boolean;

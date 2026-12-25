@@ -120,6 +120,15 @@ test('full route reachability across West Wing, КИПиА, Secret Sector-0, Eas
   assert.equal(map.isSolidWorld(secretDoor.x, secretDoor.z, 0.5), true, 'closed door_secret must block movement');
 
   // Act 2: Long 116m chase corridor straight from РМЦ into Узел КИПиА + Secret Sector-0 archive
+  const chaseEntryDoor = map.blastDoors.find((d) => d.id === 'door_chase_entry');
+  assert.ok(chaseEntryDoor, 'door_chase_entry missing');
+  assert.equal(chaseEntryDoor.open, false);
+  assert.equal(
+    map.isSolidWorld(chaseEntryDoor.x, chaseEntryDoor.z, 0.45),
+    true,
+    'closed door_chase_entry must block corridor entry before power is restored',
+  );
+  map.setBlastDoorOpen('door_chase_entry', true);
   map.setBlastDoorOpen('door_chase_in', true);
   map.rebuildNavGrid();
   for (let wx = CHASE_START_X; wx <= CHASE_DOOR_X + 2.0; wx += 2.0) {
@@ -269,6 +278,7 @@ test('all 6 wall-mounted steam valves anchor to solid jambs, stay clear of props
   }
 
   // After Denis is defeated, all 3 ending exits must be reachable from Press Console
+  map.setBlastDoorOpen('door_chase_entry', true);
   map.setBlastDoorOpen('door_chase_in', true);
   map.setBlastDoorOpen('door_to_lathe', true);
   map.setBlastDoorOpen('door_descent', true);

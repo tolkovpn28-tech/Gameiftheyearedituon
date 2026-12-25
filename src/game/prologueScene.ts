@@ -1985,7 +1985,13 @@ export function buildPrologueScene(
       const asset = pack.models[p.model];
       const parent = placedById.get(p.mountOnParentId);
       if (!asset || !parent) continue;
-      const scale = p.scale ?? 1;
+      const rawScale = p.scale ?? 1;
+      // Match main factory CRT normalization (raw GLTF is ~3x oversized otherwise)
+      const scale =
+        p.model === 'crt_monitor'
+          ? (0.46 / Math.max(0.1, asset.size.y)) * rawScale
+          : rawScale;
+      parent.updateMatrixWorld(true);
       tempBox.setFromObject(parent);
       tempBox.getCenter(tempCenter);
       const topY = tempBox.max.y;
@@ -1994,27 +2000,29 @@ export function buildPrologueScene(
       clone.position.set(tempCenter.x, topY, tempCenter.z);
       clone.rotation.y = p.rotY;
       modelHolder.add(clone);
+      clone.updateMatrixWorld(true);
       groundToY(clone, topY);
       placedById.set(p.id, clone);
 
-      // Attach matching CRT glowing overlay flush against this monitor's actual glass front face
+      // Attach matching CRT glowing overlay flush inside this monitor's actual glass bezel
       const overlay = crtOverlaysByPropId.get(p.id);
       if (overlay) {
+        clone.updateMatrixWorld(true);
         tempBox.setFromObject(clone);
         tempBox.getSize(tempSize);
         tempBox.getCenter(tempCenter);
-        const frontOffset = asset.size.z * scale * 0.5 + 0.008;
+        const frontOffset = asset.size.z * scale * 0.45 + 0.008;
         overlay.scale.set(
-          Math.max(0.28, asset.size.x * scale * 0.68),
-          Math.max(0.22, asset.size.y * scale * 0.52),
+          Math.max(0.18, asset.size.x * scale * 0.62),
+          Math.max(0.14, asset.size.y * scale * 0.46),
           1,
         );
         overlay.position.set(
-          clone.position.x + Math.sin(p.rotY) * frontOffset,
-          tempBox.min.y + tempSize.y * 0.54,
-          clone.position.z + Math.cos(p.rotY) * frontOffset,
+          tempCenter.x + Math.sin(p.rotY) * frontOffset,
+          tempBox.min.y + tempSize.y * 0.56,
+          tempCenter.z + Math.cos(p.rotY) * frontOffset,
         );
-        overlay.rotation.y = p.rotY;
+        overlay.rotation.set(0, p.rotY, 0);
         overlay.visible = true;
       }
     }

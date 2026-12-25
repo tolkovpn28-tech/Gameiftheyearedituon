@@ -299,6 +299,16 @@ export function createFactoryMap(): FactoryMapData {
   // Dynamic blast doors controlling story progression across all 4 acts
   const blastDoors: BlastDoorDef[] = [
     {
+      id: 'door_chase_entry',
+      label: 'Переход · Туннель',
+      x: CHASE_START_X,
+      z: CHASE_CENTER_Z,
+      width: 0.9,
+      depth: 8.2,
+      open: false,
+      axis: 'x',
+    },
+    {
       id: 'door_chase_in',
       label: 'Узел КИПиА',
       x: CHASE_DOOR_X,

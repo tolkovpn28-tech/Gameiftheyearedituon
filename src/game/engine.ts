@@ -2119,6 +2119,7 @@ export class FactoryGameEngine {
       this.factory.breakerStatusMat.emissive.setHex(0x52eb94);
       this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
       if (!this.puzzleEntered) {
+        this.map.setBlastDoorOpen('door_chase_entry', true);
         this.map.setBlastDoorOpen('door_chase_in', true);
       }
     }
@@ -2126,6 +2127,7 @@ export class FactoryGameEngine {
       this.factory.puzzleMechInsertedGear.visible = true;
       this.factory.puzzleMechStatusMat.emissive.setHex(0x52eb94);
       this.map.setBlastDoorOpen('door_to_lathe', true);
+      this.map.setBlastDoorOpen('door_chase_entry', true);
       this.map.setBlastDoorOpen('door_chase_in', true);
     }
     if (this.secretDoorOpen) {
@@ -2249,12 +2251,18 @@ export class FactoryGameEngine {
       this.gateOpenProgress = 1;
       this.factory.gateLeft.position.x = this.map.gate.x - 3.95 - 3.8;
       this.factory.gateRight.position.x = this.map.gate.x + 3.95 + 3.8;
+      this.map.setBlastDoorOpen('door_chase_entry', true);
       this.map.setBlastDoorOpen('door_chase_in', true);
       this.map.setBlastDoorOpen('door_to_lathe', true);
       this.map.setBlastDoorOpen('door_descent', true);
       this.map.rebuildNavGrid();
       this.factory.blastDoorRigs.forEach((d) => {
-        if (d.id === 'door_descent' || d.id === 'door_chase_in' || d.id === 'door_to_lathe') {
+        if (
+          d.id === 'door_descent' ||
+          d.id === 'door_chase_entry' ||
+          d.id === 'door_chase_in' ||
+          d.id === 'door_to_lathe'
+        ) {
           d.panel.position.y = d.openY;
           d.beaconMat.emissive.setHex(0x52eb94);
         }
@@ -2292,6 +2300,17 @@ export class FactoryGameEngine {
       this.playerZ = this.map.spawnZ;
       this.yaw = 0;
       this.showSubtitle('Завод', 'Смена продолжена: Южная проходная.');
+    }
+
+    // Prevent softlock if an older save placed the player inside the chase tunnel before power was restored
+    if (
+      !this.powerRestored &&
+      this.playerX > CHASE_START_X - 0.5 &&
+      this.playerX < CHASE_DOOR_X + 0.5 &&
+      Math.abs(this.playerZ - CHASE_CENTER_Z) < 4.5
+    ) {
+      this.playerX = CHASE_START_X - 2.4;
+      this.playerZ = CHASE_CENTER_Z;
     }
 
     const fixedSpawn = this.map.resolveSolidOverlap(this.playerX, this.playerZ, PLAYER_RADIUS);
@@ -2694,6 +2713,7 @@ export class FactoryGameEngine {
       this.battery = 100;
       this.flashWarmup = 1.0;
       this.prologueFlPickupAnim = 1.0;
+      this.camShake = Math.max(this.camShake, 0.045);
       this.audio.playEquipmentPickup('flashlight');
       this.savePrologueProgress();
       this.showSubtitle('Завод', 'Найден советский фонарь! [F] — включить/выключить свет.');
@@ -2707,6 +2727,7 @@ export class FactoryGameEngine {
       this.prologueScene.radarPickupMesh.visible = false;
       this.radarEquipped = !this.getChallenges().noRadar;
       this.prologueRadarPickupAnim = 1.0;
+      this.camShake = Math.max(this.camShake, 0.045);
       this.audio.playEquipmentPickup('radar');
       this.savePrologueProgress();
       this.showSubtitle(
@@ -3256,10 +3277,11 @@ export class FactoryGameEngine {
     this.lastChaseFrame = null;
     this.puzzleEntered = true;
     this.checkpointStage = 'puzzle';
+    this.map.setBlastDoorOpen('door_chase_entry', false);
     this.map.setBlastDoorOpen('door_chase_in', false);
     this.map.rebuildNavGrid();
     this.factory.blastDoorRigs.forEach((d) => {
-      if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
+      if (d.id === 'door_chase_entry' || d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
     });
     // Place Sanya cleanly inside Узел КИПиА doorway facing East into the sanctuary!
     this.playerX = (32.6 + CHASE_SHIFT) * this.map.cellSize;
@@ -3351,11 +3373,12 @@ export class FactoryGameEngine {
     this.denisPath = [];
     this.denisAlertTimer = 36.0;
     this.alertDenis(this.playerX, this.playerZ, true, 'breaker', 1.0);
-    // Keep chase blast door wide open with bright green beacon guiding player straight into Узел КИПиА
+    // Keep both chase blast doors wide open with bright green beacons guiding player straight into Узел КИПиА
+    this.map.setBlastDoorOpen('door_chase_entry', true);
     this.map.setBlastDoorOpen('door_chase_in', true);
     this.map.rebuildNavGrid();
     this.factory.blastDoorRigs.forEach((d) => {
-      if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0x52eb94);
+      if (d.id === 'door_chase_entry' || d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0x52eb94);
     });
     // Burst sparks from the torn ceiling grate directly ahead as the chase begins
     this.triggerChaseSparks(0, 3.8, 12, 42);
@@ -3368,7 +3391,13 @@ export class FactoryGameEngine {
     this.audio.playPowerCut();
     this.audio.playBulbPop();
     this.audio.playTransformRoar();
-    this.showSubtitle('Завод', 'ПОГОНЯ! Беги по туннелю к зелёному шлюзу Узла КИПиА — жми [E] на ловушках!', true);
+    this.showSubtitle(
+      'Завод',
+      this.isTouchHardware
+        ? 'ПОГОНЯ! Беги по туннелю к зелёному шлюзу Узла КИПиА — нажимай на ловушки!'
+        : 'ПОГОНЯ! Беги по туннелю к зелёному шлюзу Узла КИПиА — жми [E] на ловушках!',
+      true,
+    );
     this.emitHud();
   }
 
@@ -4052,6 +4081,7 @@ export class FactoryGameEngine {
     | { kind: 'steam_valve'; id: string; prompt: string }
     | { kind: 'breaker'; prompt: string }
     | { kind: 'cctv_console'; prompt: string }
+    | { kind: 'locked_blast_door'; id: string; prompt: string }
     | null {
     if (this.cctvActive) return null;
     if (this.hidingLocker) {
@@ -4251,6 +4281,19 @@ export class FactoryGameEngine {
     if (canReach(this.factory.cctvConsole.x, this.factory.cctvConsole.z, 3.6)) {
       return { kind: 'cctv_console', prompt: '[E] Открыть пульт камер видеонаблюдения' };
     }
+    const chaseEntry = this.map.blastDoors.find((d) => d.id === 'door_chase_entry');
+    if (
+      chaseEntry &&
+      !chaseEntry.open &&
+      !this.powerRestored &&
+      Math.hypot(chaseEntry.x - this.playerX, chaseEntry.z - this.playerZ) < 3.4
+    ) {
+      return {
+        kind: 'locked_blast_door',
+        id: chaseEntry.id,
+        prompt: '[E] Гермодверь обесточена (нужен рубильник)',
+      };
+    }
     return null;
   }
 
@@ -4287,12 +4330,15 @@ export class FactoryGameEngine {
     if (!this.powerRestored) {
       this.powerRestored = true;
       this.blastDoorsOpen = false;
-      // Open ONLY the chase blast door into Узел КИПиА — slams shut behind player!
+      // Open ONLY the chase tunnel blast doors into Узел КИПиА — exit slams shut behind player!
+      this.map.setBlastDoorOpen('door_chase_entry', true);
       this.map.setBlastDoorOpen('door_chase_in', true);
       this.map.rebuildNavGrid();
       this.factory.breakerStatusMat.emissive.setHex(0x52eb94);
       this.factory.blastDoorRigs.forEach((d) => {
-        d.beaconMat.emissive.setHex(d.id === 'door_chase_in' ? 0x52eb94 : 0xe62d22);
+        d.beaconMat.emissive.setHex(
+          d.id === 'door_chase_entry' || d.id === 'door_chase_in' ? 0x52eb94 : 0xe62d22,
+        );
       });
       // South Gate stays permanently sealed red!
       this.factory.gateBeaconMat.emissive.setHex(0xe62d22);
@@ -4442,10 +4488,11 @@ export class FactoryGameEngine {
         this.factory.puzzleMechInsertedGear.visible = true;
         this.factory.puzzleMechStatusMat.emissive.setHex(0x52eb94);
         this.map.setBlastDoorOpen('door_to_lathe', true);
+        this.map.setBlastDoorOpen('door_chase_entry', true);
         this.map.setBlastDoorOpen('door_chase_in', true);
         this.map.rebuildNavGrid();
         this.factory.blastDoorRigs.forEach((d) => {
-          if (d.id === 'door_to_lathe' || d.id === 'door_chase_in') {
+          if (d.id === 'door_to_lathe' || d.id === 'door_chase_entry' || d.id === 'door_chase_in') {
             d.beaconMat.emissive.setHex(0x52eb94);
           }
         });
@@ -4669,6 +4716,21 @@ export class FactoryGameEngine {
       this.audio.stopPlayerFootsteps();
       this.exitPointerLockSafe();
       this.audio.playFlashlightClick();
+      this.emitHud();
+      return;
+    }
+
+    if (target.kind === 'locked_blast_door') {
+      this.audio.playBreakerClunk();
+      this.camShake = Math.max(this.camShake, 0.04);
+      const remaining = Math.max(0, this.map.fuses.length - this.fusesCollected);
+      this.showSubtitle(
+        'Завод',
+        remaining > 0
+          ? `Гермодверь обесточена! Соберите предохранители (осталось: ${remaining}) и врубите рубильник на Подстанции.`
+          : 'Гермодверь обесточена! Все предохранители собраны — врубите рубильник на Подстанции.',
+        false,
+      );
       this.emitHud();
       return;
     }
@@ -4990,12 +5052,18 @@ export class FactoryGameEngine {
     this.gateOpen = true;
     this.factory.gateBeaconMat.emissive.setHex(0x52eb94);
     this.map.setExitGateOpen(true);
+    this.map.setBlastDoorOpen('door_chase_entry', true);
     this.map.setBlastDoorOpen('door_chase_in', true);
     this.map.setBlastDoorOpen('door_to_lathe', true);
     this.map.setBlastDoorOpen('door_descent', true);
     this.map.rebuildNavGrid();
     this.factory.blastDoorRigs.forEach((d) => {
-      if (d.id === 'door_descent' || d.id === 'door_chase_in' || d.id === 'door_to_lathe') {
+      if (
+        d.id === 'door_descent' ||
+        d.id === 'door_chase_entry' ||
+        d.id === 'door_chase_in' ||
+        d.id === 'door_to_lathe'
+      ) {
         d.beaconMat.emissive.setHex(0x52eb94);
       }
     });
@@ -6151,13 +6219,13 @@ export class FactoryGameEngine {
         this.playerEyeY = THREE.MathUtils.damp(this.playerEyeY, targetEye, 10, dt);
       }
 
-      // Trigger REAL playable chase the moment Sanya crosses the archway into the 116m transition tunnel
+      // Trigger REAL playable chase the moment Sanya steps into the unlocked green chase tunnel doorway
       if (
         !this.devMode &&
         this.powerRestored &&
         !this.puzzleEntered &&
         !this.chaseDone &&
-        this.playerX > 27.6 * this.map.cellSize &&
+        this.playerX > CHASE_START_X - 1.0 &&
         this.playerZ > 11.5 * this.map.cellSize &&
         this.playerZ < 21.0 * this.map.cellSize
       ) {
@@ -6233,10 +6301,11 @@ export class FactoryGameEngine {
         this.checkpointStage = 'puzzle';
         this.chasePrompt = null;
         this.chasePromptResultTimer = 0;
+        this.map.setBlastDoorOpen('door_chase_entry', false);
         this.map.setBlastDoorOpen('door_chase_in', false);
         this.map.rebuildNavGrid();
         this.factory.blastDoorRigs.forEach((d) => {
-          if (d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
+          if (d.id === 'door_chase_entry' || d.id === 'door_chase_in') d.beaconMat.emissive.setHex(0xe62d22);
         });
         // Slam Monster Denis right against the outer side of the steel blast door
         this.denisX = CHASE_DOOR_X - 2.6;
@@ -8257,10 +8326,10 @@ export class FactoryGameEngine {
         !this.activeNote &&
         !this.prologueKeypadOpen;
       if (this.prologueFlPickupAnim > 0) {
-        this.prologueFlPickupAnim = Math.max(0, this.prologueFlPickupAnim - dt * 1.45);
+        this.prologueFlPickupAnim = Math.max(0, this.prologueFlPickupAnim - dt * 0.92);
       }
       if (this.prologueRadarPickupAnim > 0) {
-        this.prologueRadarPickupAnim = Math.max(0, this.prologueRadarPickupAnim - dt * 1.35);
+        this.prologueRadarPickupAnim = Math.max(0, this.prologueRadarPickupAnim - dt * 0.88);
       }
       const carryingFuel = this.prologueFuelCollected && !this.prologueGeneratorStarted;
       this.radarSweepAngle = (this.radarSweepAngle + dt * 2.1) % (Math.PI * 2);
@@ -8284,6 +8353,7 @@ export class FactoryGameEngine {
           kind: 'denis',
         });
       }
+      const showPrologueHands = !this.activeNote && !this.prologueKeypadOpen;
       this.playerBody.update(
         this.simTime,
         this.playerX,
@@ -8294,7 +8364,7 @@ export class FactoryGameEngine {
         this.crouching ? 1 : 0,
         this.sprinting,
         this.prologueHasFlashlight && this.flashlightOn,
-        false,
+        showPrologueHands,
         this.simTime * (this.sprinting ? 11.5 : 7.8),
         {
           blips: pBlips,
@@ -8310,10 +8380,8 @@ export class FactoryGameEngine {
         carryingFuel,
         this.prologueFlPickupAnim,
         this.prologueRadarPickupAnim,
+        this.prologueMap.origin.y,
       );
-      this.playerBody.handGroup.visible =
-        this.prologueHasFlashlight || showPrologueRadar;
-      this.playerBody.fuelCanGroup.visible = carryingFuel;
 
       // Eerie distant shaft tension events (clangs, structural groans & brief silhouette flicker)
       this.prologueTensionTimer -= dt;

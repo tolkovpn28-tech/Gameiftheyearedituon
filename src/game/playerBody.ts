@@ -49,6 +49,7 @@ export interface PlayerBodyRig {
     carryingFuel?: boolean,
     flPickupAnim?: number,
     radarPickupAnim?: number,
+    floorY?: number,
   ) => void;
   applySanyaModel: (
     rawScene: THREE.Group,
@@ -1231,6 +1232,7 @@ export function createPlayerBody(): PlayerBodyRig {
     carryingFuel = false,
     flPickupAnim = 0,
     radarPickupAnim = 0,
+    floorY = 0,
   ) => {
     const usingSanyaModel = sanyaRigCtrl !== null;
     root.visible = visible;
@@ -1239,7 +1241,7 @@ export function createPlayerBody(): PlayerBodyRig {
     fuelCanGroup.visible = visible && carryingFuel;
     if (!visible) return;
 
-    root.position.set(playerX, 0, playerZ);
+    root.position.set(playerX, floorY, playerZ);
     root.rotation.y = yaw;
 
     // Smooth deploy/stow & movement blending

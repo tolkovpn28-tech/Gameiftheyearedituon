@@ -3141,102 +3141,211 @@ export function buildFactoryScene(
   // Prevent Sanya & Denis from walking on thin air across the open broken pit (wide 7m+ aisles remain on both sides)
   addCollider(trenchPos.x, trenchPos.z, pitW * 0.46, pitD * 0.44);
 
-  // --- BROKEN OVERHEAD DROP HATCH ABOVE MAIN HALL (where Sanya falls through from the lobby checkpoint!) ---
+  // --- BROKEN OVERHEAD ELEVATOR SHAFT №13 ABOVE MAIN HALL (where Sanya crashes through from the lobby!) ---
   {
     const dropPos = map.cellToWorld(14.5, 20.6);
     const chute = new THREE.Group();
+    chute.name = 'elevator_shaft_13_drop';
     chute.position.set(dropPos.x, MAIN_HALL_HEIGHT - 0.12, dropPos.z);
 
-    // Dark recessed shaft opening painted flush under ceiling
+    // Wide square dark recessed shaft opening flush under ceiling
+    const shaftW = 4.6;
+    const shaftD = 4.6;
     const darkOpening = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(3.8, 2.4)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0x030406 })),
+      trackGeo(new THREE.PlaneGeometry(shaftW, shaftD)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0x020305 })),
     );
     darkOpening.rotation.x = Math.PI / 2;
     darkOpening.position.y = -0.02;
     chute.add(darkOpening);
 
-    // Steel collar frame framing the broken opening
+    // Deep steel shaft throat collar descending 0.85m below ceiling (reads like a real elevator shaft, not a flat vent!)
     for (const [fx, fz, fw, fd] of [
-      [0, -1.25, 4.1, 0.22],
-      [0, 1.25, 4.1, 0.22],
-      [-1.95, 0, 0.22, 2.6],
-      [1.95, 0, 0.22, 2.6],
+      [0, -shaftD * 0.5 - 0.14, shaftW + 0.56, 0.28],
+      [0, shaftD * 0.5 + 0.14, shaftW + 0.56, 0.28],
+      [-shaftW * 0.5 - 0.14, 0, 0.28, shaftD],
+      [shaftW * 0.5 + 0.14, 0, 0.28, shaftD],
     ] as const) {
-      const f = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fw, 0.28, fd)), mats.steelRusted);
-      f.position.set(fx, -0.14, fz);
-      chute.add(f);
+      const wallCollar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fw, 0.88, fd)), mats.steelDark);
+      wallCollar.position.set(fx, -0.44, fz);
+      chute.add(wallCollar);
     }
 
-    // Two violently torn steel grate flaps dangling downward into the smelting hall
+    // Yellow/black hazard rim framing the shaft mouth
+    for (const [fx, fz, fw, fd] of [
+      [0, -shaftD * 0.5 - 0.16, shaftW + 0.64, 0.34],
+      [0, shaftD * 0.5 + 0.16, shaftW + 0.64, 0.34],
+      [-shaftW * 0.5 - 0.16, 0, 0.34, shaftD + 0.04],
+      [shaftW * 0.5 + 0.16, 0, 0.34, shaftD + 0.04],
+    ] as const) {
+      const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(fw, 0.16, fd)), mats.hazard);
+      rim.position.set(fx, -0.92, fz);
+      chute.add(rim);
+    }
+
+    // Two heavy vertical elevator guide rail stubs descending from the shaft walls (snapped off cleanly)
     for (const s of [-1, 1] as const) {
-      const flap = new THREE.Group();
-      flap.position.set(s * 1.88, -0.12, 0);
-      flap.rotation.z = s * 1.18;
-      flap.rotation.x = s * 0.08;
-      const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.08, 2.15)), mats.diamondPlate);
-      slab.position.x = -s * 0.88;
-      flap.add(slab);
-      chute.add(flap);
+      const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 2.2, 0.24)), mats.steelRusted);
+      rail.position.set(s * (shaftW * 0.5 - 0.14), -1.15, -0.15);
+      rail.rotation.z = s * 0.08;
+      chute.add(rail);
+      const railFlange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 2.25, 0.1)), chromeMat);
+      railFlange.position.set(s * (shaftW * 0.5 - 0.26), -1.15, -0.15);
+      railFlange.rotation.z = s * 0.08;
+      chute.add(railFlange);
     }
 
-    // Dusty cold-red shaft beam spilling down from the shattered lobby floor overhead
-    const dropShaft = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(3.6, MAIN_HALL_HEIGHT - 0.6, 18, 1, true)),
-      makeVolumetricConeMat(0xb84c3c, 0.065),
+    // Torn bipartite elevator sliding doors jammed ajar & buckled downward at the shaft lip
+    for (const s of [-1, 1] as const) {
+      const doorLeaf = new THREE.Group();
+      doorLeaf.position.set(s * 1.92, -0.82, shaftD * 0.35);
+      doorLeaf.rotation.z = s * 0.34;
+      doorLeaf.rotation.x = 0.22 * s;
+      doorLeaf.rotation.y = s * 0.16;
+      const leaf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.08, 1.95)), mats.steelRusted);
+      leaf.position.x = -s * 0.58;
+      doorLeaf.add(leaf);
+      const leafBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.1, 0.26)), mats.hazard);
+      leafBand.position.set(-s * 0.58, -0.02, 0.62);
+      doorLeaf.add(leafBand);
+      chute.add(doorLeaf);
+    }
+
+    // Enamel Soviet shaft sign mounted on north inner collar facing the player on impact wake-up
+    const shaftSignTex = createWallSignTexture('ШАХТА №13 · ОБРЫВ', 'ГРУЗОВОЙ ЛИФТ', '#ff5b46');
+    signTextures.push(shaftSignTex);
+    const shaftSignMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: shaftSignTex,
+        emissive: new THREE.Color(0x3a0c08),
+        emissiveIntensity: 0.45,
+        roughness: 0.52,
+        metalness: 0.35,
+      }),
     );
-    dropShaft.position.set(0, -(MAIN_HALL_HEIGHT - 0.6) * 0.5, 0);
+    const shaftSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.6, 0.68)), shaftSignMat);
+    shaftSign.position.set(0, -0.5, -shaftD * 0.5 + 0.04);
+    chute.add(shaftSign);
+
+    // Crimson shaft emergency warning beacon on the south-east corner collar
+    const shaftBeacon = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.22, 12)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b0c09,
+          emissive: new THREE.Color(0xe63524),
+          emissiveIntensity: 3.4,
+        }),
+      ),
+    );
+    shaftBeacon.position.set(1.65, -1.04, shaftD * 0.5 + 0.12);
+    chute.add(shaftBeacon);
+
+    // Three snapped steel hoist cables dangling visibly down from inside the elevator shaft!
+    const hangingCables: Array<THREE.Vector3[]> = [
+      [
+        new THREE.Vector3(-0.75, 0.1, -0.55),
+        new THREE.Vector3(-0.82, -1.65, -0.45),
+        new THREE.Vector3(-0.62, -3.1, -0.25),
+        new THREE.Vector3(-0.88, -4.35, -0.5),
+      ],
+      [
+        new THREE.Vector3(0.68, 0.1, -0.25),
+        new THREE.Vector3(0.84, -1.85, -0.15),
+        new THREE.Vector3(0.55, -3.45, 0.12),
+        new THREE.Vector3(0.72, -4.65, -0.1),
+      ],
+      [
+        new THREE.Vector3(-0.1, 0.1, 0.65),
+        new THREE.Vector3(0.12, -1.4, 0.55),
+        new THREE.Vector3(-0.18, -2.85, 0.72),
+      ],
+    ];
+    for (const hPts of hangingCables) {
+      const hCurve = new THREE.CatmullRomCurve3(hPts, false, 'catmullrom', 0.45);
+      const hMesh = new THREE.Mesh(
+        trackGeo(new THREE.TubeGeometry(hCurve, 18, 0.036, 7, false)),
+        chromeMat,
+      );
+      chute.add(hMesh);
+    }
+
+    // Dusty cold-red shaft beam spilling down from the shattered elevator shaft overhead
+    const dropShaft = new THREE.Mesh(
+      trackGeo(new THREE.ConeGeometry(4.2, MAIN_HALL_HEIGHT - 0.8, 18, 1, true)),
+      makeVolumetricConeMat(0xb84c3c, 0.06),
+    );
+    dropShaft.position.set(0, -(MAIN_HALL_HEIGHT - 0.8) * 0.5 - 0.4, 0);
     chute.add(dropShaft);
 
     root.add(chute);
 
-    // Crashed freight elevator wreckage scattered on the Main Hall floor beneath the blown hatch
+    // Crashed freight elevator №13 wreckage scattered on the Main Hall floor beneath the shaft
     const wreck = new THREE.Group();
     wreck.name = 'elevator_wreck_debris';
     wreck.position.set(dropPos.x, 0, dropPos.z);
 
-    // Twisted dark steel I-beam frame lying across the drop impact zone
-    const bentBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.1, 0.16, 0.18)), mats.steelDark);
-    bentBeam.position.set(-0.35, 0.08, -0.58);
-    bentBeam.rotation.set(0.06, 0.38, -0.09);
+    // Twisted dark steel elevator cage chassis beam lying across the drop impact zone
+    const bentBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.18, 0.2)), mats.steelDark);
+    bentBeam.position.set(-0.35, 0.09, -0.78);
+    bentBeam.rotation.set(0.06, 0.34, -0.07);
     wreck.add(bentBeam);
 
-    // Bent diamond-plate cage grate slab crumpled at an angle
-    const grateSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.09, 1.35)), mats.diamondPlate);
-    grateSlab.position.set(0.82, 0.19, -0.45);
-    grateSlab.rotation.set(0.24, -0.52, -0.18);
+    // Bent diamond-plate elevator floor slab crumpled at an angle
+    const grateSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.15, 0.1, 1.65)), mats.diamondPlate);
+    grateSlab.position.set(0.95, 0.2, -0.62);
+    grateSlab.rotation.set(0.22, -0.46, -0.16);
     wreck.add(grateSlab);
+
+    // Battered elevator cabin control panel with glowing red ERR indicator lying beside the wreckage
+    const panelBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.72, 0.16)), mats.steelDark);
+    panelBox.position.set(-1.32, 0.11, -0.62);
+    panelBox.rotation.set(-Math.PI / 2 + 0.14, 0.28, -0.35);
+    wreck.add(panelBox);
+    const panelErr = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.22, 0.12, 0.02)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b0c09,
+          emissive: new THREE.Color(0xe63524),
+          emissiveIntensity: 2.8,
+        }),
+      ),
+    );
+    panelErr.position.set(-1.32, 0.2, -0.52);
+    panelErr.rotation.set(-Math.PI / 2 + 0.14, 0.28, -0.35);
+    wreck.add(panelErr);
 
     // Broken cage vertical bar rack leaning beside the crumpled slab
     const cageRack = new THREE.Group();
-    cageRack.position.set(-1.18, 0.04, -0.12);
+    cageRack.position.set(-1.38, 0.04, 0.12);
     cageRack.rotation.set(-0.14, 0.62, 0.18);
-    const barFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.28, 0.07, 0.07)), mats.steelRusted);
-    barFrame.position.set(0, 0.05, -0.45);
+    const barFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.07, 0.07)), mats.steelRusted);
+    barFrame.position.set(0, 0.05, -0.5);
     cageRack.add(barFrame);
     const barFrame2 = barFrame.clone();
-    barFrame2.position.z = 0.45;
+    barFrame2.position.z = 0.5;
     cageRack.add(barFrame2);
-    const wreckBarGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.92, 6));
+    const wreckBarGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 1.0, 6));
     wreckBarGeo.rotateX(Math.PI / 2);
     for (let i = -2; i <= 2; i++) {
       const wb = new THREE.Mesh(wreckBarGeo, mats.steelDark);
-      wb.position.set(i * 0.25, 0.05, 0);
+      wb.position.set(i * 0.28, 0.05, 0);
       cageRack.add(wb);
     }
     wreck.add(cageRack);
 
     // Cracked yellow safety handrail snapped off the cage wall
-    const railPiece1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 1.45, 8)), mats.railYellow);
-    railPiece1.position.set(-0.75, 0.055, 0.36);
+    const railPiece1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 1.55, 8)), mats.railYellow);
+    railPiece1.position.set(-0.85, 0.055, 0.26);
     railPiece1.rotation.set(0, 0.42, Math.PI / 2 - 0.06);
     wreck.add(railPiece1);
-    const railPiece2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.85, 8)), mats.railYellow);
-    railPiece2.position.set(1.12, 0.05, 0.48);
+    const railPiece2 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.92, 8)), mats.railYellow);
+    railPiece2.position.set(1.25, 0.05, 0.36);
     railPiece2.rotation.set(0.04, -0.88, Math.PI / 2);
     wreck.add(railPiece2);
 
-    // Three snapped coiled steel hoist cables spilling down from the hatch & across the concrete floor
+    // Three snapped coiled steel hoist cables spilling across the concrete floor
     const cableConfigs: Array<THREE.Vector3[]> = [
       [
         new THREE.Vector3(-0.55, 0.06, -0.95),

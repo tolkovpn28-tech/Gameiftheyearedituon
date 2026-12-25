@@ -942,8 +942,9 @@ export function buildPrologueArchitecturalDetails(
 
   // --- 3. GUARD ROOM: 3-Screen CCTV Bank, Key Cabinet, Frozen 03:17 Wall Clock ---
   const cctvGroup = new THREE.Group();
-  const cctvPos = map.cellToWorld(19.4, 14.54);
+  const cctvPos = map.cellToWorld(18.0, 19.44);
   cctvGroup.position.set(cctvPos.x, oy + 2.38, cctvPos.z);
+  cctvGroup.rotation.y = Math.PI;
   const cctvBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.65, 0.72, 0.14)), mats.steelDark);
   cctvGroup.add(cctvBar);
   const cctvRecMats: THREE.MeshBasicMaterial[] = [];
@@ -1036,8 +1037,8 @@ export function buildPrologueArchitecturalDetails(
           isBinder ? binderGeo : boxGeo,
           isBinder ? (i === 1 ? archiveBoxMatB : archiveBoxMatC) : archiveBoxMatA,
         );
-        m.position.set(i * 0.34, sy + (isBinder ? 0.14 : 0.12), (i % 2 === 0 ? 0.02 : -0.02));
-        m.rotation.y = ((i * 7) % 5 - 2) * 0.04;
+        m.position.set(i * 0.28, sy + (isBinder ? 0.14 : 0.12), (i % 2 === 0 ? 0.01 : -0.01));
+        m.rotation.y = ((i * 7) % 5 - 2) * 0.03;
         g.add(m);
       }
     }

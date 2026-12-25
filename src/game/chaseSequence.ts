@@ -119,6 +119,13 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
 
   // Floor slab raised slightly above y=0 factory floor to avoid z-fighting + center diamond walkway + hazard curbing
   const floorGeo = trackGeo(new THREE.PlaneGeometry(TUNNEL_W + 0.8, TUNNEL_LEN));
+  const chFloorUv = floorGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const chRepX = (TUNNEL_W + 0.8) / 3.4;
+  const chRepY = TUNNEL_LEN / 3.4;
+  for (let i = 0; i < chFloorUv.count; i++) {
+    chFloorUv.setXY(i, chFloorUv.getX(i) * chRepX, chFloorUv.getY(i) * chRepY);
+  }
+  chFloorUv.needsUpdate = true;
   const floor = new THREE.Mesh(floorGeo, mats.floor);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0.015, TUNNEL_LEN * 0.5);
@@ -145,6 +152,13 @@ export function buildChaseTunnel(mats: FactoryMaterialLibrary): ChaseTunnelRig {
   }
 
   const ceilGeo = trackGeo(new THREE.BoxGeometry(TUNNEL_W + 2.8, 0.45, TUNNEL_LEN));
+  const chCeilUv = ceilGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const chCeilRepX = (TUNNEL_W + 2.8) / 4.0;
+  const chCeilRepY = TUNNEL_LEN / 4.0;
+  for (let i = 0; i < chCeilUv.count; i++) {
+    chCeilUv.setXY(i, chCeilUv.getX(i) * chCeilRepX, chCeilUv.getY(i) * chCeilRepY);
+  }
+  chCeilUv.needsUpdate = true;
   const ceil = new THREE.Mesh(ceilGeo, mats.ceiling);
   ceil.position.set(0, TUNNEL_H + 0.22, TUNNEL_LEN * 0.5);
   root.add(ceil);

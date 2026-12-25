@@ -78,11 +78,13 @@ export interface FactoryMaterialLibrary {
 
 const WORLD_NOISE_GLSL = /* glsl */ `
 float fnHash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  // mediump-safe hash (avoids large multipliers that overflow half-float at far world coords)
+  vec2 q = fract(p * vec2(0.1031, 0.1030));
+  q += dot(q, q.yx + 33.33);
+  return fract((q.x + q.y) * q.x);
 }
 float fnNoise2(vec2 p) {
+  p = mod(p, 256.0);
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -156,17 +158,17 @@ function applyWetFloorShader(mat: THREE.MeshStandardMaterial, key: string, puddl
         float indDirt = mix(0.72, 1.10, indMid);
         diffuseColor.rgb *= indDirt;
         // Wet water darkens concrete albedo physically (lower diffuse scatter when wet)
-        diffuseColor.rgb *= mix(1.0, 0.44, indPuddleMask);
+        diffuseColor.rgb *= mix(1.0, 0.52, indPuddleMask);
         // Subtle cold petrol oil tint inside damp puddles
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 1.02, 1.08), indPuddleMask * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.88, 1.01, 1.06), indPuddleMask * 0.45);
         `,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        // Dry concrete stays matte; damp puddles stay subtly reflective without blinding glare or shimmer
-        roughnessFactor = mix(max(roughnessFactor, 0.88), 0.44, indPuddleMask);
+        // Preserve tactile aggregate roughness across dry concrete; keep damp patches satin instead of glassy
+        roughnessFactor = mix(max(roughnessFactor, 0.76), 0.56, indPuddleMask);
         `,
       );
   };
@@ -248,7 +250,7 @@ export function createFactoryMaterials(
   isTouchHardware = false,
 ): FactoryMaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy() || 1;
-  const anisotropy = Math.min(8, maxAniso);
+  const anisotropy = isTouchHardware ? Math.min(4, maxAniso) : Math.min(8, maxAniso);
 
   const floorTex = createWetConcreteTextures(anisotropy);
   const asphaltTex = createWetAsphaltTextures(anisotropy);
@@ -267,9 +269,8 @@ export function createFactoryMaterials(
   const gateTex = createGateTexture(anisotropy);
   const gatePbr = createCorrugatedGatePbr(anisotropy);
   const enamelSignPbr = createEnamelSignPbr(anisotropy);
-  const pbrSize = 1024;
-  const detailSize = 512;
-  void isTouchHardware;
+  const pbrSize = isTouchHardware ? 512 : 1024;
+  const detailSize = isTouchHardware ? 256 : 512;
   const machineGreenTex = createPaintedMetalTextures(anisotropy, '#325144', 5011, 0.44, detailSize);
   const craneYellowTex = createPaintedMetalTextures(anisotropy, '#b88622', 5077, 0.52, detailSize);
   const valveRedTex = createPaintedMetalTextures(anisotropy, '#9a251c', 5113, 0.42, detailSize);
@@ -289,13 +290,13 @@ export function createFactoryMaterials(
 
   // Immediately upgrade all primary surfaces from procedural fallback to real photorealistic Soviet JPG PBR sets!
   applyImageToPbrSet(floorTex, texWetConcrete, {
-    normalStrength: 1.12,
-    roughMin: 0.64,
-    roughMax: 0.97,
+    normalStrength: 2.35,
+    roughMin: 0.72,
+    roughMax: 0.99,
     invertRoughness: true,
-    albedoGain: 0.90,
+    albedoGain: 0.92,
     mapSize: pbrSize,
-    sharpenStrength: 0.14,
+    sharpenStrength: 0.36,
   });
   applyImageToPbrSet(asphaltTex, texWetAsphalt, {
     normalStrength: 1.20,
@@ -363,17 +364,17 @@ export function createFactoryMaterials(
     sharpenStrength: 0.14,
   });
 
-  // Concrete floor: smooth poured Soviet concrete slabs with calm damp sheen (zero blinding glare)
+  // Rough cracked Soviet concrete slabs with strong aggregate relief & restrained damp patches
   const floor = new THREE.MeshStandardMaterial({
     map: floorTex.map,
     normalMap: floorTex.normalMap,
-    normalScale: new THREE.Vector2(0.56, 0.56),
+    normalScale: new THREE.Vector2(1.22, 1.22),
     roughnessMap: floorTex.roughnessMap,
     roughness: 1.0,
-    metalness: 0.02,
-    envMapIntensity: 0.20,
+    metalness: 0.01,
+    envMapIntensity: 0.09,
   });
-  applyWetFloorShader(floor, 'ind_wet_floor_v9', 0.56);
+  applyWetFloorShader(floor, 'ind_wet_floor_v10', 0.64);
 
   // Rain-slick cracked exterior asphalt road
   const wetAsphalt = new THREE.MeshStandardMaterial({
@@ -393,13 +394,13 @@ export function createFactoryMaterials(
     alphaMap: puddleDecalTex,
     transparent: true,
     opacity: 0.66,
-    roughness: 0.46,
-    metalness: 0.06,
-    envMapIntensity: 0.16,
+    roughness: 0.50,
+    metalness: 0.04,
+    envMapIntensity: 0.14,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
 
   const wallTeal = new THREE.MeshStandardMaterial({

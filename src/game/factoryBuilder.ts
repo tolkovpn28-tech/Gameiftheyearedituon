@@ -475,10 +475,10 @@ export function buildFactoryScene(
   const centerX = (minCx + maxCx) * CELL_SIZE * 0.5;
   const centerZ = (minCz + maxCz) * CELL_SIZE * 0.5;
 
-  // Crisp poured Soviet concrete slab scale (~4.5m per tile instead of blurry 12m stretch!)
-  mats.floor.map!.repeat.set(map.width * 0.92, map.height * 0.92);
-  mats.floor.normalMap!.repeat.set(map.width * 0.92, map.height * 0.92);
-  mats.floor.roughnessMap!.repeat.set(map.width * 0.92, map.height * 0.92);
+  // Keep shared floor textures at repeat(1,1) so Prologue & Chase Tunnel tiles stay crisp;
+  // bake main-hall tiling directly into floorGeo UVs below.
+  const floorRepX = map.width * 0.92;
+  const floorRepY = map.height * 0.92;
 
   // Cut a real 3D opening through the concrete floor slab for the South Lobby maintenance trench
   const trenchPos = map.cellToWorld(14.5, 30.8);
@@ -515,7 +515,7 @@ export function buildFactoryScene(
   for (let i = 0; i < fPos.count; i++) {
     const lx = fPos.getX(i);
     const ly = fPos.getY(i);
-    fUv.setXY(i, (lx + halfFW) / floorTotalW, (ly + halfFD) / floorTotalD);
+    fUv.setXY(i, ((lx + halfFW) / floorTotalW) * floorRepX, ((ly + halfFD) / floorTotalD) * floorRepY);
   }
   fUv.needsUpdate = true;
 
@@ -536,11 +536,15 @@ export function buildFactoryScene(
   yardMesh.receiveShadow = true;
   root.add(yardMesh);
 
-  // Waffle-ribbed ceiling slab over Main Hall
-  mats.ceiling.map!.repeat.set(map.width * 0.5, map.height * 0.5);
-  mats.ceiling.normalMap!.repeat.set(map.width * 0.5, map.height * 0.5);
-  mats.ceiling.roughnessMap!.repeat.set(map.width * 0.5, map.height * 0.5);
+  // Waffle-ribbed ceiling slab over Main Hall (bake UVs directly so shared mats.ceiling stays 1:1)
+  const mainCeilRepX = map.width * 0.5;
+  const mainCeilRepY = map.height * 0.5;
   const ceilGeo = trackGeo(new THREE.PlaneGeometry(totalW + 8, totalH + 8));
+  const cUv = ceilGeo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < cUv.count; i++) {
+    cUv.setXY(i, cUv.getX(i) * mainCeilRepX, cUv.getY(i) * mainCeilRepY);
+  }
+  cUv.needsUpdate = true;
   const ceilMesh = new THREE.Mesh(ceilGeo, mats.ceiling);
   ceilMesh.rotation.x = Math.PI / 2;
   ceilMesh.position.set(centerX, MAIN_HALL_HEIGHT, centerZ);
@@ -938,15 +942,13 @@ export function buildFactoryScene(
     const d = p1.z - p0.z + CELL_SIZE;
     const geo = trackGeo(new THREE.BoxGeometry(w, 0.35, d));
     const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-    const scaleU = (w / (totalW + 8)) * (1 / Math.max(0.01, 1));
-    const scaleV = (d / (totalH + 8)) * (1 / Math.max(0.01, 1));
+    const scaleU = (w / (totalW + 8)) * ceilRepX;
+    const scaleV = (d / (totalH + 8)) * ceilRepZ;
     for (let i = 0; i < uv.count; i++) {
       // Scale BoxGeometry face UVs proportionally to Main Hall slab so tile size matches everywhere!
       uv.setXY(i, uv.getX(i) * scaleU, uv.getY(i) * scaleV);
     }
     uv.needsUpdate = true;
-    void ceilRepX;
-    void ceilRepZ;
     const slab = new THREE.Mesh(geo, mats.ceiling);
     slab.position.set((p0.x + p1.x) * 0.5, y + 0.175, (p0.z + p1.z) * 0.5);
     root.add(slab);

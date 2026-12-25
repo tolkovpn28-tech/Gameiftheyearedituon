@@ -890,7 +890,7 @@ export class FactoryGameEngine {
     this.chaseRig = buildChaseTunnel(this.mats);
     this.scene.add(this.chaseRig.root);
     this.prologueMap = createPrologueMap();
-    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl);
+    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl, this.isTouchHardware);
     this.prologueScene.root.visible = false;
     this.scene.add(this.prologueScene.root);
 
@@ -924,7 +924,7 @@ export class FactoryGameEngine {
     this.chaseRig = buildChaseTunnel(this.mats);
     this.scene.add(this.chaseRig.root);
     this.prologueMap = createPrologueMap();
-    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl);
+    this.prologueScene = buildPrologueScene(this.prologueMap, this.mats, this.isSoftwareGl, this.isTouchHardware);
     this.prologueScene.root.visible = false;
     this.scene.add(this.prologueScene.root);
     this.initActorsAndRig();
@@ -6751,6 +6751,7 @@ export class FactoryGameEngine {
           // Balanced inverse-square falloff without blowing out specular highlights
           pl.intensity = e.currentIntensity * 1.25;
           pl.distance = Math.min(25, e.distance * 1.15);
+          pl.decay = 1.92;
         } else if (pl.intensity !== 0) {
           pl.intensity = 0;
         }
@@ -8049,6 +8050,12 @@ export class FactoryGameEngine {
         this.prologueGeneratorStarted,
         0,
       );
+      this.prologueScene.applyDynamicLights(
+        this.dynamicLights,
+        this.camera.position.x,
+        this.camera.position.z,
+        false,
+      );
       this.audio.updateAmbience(this.simTime, 0.08, false, false, false);
       if (this.prologueTime >= PROLOGUE_CUTSCENE_DURATION) {
         this.enterPrologueGameplay();
@@ -8327,6 +8334,12 @@ export class FactoryGameEngine {
         this.prologueGeneratorStarted,
         silAlpha,
       );
+      this.prologueScene.applyDynamicLights(
+        this.dynamicLights,
+        this.camera.position.x,
+        this.camera.position.z,
+        false,
+      );
       this.audio.updateAmbience(this.simTime, 0.06, this.prologueGeneratorStarted, false, false);
     } else if (this.phase === 'elevator_drop_cutscene') {
       this.elevatorDropTime += dt;
@@ -8420,6 +8433,12 @@ export class FactoryGameEngine {
           this.scene.fog.density = 0.011;
         }
         this.prologueScene.updateEffects(this.simTime, dt, true, false, true, 0);
+        this.prologueScene.applyDynamicLights(
+          this.dynamicLights,
+          this.camera.position.x,
+          this.camera.position.z,
+          true,
+        );
       }
       this.audio.updateAmbience(
         this.simTime,

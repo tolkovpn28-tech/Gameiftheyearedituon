@@ -20,6 +20,15 @@ export interface PrologueDoorRig {
   beaconMat: THREE.MeshStandardMaterial;
 }
 
+export interface PrologueVirtualLight {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  intensity: number;
+  distance: number;
+}
+
 export interface BuiltPrologueScene {
   root: THREE.Group;
   cabinDropGroup: THREE.Group;
@@ -39,8 +48,8 @@ export interface BuiltPrologueScene {
   elevLeverArm: THREE.Group;
   elevIndicatorMat: THREE.MeshStandardMaterial;
   elevCableMeshes: THREE.Mesh[];
-  elevShaftLight: THREE.PointLight;
-  elevStrobeLight: THREE.PointLight;
+  elevShaftLight: PrologueVirtualLight;
+  elevStrobeLight: PrologueVirtualLight;
   elevSparkBurst: THREE.Points;
   attachDenisSilhouette: (denisBody: THREE.Group) => void;
   setOuterDoorClose: (amt: number) => void;
@@ -53,6 +62,12 @@ export interface BuiltPrologueScene {
     elevatorUnlocked: boolean,
     magDoorOpen: boolean,
     silhouetteAlpha: number,
+  ) => void;
+  applyDynamicLights: (
+    pool: THREE.PointLight[],
+    camX: number,
+    camZ: number,
+    inDropCutscene: boolean,
   ) => void;
   setDropState: (
     cabinOffsetY: number,
@@ -367,11 +382,6 @@ function makeFlashlightPickupGroup(
   halo.name = 'pickupHalo';
   g.add(halo);
 
-  // Subtle warm local glow above lens
-  const glowPt = new THREE.PointLight(0xffcb78, 3.2, 4.6, 1.8);
-  glowPt.position.set(0.18, 0.28, 0);
-  g.add(glowPt);
-
   return g;
 }
 
@@ -432,10 +442,6 @@ function makeRadarPickupGroup(
   halo.name = 'pickupHalo';
   g.add(halo);
 
-  const glowPt = new THREE.PointLight(0x4ee890, 2.8, 4.4, 1.8);
-  glowPt.position.set(0, 0.3, 0);
-  g.add(glowPt);
-
   return g;
 }
 
@@ -443,6 +449,7 @@ export function buildPrologueScene(
   map: PrologueMapData,
   mats: FactoryMaterialLibrary,
   isSoftwareGl: boolean,
+  isTouchHardware = false,
 ): BuiltPrologueScene {
   const root = new THREE.Group();
   root.name = 'prologue_complex';
@@ -479,11 +486,14 @@ export function buildPrologueScene(
       transparent: true,
       opacity: 0.54,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     }),
   );
   const addContactShadow = (x: number, z: number, sx: number, sz: number) => {
     const sh = new THREE.Mesh(contactShadowGeo, contactShadowMat);
-    sh.position.set(x, oy + 0.013, z);
+    sh.position.set(x, oy + 0.012, z);
     sh.scale.set(sx, 1, sz);
     root.add(sh);
   };
@@ -856,12 +866,13 @@ export function buildPrologueScene(
         opacity: 0.84,
         depthWrite: false,
         polygonOffset: true,
-        polygonOffsetFactor: -1,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
       }),
     ),
   );
   apron.rotation.x = -Math.PI / 2;
-  apron.position.set(apronPos.x, oy + 0.017, apronPos.z);
+  apron.position.set(apronPos.x, oy + 0.032, apronPos.z);
   root.add(apron);
 
   // Subtle painted central yellow walkway stripe guiding Sanya from Vestibule -> Lobby -> Elevator №13
@@ -890,17 +901,17 @@ export function buildPrologueScene(
         opacity: 0.8,
         depthWrite: false,
         polygonOffset: true,
-        polygonOffsetFactor: -1,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     ),
   );
   stripe.rotation.x = -Math.PI / 2;
-  stripe.position.set(stripePos.x, oy + 0.015, stripePos.z);
+  stripe.position.set(stripePos.x, oy + 0.018, stripePos.z);
   root.add(stripe);
 
-  // Recessed industrial steel drainage grates seated flush on floor
-  const grateGeo = trackGeo(new THREE.PlaneGeometry(1.15, 0.75));
-  grateGeo.rotateX(-Math.PI / 2);
+  // Raised steel drainage grates cleanly separated above floor decals (zero z-fighting!)
+  const grateGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.018, 0.75));
   for (const [cx, cz, rot] of [
     [11.5, 17.6, 0],
     [11.5, 13.5, 0],
@@ -910,7 +921,7 @@ export function buildPrologueScene(
   ] as const) {
     const gw = map.cellToWorld(cx, cz);
     const gr = new THREE.Mesh(grateGeo, mats.diamondPlate);
-    gr.position.set(gw.x, oy + 0.018, gw.z);
+    gr.position.set(gw.x, oy + 0.029, gw.z);
     gr.rotation.y = rot;
     root.add(gr);
   }
@@ -929,7 +940,7 @@ export function buildPrologueScene(
   ] as const) {
     const pw = map.cellToWorld(cx, cz);
     const p = new THREE.Mesh(puddleGeo, mats.puddleDecal);
-    p.position.set(pw.x, oy + 0.016, pw.z);
+    p.position.set(pw.x, oy + 0.025, pw.z);
     p.scale.setScalar(s);
     root.add(p);
   }
@@ -1115,6 +1126,7 @@ export function buildPrologueScene(
     { trackGeo, trackMat, trackTex },
     cableCurve,
     isSoftwareGl,
+    isTouchHardware,
   );
 
   // --- 4. Freight Elevator №13 Open-Cage Cabin + Drop Shaft Rig ---
@@ -1316,16 +1328,27 @@ export function buildPrologueScene(
   elevBulb.position.set(0, elevH - 0.08, 0.2);
   cabinDropGroup.add(elevBulb);
 
-  const elevShaftLight = new THREE.PointLight(0xffb45c, 22, 18, 1.5);
-  elevShaftLight.position.set(0, elevH - 0.5, 0.2);
-  cabinDropGroup.add(elevShaftLight);
+  // Virtual cabin lights pooled via engine dynamicLights (zero permanent PointLights in shader!)
+  const elevShaftLight: PrologueVirtualLight = {
+    x: map.elevatorCenter.x,
+    y: oy + elevH - 0.5,
+    z: map.elevatorCenter.z + 0.2,
+    color: 0xffb45c,
+    intensity: 22,
+    distance: 18,
+  };
 
-  const elevStrobeLight = new THREE.PointLight(0xff2c1a, 0, 22, 1.45);
-  elevStrobeLight.position.set(0, elevH - 0.2, -0.4);
-  cabinDropGroup.add(elevStrobeLight);
+  const elevStrobeLight: PrologueVirtualLight = {
+    x: map.elevatorCenter.x,
+    y: oy + elevH - 0.2,
+    z: map.elevatorCenter.z - 0.4,
+    color: 0xff2c1a,
+    intensity: 0,
+    distance: 22,
+  };
 
   // Falling sparks burst particles pouring through the open roof grate & above cabin!
-  const sparkCount = 120;
+  const sparkCount = isSoftwareGl ? 48 : isTouchHardware ? 56 : 120;
   const sparkPos = new Float32Array(sparkCount * 3);
   for (let i = 0; i < sparkCount; i++) {
     sparkPos[i * 3] = (Math.random() - 0.5) * (elevW * 0.78);
@@ -1725,24 +1748,58 @@ export function buildPrologueScene(
 
   // --- 10. Scene Lights & Ceiling-Mounted Fixtures (flush to concrete slab oy + WH!) ---
   const stovePos = map.cellToWorld(10.2, 19.3);
-  const lightRefs: Array<{ light: THREE.PointLight; baseIntensity: number; flicker: boolean; seed: number; kind: string }> = [];
+  const lightRefs: Array<{
+    state: PrologueVirtualLight;
+    baseIntensity: number;
+    flicker: boolean;
+    seed: number;
+    kind: string;
+  }> = [];
+  // Include pooled virtual lights for Dispatch beacon, elevator cabin lamp, and uncollected hero pickups
+  const pickupFlLight: PrologueVirtualLight = {
+    x: map.flashlightPickup.x + 0.18,
+    y: oy + 1.0,
+    z: map.flashlightPickup.z,
+    color: 0xffcb78,
+    intensity: 3.4,
+    distance: 5.2,
+  };
+  const pickupRadarLight: PrologueVirtualLight = {
+    x: map.radarPickup.x,
+    y: oy + 1.14,
+    z: map.radarPickup.z,
+    color: 0x4ee890,
+    intensity: 3.0,
+    distance: 5.0,
+  };
+  const virtualLightPool: PrologueVirtualLight[] = [
+    detailAnims.beaconLight,
+    elevShaftLight,
+    elevStrobeLight,
+    pickupFlLight,
+    pickupRadarLight,
+  ];
   const canopyGeo = trackGeo(new THREE.BoxGeometry(1.24, 0.08, 0.3));
   const capGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.09, 0.24));
   for (const l of map.lights) {
     if (l.kind === 'elevator') {
-      // Cabin owns its own dynamic elevBulb & elevShaftLight inside cabinDropGroup
+      // Cabin owns its own dynamic elevBulb & virtual elevShaftLight
       continue;
     }
 
-    const pt = new THREE.PointLight(l.color, l.intensity, l.distance, 1.42);
-    if (l.kind === 'stove') {
-      // Radiate warm firelight right out of the burning barrel stove in the Vestibule
-      pt.position.set(stovePos.x + 0.1, oy + 1.25, stovePos.z + 0.1);
-    } else {
-      pt.position.set(l.x, oy + WH - 0.34, l.z);
-    }
-    root.add(pt);
-    lightRefs.push({ light: pt, baseIntensity: l.intensity, flicker: Boolean(l.flicker), seed: l.seed, kind: l.kind });
+    const lx = l.kind === 'stove' ? stovePos.x + 0.1 : l.x;
+    const ly = l.kind === 'stove' ? oy + 1.25 : oy + WH - 0.34;
+    const lz = l.kind === 'stove' ? stovePos.z + 0.1 : l.z;
+    const state: PrologueVirtualLight = {
+      x: lx,
+      y: ly,
+      z: lz,
+      color: l.color,
+      intensity: l.intensity,
+      distance: l.distance,
+    };
+    virtualLightPool.push(state);
+    lightRefs.push({ state, baseIntensity: l.intensity, flicker: Boolean(l.flicker), seed: l.seed, kind: l.kind });
 
     // Mount authentic suspended Soviet industrial pendant trough/cage lamps with steel rods & reflectors!
     if (l.kind === 'fluorescent' || l.kind === 'crt') {
@@ -1809,7 +1866,7 @@ export function buildPrologueScene(
   }
 
   // Atmospheric floating dust motes inside the lobby & archive
-  const dustCount = isSoftwareGl ? 90 : 220;
+  const dustCount = isSoftwareGl ? 60 : isTouchHardware ? 80 : 220;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     dustPos[i * 3] = ox + (2 + Math.random() * 20) * CS;
@@ -1832,7 +1889,7 @@ export function buildPrologueScene(
   root.add(dustPts);
 
   // Warm rising ember motes above the burning barrel stove in Vestibule
-  const emberCount = isSoftwareGl ? 18 : 34;
+  const emberCount = isSoftwareGl ? 14 : isTouchHardware ? 18 : 34;
   const emberBase = new Float32Array(emberCount * 3);
   const emberPos = new Float32Array(emberCount * 3);
   const emberSpeeds = new Float32Array(emberCount);
@@ -2054,19 +2111,24 @@ export function buildPrologueScene(
       }
     }
 
-    // Flicker fluorescent/emergency/stove lights atmospherically
+    // Flicker virtual fluorescent/emergency/stove lights atmospherically (pooled in engine.dynamicLights)
     for (const lr of lightRefs) {
       const boost = generatorStarted && lr.kind !== 'stove' ? 1.28 : 1.0;
       if (lr.kind === 'stove') {
-        lr.light.intensity = lr.baseIntensity * 1.22 * (0.88 + Math.sin(time * 7.2 + lr.seed) * 0.12 + Math.sin(time * 13.7) * 0.05);
+        lr.state.intensity = lr.baseIntensity * 1.22 * (0.88 + Math.sin(time * 7.2 + lr.seed) * 0.12 + Math.sin(time * 13.7) * 0.05);
       } else if (lr.flicker) {
         const wave = Math.sin(time * 3.4 + lr.seed * 4.1) * Math.sin(time * 17.3 + lr.seed * 2.7);
         const drop = wave > 0.86 ? 0.35 : 1.0;
-        lr.light.intensity = lr.baseIntensity * boost * drop;
+        lr.state.intensity = lr.baseIntensity * boost * drop;
       } else {
-        lr.light.intensity = lr.baseIntensity * boost;
+        lr.state.intensity = lr.baseIntensity * boost;
       }
     }
+    pickupFlLight.intensity = flashlightPickupMesh.visible ? 3.4 : 0;
+    pickupRadarLight.intensity = radarPickupMesh.visible ? 3.0 : 0;
+    // Keep virtual cabin lamp position synced with moving cabinDropGroup
+    elevShaftLight.y = cabinDropGroup.position.y + elevH - 0.5;
+    elevStrobeLight.y = cabinDropGroup.position.y + elevH - 0.2;
 
     // Slow gentle dust drift & rising vestibule stove embers
     dustPts.position.y = Math.sin(time * 0.24) * 0.16;
@@ -2105,6 +2167,8 @@ export function buildPrologueScene(
     floorLabel = '+1',
   ) => {
     cabinDropGroup.position.y = oy + cabinOffsetY;
+    elevShaftLight.y = cabinDropGroup.position.y + elevH - 0.5;
+    elevStrobeLight.y = cabinDropGroup.position.y + elevH - 0.2;
     cabCageGroup.visible = cabinOffsetY < -0.05 || snapAmt > 0.02 || strobe > 0.05;
     drawFloorPanel(floorLabel, strobe > 0.25 || floorLabel === 'ERR');
     elevLeverArm.rotation.z = -snapAmt * 0.75;
@@ -2125,6 +2189,71 @@ export function buildPrologueScene(
         -0.55 + idx * 0.55 + (snapAmt > 0.02 ? Math.sin(elapsedSec * 42 + idx * 1.9) * 0.16 * snapAmt : 0);
       c.visible = snapAmt < 0.88;
     });
+  };
+
+  const applyDynamicLights = (
+    pool: THREE.PointLight[],
+    camX: number,
+    camZ: number,
+    inDropCutscene: boolean,
+  ) => {
+    if (pool.length === 0) return;
+    if (inDropCutscene) {
+      // Dedicated warm cabin lamp + red emergency strobe inside dropping shaft
+      const slots: PrologueVirtualLight[] = [elevShaftLight, elevStrobeLight];
+      for (let i = 0; i < pool.length; i++) {
+        const pl = pool[i];
+        if (i < slots.length && slots[i].intensity > 0.01) {
+          const s = slots[i];
+          pl.position.set(s.x, s.y, s.z);
+          pl.color.setHex(s.color);
+          pl.intensity = s.intensity;
+          pl.distance = s.distance;
+          pl.decay = 1.48;
+        } else if (pl.intensity !== 0) {
+          pl.intensity = 0;
+        }
+      }
+      return;
+    }
+
+    // Select nearest active virtual lights to camera without per-frame array allocations
+    const n = pool.length;
+    const chosen: Array<PrologueVirtualLight | null> = new Array(n).fill(null);
+    const chosenD2: number[] = new Array(n).fill(Infinity);
+    for (let i = 0; i < virtualLightPool.length; i++) {
+      const vl = virtualLightPool[i];
+      if (vl.intensity <= 0.05) continue;
+      const dx = vl.x - camX;
+      const dz = vl.z - camZ;
+      const d2 = dx * dx + dz * dz;
+      // Only consider lights within reasonable range (keeps GPU warm and avoids distant leak)
+      if (d2 > 38 * 38) continue;
+      // Insertion into tiny sorted top-N list (N = 4 on mobile, 6 on desktop)
+      if (d2 >= chosenD2[n - 1]) continue;
+      let pos = n - 1;
+      while (pos > 0 && d2 < chosenD2[pos - 1]) {
+        chosen[pos] = chosen[pos - 1];
+        chosenD2[pos] = chosenD2[pos - 1];
+        pos--;
+      }
+      chosen[pos] = vl;
+      chosenD2[pos] = d2;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const pl = pool[i];
+      const vl = chosen[i];
+      if (vl) {
+        pl.position.set(vl.x, vl.y, vl.z);
+        pl.color.setHex(vl.color);
+        pl.intensity = vl.intensity;
+        pl.distance = vl.distance;
+        pl.decay = 1.48;
+      } else if (pl.intensity !== 0) {
+        pl.intensity = 0;
+      }
+    }
   };
 
   const dispose = () => {
@@ -2160,6 +2289,7 @@ export function buildPrologueScene(
     applyLoadedModels,
     updateKeypadScreen,
     updateEffects,
+    applyDynamicLights,
     setDropState,
     refreshClueSheets,
     dispose,

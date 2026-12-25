@@ -1410,7 +1410,9 @@ export function createPuddleDecalTexture(): THREE.CanvasTexture {
   const size = 256;
   const rng = mulberry32(8821);
   const [c, ctx] = makeCanvas(size);
-  ctx.clearRect(0, 0, size, size);
+  // Solid opaque black backing guarantees alphaMap green channel is strictly 0 outside lobes
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
 
   for (let i = 0; i < 11; i++) {
     const ang = (i / 11) * Math.PI * 2 + rng() * 0.4;
@@ -1419,10 +1421,10 @@ export function createPuddleDecalTexture(): THREE.CanvasTexture {
     const y = size * 0.5 + Math.sin(ang) * dist;
     const r = i === 0 ? 78 : 34 + rng() * 38;
     const g = ctx.createRadialGradient(x, y, r * 0.15, x, y, r);
-    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
-    g.addColorStop(0.68, 'rgba(255, 255, 255, 0.78)');
-    g.addColorStop(0.9, 'rgba(255, 255, 255, 0.25)');
-    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    g.addColorStop(0.0, 'rgba(235, 235, 235, 1.0)');
+    g.addColorStop(0.68, 'rgba(198, 198, 198, 1.0)');
+    g.addColorStop(0.9, 'rgba(64, 64, 64, 1.0)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 1.0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);

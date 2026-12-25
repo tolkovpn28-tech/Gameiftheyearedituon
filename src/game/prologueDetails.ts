@@ -11,6 +11,15 @@ export interface PrologueTrackers {
   trackTex: <T extends THREE.Texture>(t: T) => T;
 }
 
+export interface PrologueVirtualLightState {
+  x: number;
+  y: number;
+  z: number;
+  color: number;
+  intensity: number;
+  distance: number;
+}
+
 export interface PrologueDetailAnimations {
   update: (
     time: number,
@@ -21,6 +30,7 @@ export interface PrologueDetailAnimations {
   ) => void;
   setStoveAnchor: (x: number, baseY: number, topY: number, z: number) => void;
   setGeneratorActive: (active: boolean) => void;
+  beaconLight: PrologueVirtualLightState;
 }
 
 function makeCanvasTex(
@@ -566,6 +576,7 @@ export function buildPrologueArchitecturalDetails(
   trackers: PrologueTrackers,
   cableCurve: THREE.CatmullRomCurve3,
   isSoftwareGl: boolean,
+  isTouchHardware = false,
 ): PrologueDetailAnimations {
   const { trackGeo, trackMat, trackTex } = trackers;
   const CS = map.cellSize;
@@ -1117,7 +1128,7 @@ export function buildPrologueArchitecturalDetails(
   addStencilPlate(3.4, 10.54, 2.75, 0, 'НЕ ВЛЕЗАЙ · 380В', 'ВРУ-13 · ОПАСНО', '#e0483a', 'none', 2.15, 0.64);
 
   // Subtle rising exhaust puffs from generator vent when running
-  const smokeCount = isSoftwareGl ? 10 : 20;
+  const smokeCount = isSoftwareGl ? 8 : isTouchHardware ? 10 : 20;
   const smokePos = new Float32Array(smokeCount * 3);
   for (let i = 0; i < smokeCount; i++) {
     smokePos[i * 3] = genCenter.x - 0.9;
@@ -1223,9 +1234,15 @@ export function buildPrologueArchitecturalDetails(
   const dBeaconDome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.14, 12, 10)), dBeaconMat);
   dBeaconDome.position.set(dBeaconPos.x, oy + WH - 0.2, dBeaconPos.z);
   root.add(dBeaconDome);
-  const dBeaconLight = new THREE.PointLight(0xff6b2e, 0, 12, 1.6);
-  dBeaconLight.position.set(dBeaconPos.x, oy + WH - 0.45, dBeaconPos.z);
-  root.add(dBeaconLight);
+  // Virtual pooled light state (driven via engine's dynamicLights pool — zero extra shader lights!)
+  const beaconLight: PrologueVirtualLightState = {
+    x: dBeaconPos.x,
+    y: oy + WH - 0.45,
+    z: dBeaconPos.z,
+    color: 0xff6b2e,
+    intensity: 0,
+    distance: 12,
+  };
 
   // Draped ceiling data cables connecting down behind the Dispatch twin CRT stations
   const addDrapedCable = (cx0: number, cz0: number, cx1: number, cz1: number, sag: number) => {
@@ -1273,10 +1290,13 @@ export function buildPrologueArchitecturalDetails(
         opacity: 0,
         depthWrite: false,
         side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
       }),
     );
     const ripple = new THREE.Mesh(rippleGeo, ripMat);
-    ripple.position.set(ds.x, oy + 0.022, ds.z);
+    ripple.position.set(ds.x, oy + 0.042, ds.z);
     root.add(ripple);
     return { x: ds.x, z: ds.z, phase: ds.phase, drop, ripple, ripMat };
   });
@@ -1356,11 +1376,11 @@ export function buildPrologueArchitecturalDetails(
       dBeaconMat.color.setHex(elevatorUnlocked ? 0x56f098 : 0xff7e30);
       dBeaconMat.emissive.setHex(elevatorUnlocked ? 0x24c868 : 0xe84a18);
       dBeaconMat.emissiveIntensity = 0.8 + pulse * 2.4;
-      dBeaconLight.color.setHex(elevatorUnlocked ? 0x48e88c : 0xff6b2e);
-      dBeaconLight.intensity = 2.0 + pulse * 10.0;
+      beaconLight.color = elevatorUnlocked ? 0x48e88c : 0xff6b2e;
+      beaconLight.intensity = 2.0 + pulse * 10.0;
     } else {
       dBeaconMat.emissiveIntensity = 0.25;
-      dBeaconLight.intensity = 0;
+      beaconLight.intensity = 0;
     }
 
     // Round elevator dial gently trembles with standby tension when unlocked
@@ -1390,6 +1410,7 @@ export function buildPrologueArchitecturalDetails(
     update,
     setStoveAnchor,
     setGeneratorActive,
+    beaconLight,
   };
 }
 

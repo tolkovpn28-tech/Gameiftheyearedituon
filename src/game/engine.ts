@@ -1328,6 +1328,7 @@ export class FactoryGameEngine {
     this.transformTriggered = false;
     this.introVoiceStage = 0;
     this.exhaustedGroanCooldown = 0;
+    this.clearPowerOnTimer();
     this.audio.stopTapeVoice();
     this.audio.stopCharacterVoice();
     this.audio.setTapeDucked(false);
@@ -2138,10 +2139,34 @@ export class FactoryGameEngine {
       this.factory.secretDiskMesh.visible = false;
     }
     if (data.usedLockerCounts && typeof data.usedLockerCounts === 'object' && !Array.isArray(data.usedLockerCounts)) {
-      this.usedLockerCounts = { ...data.usedLockerCounts };
+      const cleanCounts: Record<string, number> = {};
+      for (const [k, v] of Object.entries(data.usedLockerCounts)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+          cleanCounts[k] = Math.min(999, Math.floor(v));
+        }
+      }
+      this.usedLockerCounts = cleanCounts;
     }
     if (data.denisHabits && typeof data.denisHabits === 'object' && !Array.isArray(data.denisHabits)) {
-      this.denisHabits = { ...createHabitTracker(), ...data.denisHabits };
+      const base = createHabitTracker();
+      const raw = data.denisHabits as Record<string, unknown>;
+      const numField = (key: keyof PlayerHabitTracker, min: number, max: number) => {
+        const val = raw[key];
+        return typeof val === 'number' && Number.isFinite(val)
+          ? Math.max(min, Math.min(max, val))
+          : base[key];
+      };
+      this.denisHabits = {
+        lockerHides: numField('lockerHides', 0, 20),
+        sprints: numField('sprints', 0, 25),
+        flashlightSpots: numField('flashlightSpots', 0, 20),
+        doorSlams: numField('doorSlams', 0, 15),
+        steamBlasts: numField('steamBlasts', 0, 12),
+        boltThrows: numField('boltThrows', 0, 25),
+        lastBoltTime: numField('lastBoltTime', -999, 1e9),
+        recentBoltCount: numField('recentBoltCount', 0, 6),
+      };
     }
     const closedDoorSet = toStrSet(data.closedCompartmentDoors);
     this.map.compartmentDoors.forEach((cd) => {
@@ -2524,6 +2549,7 @@ export class FactoryGameEngine {
       this.prologueMap.setDoorOpen('elevator_door', true);
       this.prologueScene.updateKeypadScreen('OPEN', 'unlocked');
       this.audio.playKeypadResult(true);
+      this.savePrologueProgress();
       this.showSubtitle('Завод', 'Код принят! Двери грузового лифта №13 открываются — зайди внутрь и потяни рычаг спуска.');
     } else {
       this.prologueKeypadError = true;
@@ -2637,6 +2663,10 @@ export class FactoryGameEngine {
         body: c.body,
         read: true,
       };
+      this.keys.clear();
+      this.isDraggingLook = false;
+      this.playerMoveSpeed = 0;
+      this.audio.stopPlayerFootsteps();
       this.exitPointerLockSafe();
       this.audio.playPickup('note');
       if (wasNew) {
@@ -2695,6 +2725,10 @@ export class FactoryGameEngine {
       n.read = true;
       this.prologueNoteReadIds.add(n.id);
       this.activeNote = n;
+      this.keys.clear();
+      this.isDraggingLook = false;
+      this.playerMoveSpeed = 0;
+      this.audio.stopPlayerFootsteps();
       this.exitPointerLockSafe();
       this.audio.playPickup('note');
       this.savePrologueProgress();
@@ -2729,8 +2763,10 @@ export class FactoryGameEngine {
         }
         this.savePrologueProgress();
       }
-      this.audio.playTapeVoice(t.id, t.transcript);
       this.showSubtitle('Кассета', t.transcript);
+      this.audio.playTapeVoice(t.id, t.transcript, (dur) => {
+        this.subtitleTimer = Math.max(this.subtitleTimer, dur);
+      });
       this.emitHud();
       return;
     }
@@ -2782,6 +2818,9 @@ export class FactoryGameEngine {
       this.prologueKeypadError = false;
       this.prologueKeypadSuccess = false;
       this.keys.clear();
+      this.isDraggingLook = false;
+      this.playerMoveSpeed = 0;
+      this.audio.stopPlayerFootsteps();
       this.audio.playFlashlightClick();
       this.exitPointerLockSafe();
       this.emitHud();
@@ -2989,6 +3028,9 @@ export class FactoryGameEngine {
     this.cctvScareTimer = 0;
     this.cullFactoryProps(this.playerX, this.playerZ);
     this.audio.playFlashlightClick();
+    if (this.phase === 'playing' && !this.activeNote && !this.mapExpanded) {
+      this.requestPointerLockSafe();
+    }
     this.emitHud();
   }
 
@@ -3442,7 +3484,13 @@ export class FactoryGameEngine {
   }
 
   public toggleFlashlight() {
-    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.cctvActive || this.mapExpanded || this.prologueKeypadOpen) return;
+    if (
+      (this.phase !== 'playing' && this.phase !== 'prologue') ||
+      this.activeNote ||
+      this.cctvActive ||
+      this.mapExpanded ||
+      this.prologueKeypadOpen
+    ) return;
     if (this.phase === 'prologue' && !this.prologueHasFlashlight) {
       this.showSubtitle('Завод', 'У тебя пока нет фонаря — забери его на ящике у печки в вестибюле.');
       return;
@@ -3711,7 +3759,11 @@ export class FactoryGameEngine {
 
     if (this.cctvActive) {
       if (e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') {
-        this.exitCctv();
+        if (this.mapExpanded && e.code !== 'KeyE') {
+          this.toggleMapExpanded();
+        } else {
+          this.exitCctv();
+        }
       } else if (e.code === 'KeyM' && !e.repeat) {
         this.toggleMapExpanded();
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
@@ -3780,7 +3832,7 @@ export class FactoryGameEngine {
     if (e.code === 'KeyF') {
       if (e.repeat) return;
       if (this.hidingLocker) {
-        this.handleInteract();
+        this.showSubtitle('Завод', 'Вы в шкафу — нажмите [E], чтобы выйти.');
         return;
       }
       this.toggleFlashlight();
@@ -3880,7 +3932,7 @@ export class FactoryGameEngine {
   };
 
   private onMouseMove = (e: MouseEvent) => {
-    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.prologueKeypadOpen) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.cctvActive || this.prologueKeypadOpen) return;
     const sens = 0.0022 * this.settings.sensitivity;
     if (this.pointerLocked) {
       this.applyLookDelta(e.movementX * sens, e.movementY * sens);
@@ -3894,7 +3946,7 @@ export class FactoryGameEngine {
   };
 
   private onMouseDown = (e: MouseEvent) => {
-    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.prologueKeypadOpen) return;
+    if ((this.phase !== 'playing' && this.phase !== 'prologue') || this.activeNote || this.mapExpanded || this.cctvActive || this.prologueKeypadOpen) return;
     this.audio.unlock();
     if (!this.pointerLocked) {
       this.requestPointerLockSafe();

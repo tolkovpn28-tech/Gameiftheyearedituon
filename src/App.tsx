@@ -358,7 +358,10 @@ export default function App() {
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Software-GL / touch screen vignette (desktop WebGL uses HorrorPostShader directly to avoid double vignetting) */}
-      {(hud.isSoftwareGl || (typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0))) &&
+      {(hud.isSoftwareGl ||
+        (typeof window !== 'undefined' &&
+          (window.matchMedia('(pointer: coarse)').matches ||
+            (window.matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0)))) &&
         (settings.vignette ?? 0.45) > 0.01 && (
         <div
           className="horror-vignette pointer-events-none fixed inset-0 z-10"
@@ -367,7 +370,10 @@ export default function App() {
       )}
 
       {/* Mobile-compatible visual style filter overlay (mirrors desktop WebGL HorrorPostShader) */}
-      {settings.visualStyle !== 'clean' && typeof window !== 'undefined' && (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0) && (
+      {settings.visualStyle !== 'clean' &&
+        typeof window !== 'undefined' &&
+        (window.matchMedia('(pointer: coarse)').matches ||
+          (window.matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0)) && (
         <div
           aria-hidden="true"
           className={`pointer-events-none fixed inset-0 z-[11] overflow-hidden ${

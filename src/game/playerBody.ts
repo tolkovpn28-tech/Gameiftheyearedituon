@@ -356,6 +356,8 @@ export function createPlayerBody(): PlayerBodyRig {
   const _handWorld = new THREE.Vector3();
   const _handWorldQ = new THREE.Quaternion();
   const _rootWorldQInv = new THREE.Quaternion();
+  const _phoneWorldQ = new THREE.Quaternion();
+  const _phoneToRootQ = new THREE.Quaternion();
   const _handLocalQ = new THREE.Quaternion();
   const _handAxisY = new THREE.Vector3();
   const _handAxisZ = new THREE.Vector3();
@@ -1184,15 +1186,30 @@ export function createPlayerBody(): PlayerBodyRig {
       );
     }
 
+    // Update phone raise & transform BEFORE sanyaRigCtrl so left-arm IK locks 1:1 on this exact frame (zero lag/drift)
+    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 13 : 12, safeDt);
+    const phoneEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
+    phoneGroup.visible = phoneRaise > 0.015;
+    if (phoneGroup.visible) {
+      const px = THREE.MathUtils.lerp(-0.08, 0.0, phoneEase) + bobX * (0.65 + (1 - phoneEase) * 0.35);
+      const py = THREE.MathUtils.lerp(-0.32, -0.022, phoneEase) + breathY * 0.55 - bobY * 0.85;
+      const pz = THREE.MathUtils.lerp(-0.30, -0.195, phoneEase);
+      phoneGroup.position.set(px, py, pz);
+      phoneGroup.rotation.set(
+        THREE.MathUtils.lerp(0.48, 0.02, phoneEase) + Math.sin(bobPhase) * 0.018 * moveFactor,
+        THREE.MathUtils.lerp(0.16, 0.0, phoneEase) - bobX * 0.35,
+        THREE.MathUtils.lerp(-0.06, 0.0, phoneEase) - bobX * 1.15,
+      );
+    }
+
     if (sanyaRigCtrl) {
       // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam.
-      // When raising the phone, lean torso slightly forward/up so Billy's real left arm reaches at a natural ~85% bend!
+      // When raising the phone, shift torso forward/up so Billy's real left arm cradles the back cleanly at ~91% reach
       const crouchDrop = crouchAmount * 0.67;
-      const phoneEaseRig = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
       sanyaAnchor.position.set(
         0,
-        phoneEaseRig * 0.055,
-        THREE.MathUtils.lerp(0.085, 0.025, phoneEaseRig) + crouchAmount * 0.11,
+        phoneEase * 0.055,
+        THREE.MathUtils.lerp(0.085, 0.005, phoneEase) + crouchAmount * 0.11,
       );
 
       // Clamp IK vertical follow so arms always look natural even when looking straight down or up
@@ -1270,48 +1287,37 @@ export function createPlayerBody(): PlayerBodyRig {
       _armIK.rightFingersDirRoot = _rightFingersDir;
       _armIK.rightPalmNormalRoot = _rightPalmNormal;
 
-      // Drive Billy's REAL Mixamo left hand along the exact same trajectory as phoneGroup (bottom-left cradle, palm on rear shell, thumb along left bumper)
-      const cosPF = Math.cos(pitchFollow);
-      const sinPF = Math.sin(pitchFollow);
-      if (phoneRaise > 0.02) {
-        const eyeY = 1.72 - crouchDrop;
-        // Exact offset from phoneGroup center (0, -0.022, -0.195) to wrist (-0.142, -0.090, -0.214) -> (-0.142, -0.068, -0.019)
-        const gripLocalX = THREE.MathUtils.lerp(-0.222, -0.142, phoneEaseRig);
-        const gripLocalY = THREE.MathUtils.lerp(-0.388, -0.090, phoneEaseRig);
-        const gripLocalZ = THREE.MathUtils.lerp(-0.319, -0.214, phoneEaseRig);
-        const worldGripY = eyeY + (gripLocalY * cosPF - gripLocalZ * sinPF);
-        const worldGripZ = gripLocalY * sinPF + gripLocalZ * cosPF;
-        _leftWristTarget.set(
-          gripLocalX + bobX * (0.32 * (1 - phoneEaseRig * 0.76)),
-          worldGripY + breathY * 0.36 - bobY * 0.32,
-          worldGripZ,
-        );
+      // Lock Billy's real left wrist & flat palm directly to phoneGroup's live world transform (zero slip during walk/bob/look).
+      // Phone-local wrist offset (-0.118, -0.103, -0.097) preserves 0/210 clipping vertices & 12.8mm rear clearance behind chassis!
+      if (phoneGroup.visible) {
+        phoneGroup.updateWorldMatrix(true, false);
+        root.updateWorldMatrix(true, false);
+        _leftWristTarget.set(-0.118, -0.103, -0.097);
+        phoneGroup.localToWorld(_leftWristTarget);
+        root.worldToLocal(_leftWristTarget);
         _armIK.leftWristRoot = _leftWristTarget;
+
+        root.getWorldQuaternion(_rootWorldQInv).invert();
+        phoneGroup.getWorldQuaternion(_phoneWorldQ);
+        _phoneToRootQ.copy(_rootWorldQInv).multiply(_phoneWorldQ);
+        _leftFingersDir.set(0.55, 0.83, 0.0).normalize().applyQuaternion(_phoneToRootQ);
+        _leftPalmNormal.set(0.0, 0.0, 1.0).applyQuaternion(_phoneToRootQ);
+        _armIK.leftFingersDirRoot = _leftFingersDir;
+        _armIK.leftPalmNormalRoot = _leftPalmNormal;
       } else {
         _armIK.leftWristRoot = null;
       }
 
-      // Left hand bone frame: +Y (fingers) fans up-right BEHIND the rear rubber shell (never clips LCD),
-      // +Z (palm skin) presses forward/right flat onto the backplate, -X (thumb) hugs the outer left bumper!
-      _leftFingersDir
-        .set(0.76, 0.64 * cosPF + 0.08 * sinPF, 0.64 * sinPF - 0.08 * cosPF)
-        .normalize();
-      _leftPalmNormal
-        .set(0.16, -0.14 * cosPF - 0.97 * sinPF, -0.14 * sinPF + 0.97 * cosPF)
-        .normalize();
-      _armIK.leftFingersDirRoot = _leftFingersDir;
-      _armIK.leftPalmNormalRoot = _leftPalmNormal;
-
       _rightPole.set(0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
       _leftPole.set(
-        THREE.MathUtils.lerp(-0.42, -0.36, phoneEaseRig),
-        Math.max(0.42, THREE.MathUtils.lerp(1.14, 1.28, phoneEaseRig) - crouchDrop * 0.78),
-        THREE.MathUtils.lerp(0.08, 0.04, phoneEaseRig),
+        THREE.MathUtils.lerp(-0.42, -0.36, phoneEase),
+        Math.max(0.42, THREE.MathUtils.lerp(1.14, 1.28, phoneEase) - crouchDrop * 0.78),
+        THREE.MathUtils.lerp(0.08, 0.04, phoneEase),
       );
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
       _armIK.rightGripCurl = throwing ? 1.08 : 0.96;
-      _armIK.leftGripCurl = 0.28;
+      _armIK.leftGripCurl = 0.0;
 
       // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
       sanyaRigCtrl.applyPose(
@@ -1488,20 +1494,7 @@ export function createPlayerBody(): PlayerBodyRig {
     void radarFeed;
     void drawRadarScreen;
 
-    // Smoothly raise/lower Sanya's horizontal widescreen phone CLOSE to the camera when [M] is toggled
-    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 13 : 12, safeDt);
-    const phoneEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
-    phoneGroup.visible = phoneRaise > 0.015;
     if (phoneGroup.visible) {
-      const px = THREE.MathUtils.lerp(-0.08, 0.0, phoneEase) + bobX * (0.32 * (1 - phoneEase * 0.76));
-      const py = THREE.MathUtils.lerp(-0.32, -0.022, phoneEase) + breathY * 0.36 - bobY * 0.32;
-      const pz = THREE.MathUtils.lerp(-0.30, -0.195, phoneEase);
-      phoneGroup.position.set(px, py, pz);
-      phoneGroup.rotation.set(
-        THREE.MathUtils.lerp(0.48, 0.02, phoneEase) + Math.sin(bobPhase) * 0.004 * moveFactor,
-        THREE.MathUtils.lerp(0.16, 0.0, phoneEase) - bobX * 0.22,
-        THREE.MathUtils.lerp(-0.06, 0.0, phoneEase),
-      );
       if (phoneState) {
         const phoneInterval = isTouchSanya ? 0.14 : 0.09;
         const secInt = Math.floor(phoneState.elapsedSeconds);

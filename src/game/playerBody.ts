@@ -1219,12 +1219,13 @@ export function createPlayerBody(): PlayerBodyRig {
 
   // --- SLEEK HORIZONTAL (16:9 LANDSCAPE) RUGGED FIELD PHONE / TABLET ---
   const phoneCanvas = document.createElement('canvas');
-  phoneCanvas.width = 768;
-  phoneCanvas.height = 432;
+  phoneCanvas.width = 640;
+  phoneCanvas.height = 360;
   const phoneCtx = phoneCanvas.getContext('2d')!;
   const phoneTex = new THREE.CanvasTexture(phoneCanvas);
   phoneTex.colorSpace = THREE.SRGBColorSpace;
-  phoneTex.anisotropy = 8;
+  phoneTex.generateMipmaps = false;
+  phoneTex.anisotropy = 1;
   phoneTex.minFilter = THREE.LinearFilter;
   phoneTex.magFilter = THREE.LinearFilter;
   textures.push(phoneTex);
@@ -1282,10 +1283,7 @@ export function createPlayerBody(): PlayerBodyRig {
     }),
   );
 
-  // Subtle cool-neutral screen bounce (no ugly green slime wash on chassis/hands!)
-  const phoneGlowLight = new THREE.PointLight(0x9ad4f5, 0, 0.55, 2);
-  phoneGlowLight.position.set(0, 0, 0.12);
-  phoneGroup.add(phoneGlowLight);
+  // Screen uses MeshBasicMaterial (toneMapped: false) so it glows crisply with ZERO extra PointLight shader recompiles!
 
   // Back matte rubberized grip shell (landscape 0.244 × 0.142 m, rounded r=0.014)
   const backShellGeo = tGeo(
@@ -1343,14 +1341,35 @@ export function createPlayerBody(): PlayerBodyRig {
   phoneGroup.add(speakerSlit, camRing, phoneLed, sidePower, sideVol);
   phoneGroup.visible = false;
 
+  // Pre-warm offline screen once at startup so the first [M] press never stalls allocating the canvas backing store
+  drawPhoneScreen(phoneCtx, phoneCanvas.width, phoneCanvas.height, 0, {
+    phase: 'prologue',
+    zoneName: 'ЗАВОД №13',
+    elapsedSeconds: 0,
+    battery: 100,
+    mapDownloaded: false,
+    playerX: 0,
+    playerZ: 0,
+    playerYaw: 0,
+    grid: null,
+    snapshot: null,
+  });
+  phoneTex.needsUpdate = true;
+
   let phoneRaise = 0;
   let lastPhoneDrawTime = -1;
   let lastPhoneDownloaded = false;
+  let lastPhoneX = NaN;
+  let lastPhoneZ = NaN;
+  let lastPhoneYaw = NaN;
+  let lastPhoneSec = -1;
+  let lastPhoneBat = -1;
+  let lastPhoneZone = '';
+  let lastPhoneFlash = 0;
 
   const hidePhoneImmediate = () => {
     phoneRaise = 0;
     phoneGroup.visible = false;
-    phoneGlowLight.intensity = 0;
   };
 
   // Camera-space red steel jerrycan (АИ-92) carried in Prologue; swapped to real GLTF jerrycan as soon as assets stream!
@@ -1487,9 +1506,14 @@ export function createPlayerBody(): PlayerBodyRig {
 
     if (sanyaRigCtrl) {
       // Shift torso slightly behind eye so looking down shows denim overalls & striding boots without collar seam.
-      // Match camera crouch drop (PLAYER_EYE_STAND 1.72 - PLAYER_EYE_CROUCH 1.05 = 0.67m) so hands stay naturally lowered!
+      // When raising the phone, lean torso slightly forward/up so Billy's real left arm reaches at a natural ~85% bend!
       const crouchDrop = crouchAmount * 0.67;
-      sanyaAnchor.position.set(0, 0, 0.085 + crouchAmount * 0.11);
+      const phoneEaseRig = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
+      sanyaAnchor.position.set(
+        0,
+        phoneEaseRig * 0.055,
+        THREE.MathUtils.lerp(0.085, 0.025, phoneEaseRig) + crouchAmount * 0.11,
+      );
 
       // Clamp IK vertical follow so arms always look natural even when looking straight down or up
       const pitchFollow = THREE.MathUtils.clamp(pitch, -0.58, 0.65);
@@ -1566,45 +1590,48 @@ export function createPlayerBody(): PlayerBodyRig {
       _armIK.rightFingersDirRoot = _rightFingersDir;
       _armIK.rightPalmNormalRoot = _rightPalmNormal;
 
-      // Drive Billy's REAL Mixamo left hand straight onto the bottom-left rear edge of the landscape phone (pitch-tracked!)
-      if (phoneRaise > 0.04) {
-        const pEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
+      // Drive Billy's REAL Mixamo left hand along the exact same trajectory as phoneGroup (bottom-left cradle, palm on rear shell, thumb along left bumper)
+      const cosPF = Math.cos(pitchFollow);
+      const sinPF = Math.sin(pitchFollow);
+      if (phoneRaise > 0.02) {
         const eyeY = 1.72 - crouchDrop;
-        const gripLocalX = -0.116;
-        const gripLocalY = -0.072;
-        const gripLocalZ = -0.214;
-        const cosP = Math.cos(pitchFollow);
-        const sinP = Math.sin(pitchFollow);
-        const worldGripY = eyeY + (gripLocalY * cosP - gripLocalZ * sinP);
-        const worldGripZ = gripLocalY * sinP + gripLocalZ * cosP;
+        // Exact offset from phoneGroup center (0, -0.022, -0.195) to wrist (-0.142, -0.090, -0.214) -> (-0.142, -0.068, -0.019)
+        const gripLocalX = THREE.MathUtils.lerp(-0.222, -0.142, phoneEaseRig);
+        const gripLocalY = THREE.MathUtils.lerp(-0.388, -0.090, phoneEaseRig);
+        const gripLocalZ = THREE.MathUtils.lerp(-0.319, -0.214, phoneEaseRig);
+        const worldGripY = eyeY + (gripLocalY * cosPF - gripLocalZ * sinPF);
+        const worldGripZ = gripLocalY * sinPF + gripLocalZ * cosPF;
         _leftWristTarget.set(
-          THREE.MathUtils.lerp(-0.24, gripLocalX, pEase) + bobX * 0.38,
-          THREE.MathUtils.lerp(1.22 - crouchDrop, worldGripY, pEase) + breathY * 0.42 - bobY * 0.38,
-          THREE.MathUtils.lerp(-0.14, worldGripZ, pEase),
+          gripLocalX + bobX * (0.32 * (1 - phoneEaseRig * 0.76)),
+          worldGripY + breathY * 0.36 - bobY * 0.32,
+          worldGripZ,
         );
         _armIK.leftWristRoot = _leftWristTarget;
       } else {
         _armIK.leftWristRoot = null;
       }
 
-      // Left hand orientation: palm angled forward/up cradling the rear housing from bottom-left so zero fingers poke past the top bezel!
-      const cosPF = Math.cos(pitchFollow);
-      const sinPF = Math.sin(pitchFollow);
+      // Left hand bone frame: +Y (fingers) fans up-right BEHIND the rear rubber shell (never clips LCD),
+      // +Z (palm skin) presses forward/right flat onto the backplate, -X (thumb) hugs the outer left bumper!
       _leftFingersDir
-        .set(0.24, 0.84 * cosPF + 0.48 * sinPF, -0.48 * cosPF + 0.84 * sinPF)
+        .set(0.76, 0.64 * cosPF + 0.08 * sinPF, 0.64 * sinPF - 0.08 * cosPF)
         .normalize();
       _leftPalmNormal
-        .set(0.22, 0.28 * cosPF - 0.93 * sinPF, 0.93 * cosPF + 0.28 * sinPF)
+        .set(0.16, -0.14 * cosPF - 0.97 * sinPF, -0.14 * sinPF + 0.97 * cosPF)
         .normalize();
       _armIK.leftFingersDirRoot = _leftFingersDir;
       _armIK.leftPalmNormalRoot = _leftPalmNormal;
 
       _rightPole.set(0.42, Math.max(0.42, 1.12 - crouchDrop * 0.78), 0.08);
-      _leftPole.set(-0.42, Math.max(0.42, 1.14 - crouchDrop * 0.78), 0.08);
+      _leftPole.set(
+        THREE.MathUtils.lerp(-0.42, -0.36, phoneEaseRig),
+        Math.max(0.42, THREE.MathUtils.lerp(1.14, 1.28, phoneEaseRig) - crouchDrop * 0.78),
+        THREE.MathUtils.lerp(0.08, 0.04, phoneEaseRig),
+      );
       _armIK.rightElbowPoleRoot = _rightPole;
       _armIK.leftElbowPoleRoot = _leftPole;
       _armIK.rightGripCurl = throwing ? 1.08 : 0.96;
-      _armIK.leftGripCurl = 0.24;
+      _armIK.leftGripCurl = 0.28;
 
       // Full-body Mixamo animation (idle breathing, crisp walk, sprint, crouch-walk, real arms!)
       sanyaRigCtrl.applyPose(
@@ -1782,32 +1809,56 @@ export function createPlayerBody(): PlayerBodyRig {
     void drawRadarScreen;
 
     // Smoothly raise/lower Sanya's horizontal widescreen phone CLOSE to the camera when [M] is toggled
-    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 12 : 11, safeDt);
+    phoneRaise = THREE.MathUtils.damp(phoneRaise, phoneOpen ? 1 : 0, phoneOpen ? 13 : 12, safeDt);
     const phoneEase = phoneRaise * phoneRaise * (3 - 2 * phoneRaise);
     phoneGroup.visible = phoneRaise > 0.015;
     if (phoneGroup.visible) {
       const px = THREE.MathUtils.lerp(-0.08, 0.0, phoneEase) + bobX * (0.32 * (1 - phoneEase * 0.76));
-      const py = THREE.MathUtils.lerp(-0.32, -0.006, phoneEase) + breathY * 0.36 - bobY * 0.32;
+      const py = THREE.MathUtils.lerp(-0.32, -0.022, phoneEase) + breathY * 0.36 - bobY * 0.32;
       const pz = THREE.MathUtils.lerp(-0.30, -0.195, phoneEase);
       phoneGroup.position.set(px, py, pz);
       phoneGroup.rotation.set(
-        THREE.MathUtils.lerp(0.55, 0.02, phoneEase) + Math.sin(bobPhase) * 0.005 * moveFactor,
-        THREE.MathUtils.lerp(0.18, 0.0, phoneEase) - bobX * 0.24,
-        THREE.MathUtils.lerp(-0.08, 0.0, phoneEase),
+        THREE.MathUtils.lerp(0.48, 0.02, phoneEase) + Math.sin(bobPhase) * 0.004 * moveFactor,
+        THREE.MathUtils.lerp(0.16, 0.0, phoneEase) - bobX * 0.22,
+        THREE.MathUtils.lerp(-0.06, 0.0, phoneEase),
       );
-      phoneGlowLight.intensity = 0.055 * phoneEase;
-      const phoneInterval = isTouchSanya ? 0.1 : 0.065;
-      const dlChanged = Boolean(phoneState?.mapDownloaded) !== lastPhoneDownloaded;
-      if (phoneState && (lastPhoneDrawTime < 0 || time < lastPhoneDrawTime || dlChanged || time - lastPhoneDrawTime >= phoneInterval)) {
-        lastPhoneDrawTime = time;
-        lastPhoneDownloaded = Boolean(phoneState.mapDownloaded);
-        drawPhoneScreen(phoneCtx, phoneCanvas.width, phoneCanvas.height, time, phoneState);
-        phoneTex.needsUpdate = true;
+      if (phoneState) {
+        const phoneInterval = isTouchSanya ? 0.14 : 0.09;
+        const secInt = Math.floor(phoneState.elapsedSeconds);
+        const batInt = Math.round(phoneState.battery);
+        const flashVal = phoneState.downloadFlash ?? 0;
+        const moved =
+          !(Math.abs(phoneState.playerX - lastPhoneX) < 0.06 &&
+            Math.abs(phoneState.playerZ - lastPhoneZ) < 0.06 &&
+            Math.abs(phoneState.playerYaw - lastPhoneYaw) < 0.025);
+        const metaChanged =
+          Boolean(phoneState.mapDownloaded) !== lastPhoneDownloaded ||
+          secInt !== lastPhoneSec ||
+          batInt !== lastPhoneBat ||
+          phoneState.zoneName !== lastPhoneZone ||
+          Math.abs(flashVal - lastPhoneFlash) > 0.01;
+        const pulseDue = time - lastPhoneDrawTime >= 0.26;
+        if (
+          lastPhoneDrawTime < 0 ||
+          time < lastPhoneDrawTime ||
+          metaChanged ||
+          ((moved || pulseDue) && time - lastPhoneDrawTime >= phoneInterval)
+        ) {
+          lastPhoneDrawTime = time;
+          lastPhoneDownloaded = Boolean(phoneState.mapDownloaded);
+          lastPhoneX = phoneState.playerX;
+          lastPhoneZ = phoneState.playerZ;
+          lastPhoneYaw = phoneState.playerYaw;
+          lastPhoneSec = secInt;
+          lastPhoneBat = batInt;
+          lastPhoneZone = phoneState.zoneName;
+          lastPhoneFlash = flashVal;
+          drawPhoneScreen(phoneCtx, phoneCanvas.width, phoneCanvas.height, time, phoneState);
+          phoneTex.needsUpdate = true;
+        }
       }
       phoneLedMat.emissive.setHex(phoneState?.mapDownloaded ? 0x65e8a4 : 0xf08a72);
       phoneLedMat.emissiveIntensity = phoneState?.mapDownloaded ? 1.5 : 1.0;
-    } else {
-      phoneGlowLight.intensity = 0;
     }
 
     lensMat.emissiveIntensity = flashlightOn ? 3.8 : 0.0;

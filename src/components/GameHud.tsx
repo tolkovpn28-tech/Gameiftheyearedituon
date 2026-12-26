@@ -326,19 +326,6 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Top-center clean floating status/voice text (no bulky box!) */}
-        {hud.subtitle && !hud.phoneOpen && (
-          <div
-            className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 text-center max-w-[min(78vw,34rem)] px-3 text-xs sm:text-sm font-medium text-[#f4f1ea] leading-snug"
-            style={{
-              top: 'max(3.15rem, calc(env(safe-area-inset-top) + 2.5rem))',
-              textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.85)',
-            }}
-          >
-            {hud.subtitle.text}
-          </div>
-        )}
-
         {/* Center reticle + minimal floating interaction text */}
         {!keypadBlocked && !hud.phoneOpen && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
@@ -363,11 +350,14 @@ export function GameHud({
           </div>
         )}
 
-        {/* Bottom row: key hints & desktop corner meters */}
+        {/* Bottom row: subtitles at bottom-center, key hints & desktop corner meters */}
         <div className="relative z-10 flex items-end justify-between gap-4">
-          <div className="flex flex-col gap-2 max-w-xl" style={{ textShadow: shadowText }}>
-            {!isTouch && !keypadBlocked && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#cfc7ba]/85">
+          {!isTouch && (
+            <div className="flex flex-col gap-2 min-w-[148px] max-w-xs shrink-0" style={{ textShadow: shadowText }}>
+              {!keypadBlocked && (
+                <div
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#cfc7ba]/85 transition-opacity duration-150 ${hud.subtitle ? 'opacity-0' : 'opacity-100'}`}
+                >
                 <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   <WasdPrompt size={15} color="#cfc7ba" />
                   <span>шаг</span>
@@ -396,6 +386,26 @@ export function GameHud({
                   <KeyPrompt glyph="shift" size={16} color="#cfc7ba" />
                   <span>бег</span>
                 </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Clean bottom-center prologue subtitle (no bulky dark box) */}
+          <div className="flex-1 flex flex-col items-center justify-end px-2 pb-1">
+            {hud.subtitle && !hud.phoneOpen && (
+              <div
+                className={`pointer-events-none text-center leading-snug ${isTouch ? 'max-w-[54vw]' : 'max-w-[min(70vw,40rem)]'}`}
+                style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 12px rgba(0,0,0,0.88)' }}
+              >
+                {hud.subtitle.speaker && (
+                  <div className="text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#f0c078]/90 mb-0.5">
+                    {hud.subtitle.speaker}
+                  </div>
+                )}
+                <div className="text-xs sm:text-sm font-medium text-[#f4f1ea]">
+                  {hud.subtitle.text}
+                </div>
               </div>
             )}
           </div>
@@ -980,13 +990,17 @@ export function GameHud({
         <div className="flex-1 flex flex-col items-center justify-end gap-2 px-2 pb-1">
           {hud.subtitle && !hud.phoneOpen && (
             <div
-              className="fixed left-1/2 -translate-x-1/2 z-30 pointer-events-none text-center text-[#f4f1ea] leading-snug text-xs sm:text-sm font-medium max-w-[min(78vw,34rem)] px-3"
-              style={{
-                top: 'max(3.15rem, calc(env(safe-area-inset-top) + 2.5rem))',
-                textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.85)',
-              }}
+              className={`pointer-events-none text-center leading-snug ${isTouch ? 'max-w-[54vw]' : 'max-w-[min(70vw,40rem)]'}`}
+              style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98), 0 0 12px rgba(0,0,0,0.88)' }}
             >
-              {hud.subtitle.text}
+              {hud.subtitle.speaker && (
+                <div className="text-[10px] font-mono-num uppercase tracking-[0.14em] text-[#f0c078]/90 mb-0.5">
+                  {hud.subtitle.speaker}
+                </div>
+              )}
+              <div className="text-xs sm:text-sm font-medium text-[#f4f1ea]">
+                {hud.subtitle.text}
+              </div>
             </div>
           )}
 

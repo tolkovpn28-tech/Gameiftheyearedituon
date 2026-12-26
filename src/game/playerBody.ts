@@ -13,7 +13,6 @@ import {
 
 import { drawPhoneScreen, type PhoneScreenState } from './phoneMapCanvas';
 import { cloneNormalizedModel, type NormalizedModelAsset } from './modelLibrary';
-import { computeRadarBlipSweepState } from './radarSweep';
 import type { RadarBlip } from './types';
 
 export interface PlayerRadarFeed {
@@ -696,15 +695,15 @@ export function createPlayerBody(): PlayerBodyRig {
   thumbEnd.position.copy(thumbCurve.getPoint(1));
   handGrip.add(thumbBase, thumbTipTube, thumbEnd);
 
-  // --- CAMERA-ATTACHED LEFT FOREARM & LIVE SOVIET CRT MOTION RADAR («МД-13») ---
+  // Legacy CRT radar («МД-13») permanently replaced by diegetic landscape phone — keep 1x1 stub to avoid wasting ~5 MB VRAM
   const radarCanvas = document.createElement('canvas');
-  radarCanvas.width = 512;
-  radarCanvas.height = 512;
-  const radarCtx = radarCanvas.getContext('2d')!;
+  radarCanvas.width = 1;
+  radarCanvas.height = 1;
   const radarTex = new THREE.CanvasTexture(radarCanvas);
   radarTex.colorSpace = THREE.SRGBColorSpace;
-  radarTex.anisotropy = 8;
-  radarTex.minFilter = THREE.LinearMipmapLinearFilter;
+  radarTex.generateMipmaps = false;
+  radarTex.anisotropy = 1;
+  radarTex.minFilter = THREE.LinearFilter;
   radarTex.magFilter = THREE.LinearFilter;
   textures.push(radarTex);
 
@@ -893,329 +892,10 @@ export function createPlayerBody(): PlayerBodyRig {
   let flashlightDeploy = 1;
   let radarDeploy = 1;
 
-  const buildStaticRadarBg = (powerOn: boolean, denisOnly: boolean) => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const g = c.getContext('2d')!;
-    const cx = 256;
-    const cy = 256;
-    const outerR = 212;
-
-    g.fillStyle = denisOnly ? '#090304' : '#020c07';
-    g.fillRect(0, 0, 512, 512);
-    const bgGrad = g.createRadialGradient(cx, cy, 16, cx, cy, 248);
-    if (denisOnly) {
-      bgGrad.addColorStop(0, 'rgba(130, 32, 24, 0.32)');
-      bgGrad.addColorStop(0.68, 'rgba(34, 8, 8, 0.45)');
-      bgGrad.addColorStop(1, 'rgba(6, 2, 2, 0.98)');
-    } else {
-      bgGrad.addColorStop(0, powerOn ? 'rgba(36, 138, 86, 0.30)' : 'rgba(22, 108, 62, 0.26)');
-      bgGrad.addColorStop(0.68, 'rgba(4, 28, 16, 0.44)');
-      bgGrad.addColorStop(1, 'rgba(1, 5, 3, 0.98)');
-    }
-    g.fillStyle = bgGrad;
-    g.fillRect(0, 0, 512, 512);
-
-    g.strokeStyle = denisOnly ? 'rgba(255, 112, 92, 0.32)' : 'rgba(98, 242, 156, 0.30)';
-    g.lineWidth = 2.2;
-    for (const r of [70, 140]) {
-      g.setLineDash([8, 8]);
-      g.beginPath();
-      g.arc(cx, cy, r, 0, Math.PI * 2);
-      g.stroke();
-    }
-    g.setLineDash([]);
-    g.strokeStyle = denisOnly ? 'rgba(255, 128, 104, 0.72)' : 'rgba(116, 250, 172, 0.62)';
-    g.lineWidth = 3.5;
-    g.beginPath();
-    g.arc(cx, cy, outerR, 0, Math.PI * 2);
-    g.stroke();
-
-    g.strokeStyle = denisOnly ? 'rgba(255, 112, 92, 0.24)' : 'rgba(96, 236, 152, 0.24)';
-    g.lineWidth = 2.0;
-    g.beginPath();
-    g.moveTo(cx, cy - outerR); g.lineTo(cx, cy + outerR);
-    g.moveTo(cx - outerR, cy); g.lineTo(cx + outerR, cy);
-    g.stroke();
-
-    for (let deg = 0; deg < 360; deg += 15) {
-      const a = (deg * Math.PI) / 180;
-      const major = deg % 90 === 0;
-      const mid = deg % 45 === 0;
-      const inner = major ? outerR - 18 : mid ? outerR - 12 : outerR - 7;
-      g.strokeStyle = denisOnly
-        ? major ? 'rgba(255, 168, 150, 0.85)' : 'rgba(255, 110, 92, 0.40)'
-        : major ? 'rgba(164, 255, 200, 0.85)' : 'rgba(104, 238, 158, 0.40)';
-      g.lineWidth = major ? 3.4 : 2.0;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-      g.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
-      g.stroke();
-    }
-    return c;
+  const drawRadarScreen = (_time: number, _feed?: PlayerRadarFeed) => {
+    void _time;
+    void _feed;
   };
-  const staticRadarBgNormal = buildStaticRadarBg(false, false);
-  const staticRadarBgPower = buildStaticRadarBg(true, false);
-  const staticRadarBgDenis = buildStaticRadarBg(false, true);
-
-  // Subtle crisp CRT glass sheen & ultra-light scanlines so radar stays razor-sharp!
-  const staticRadarOverlay = document.createElement('canvas');
-  staticRadarOverlay.width = 512;
-  staticRadarOverlay.height = 512;
-  {
-    const g = staticRadarOverlay.getContext('2d')!;
-    g.strokeStyle = 'rgba(225, 255, 240, 0.06)';
-    g.lineWidth = 14;
-    g.beginPath();
-    g.arc(256, 256, 182, -Math.PI * 0.84, -Math.PI * 0.58);
-    g.stroke();
-    g.fillStyle = 'rgba(0, 0, 0, 0.065)';
-    for (let y = 0; y < 512; y += 8) g.fillRect(0, y, 512, 1.5);
-  }
-
-  let lastRadarDrawTime = -1;
-  let lastDenisOnly = false;
-  let lastPowerOn = false;
-  const drawRadarScreen = (time: number, feed?: PlayerRadarFeed) => {
-    const ctx = radarCtx;
-    const danger = feed?.danger ?? 0;
-    const sweep = feed?.sweepAngle ?? (time * 1.65) % (Math.PI * 2);
-    const denisDist = feed?.denisDist ?? 99;
-    const powerOn = feed?.powerRestored ?? false;
-    const denisOnly = feed?.denisOnly ?? false;
-
-    const cx = 256;
-    const cy = 256;
-    const outerR = 212;
-
-    ctx.drawImage(
-      denisOnly ? staticRadarBgDenis : powerOn ? staticRadarBgPower : staticRadarBgNormal,
-      0,
-      0,
-    );
-
-    // Smooth layered phosphor persistence trail (~1.35 rad crisp afterglow)
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(sweep - Math.PI * 0.5);
-    const trailArc = 1.35;
-    const slices = 12;
-    const isRed = denisOnly || danger > 0.55;
-    for (let i = 0; i < slices; i++) {
-      const t0 = i / slices;
-      const t1 = (i + 1) / slices;
-      const a0 = -trailArc * (1 - t0);
-      const a1 = -trailArc * (1 - t1);
-      const intensity = Math.pow(t1, 2.3);
-      const alpha = 0.015 + intensity * (isRed ? 0.28 : 0.24);
-      ctx.fillStyle = isRed
-        ? `rgba(255, 92, 68, ${alpha.toFixed(3)})`
-        : `rgba(92, 248, 156, ${alpha.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, outerR - 2, a0, a1 + 0.004);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Crisp high-contrast leading scan beam
-    ctx.strokeStyle = isRed ? 'rgba(255, 130, 108, 0.42)' : 'rgba(130, 255, 184, 0.36)';
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 2, 0); ctx.stroke();
-    ctx.strokeStyle = isRed ? 'rgba(255, 224, 214, 0.98)' : 'rgba(222, 255, 236, 0.98)';
-    ctx.lineWidth = 4.0;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(outerR - 2, 0); ctx.stroke();
-    ctx.restore();
-
-    // Live target blips with crisp phosphor persistence & echo rings
-    const blips = feed?.blips ?? [];
-    for (const b of blips) {
-      if (denisOnly && b.kind !== 'denis') continue;
-      const bx = cx + b.relX * 196;
-      const by = cy + b.relZ * 196;
-      const sw = computeRadarBlipSweepState(sweep, b.relX, b.relZ);
-      const p = sw.persistence;
-      const flash = sw.flash;
-
-      if (b.kind === 'denis') {
-        const alpha = denisOnly ? 1 : Math.min(1, 0.42 + p * 0.58 + flash * 0.35);
-        if (sw.ringProgress !== null) {
-          const rRing = 14 + sw.ringProgress * 46;
-          const rAlpha = (1 - sw.ringProgress) * 0.85;
-          ctx.strokeStyle = `rgba(255, 96, 72, ${rAlpha.toFixed(3)})`;
-          ctx.lineWidth = 3.8;
-          ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.fillStyle = `rgba(255, 58, 40, ${(0.38 * alpha + flash * 0.25).toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 22 + flash * 12, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(255, 72, 52, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, (denisOnly ? 13 : 11) + flash * 5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = `rgba(255, 245, 240, ${(0.65 * p + flash * 0.55).toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 5.5 + flash * 2.2, 0, Math.PI * 2); ctx.fill();
-        if (denisOnly) {
-          // Crisp rim chevron when Denis is beyond 46m radar range
-          if (denisDist > 46) {
-            const ang = Math.atan2(b.relZ, b.relX);
-            ctx.save();
-            ctx.translate(cx + Math.cos(ang) * (outerR - 6), cy + Math.sin(ang) * (outerR - 6));
-            ctx.rotate(ang);
-            ctx.fillStyle = '#ffe5de';
-            ctx.beginPath();
-            ctx.moveTo(10, 0);
-            ctx.lineTo(-7, -8);
-            ctx.lineTo(-7, 8);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
-          // Clamped crisp meter tag right beside Denis's blip (never clipped off CRT edge)
-          ctx.font = 'bold 28px monospace';
-          ctx.textAlign = 'center';
-          const tagX = Math.max(76, Math.min(436, bx));
-          const tagY = Math.max(92, Math.min(414, by < cy ? by + 38 : by - 22));
-          const tagText = Number.isFinite(denisDist) && denisDist < 500 ? `${Math.round(denisDist)}м` : '>46м';
-          ctx.fillStyle = '#060202';
-          ctx.fillText(tagText, tagX + 2, tagY + 2);
-          ctx.fillStyle = '#ffe5de';
-          ctx.fillText(tagText, tagX, tagY);
-        }
-      } else if (b.kind === 'fuse') {
-        const alpha = Math.min(1, 0.36 + p * 0.64 + flash * 0.35);
-        if (sw.ringProgress !== null) {
-          const rRing = 10 + sw.ringProgress * 30;
-          ctx.strokeStyle = `rgba(255, 206, 98, ${((1 - sw.ringProgress) * 0.7).toFixed(3)})`;
-          ctx.lineWidth = 2.8;
-          ctx.beginPath(); ctx.arc(bx, by, rRing, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.fillStyle = `rgba(255, 202, 86, ${alpha.toFixed(3)})`;
-        const s = 9 + flash * 3.8;
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.restore();
-      } else if (b.kind === 'trap_part' || b.kind === 'press_console' || b.kind === 'kill_zone') {
-        const alpha = Math.min(1, 0.38 + p * 0.62 + flash * 0.35);
-        if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(92, 244, 255, ${((1 - sw.ringProgress) * 0.72).toFixed(3)})`;
-          ctx.lineWidth = 3.0;
-          ctx.beginPath(); ctx.arc(bx, by, 10 + sw.ringProgress * 32, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.fillStyle = `rgba(88, 244, 255, ${alpha.toFixed(3)})`;
-        const s = 9.2 + flash * 4.0;
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.restore();
-      } else if (
-        b.kind === 'puzzle_valve' ||
-        b.kind === 'puzzle_gear' ||
-        b.kind === 'puzzle_mech' ||
-        b.kind === 'relay' ||
-        b.kind === 'code_plaque'
-      ) {
-        const alpha = Math.min(1, 0.36 + p * 0.64 + flash * 0.3);
-        const rgb = b.kind === 'puzzle_gear' ? '248,212,126' : b.kind === 'relay' ? '230,148,80' : '212,166,92';
-        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
-        const s = 9 + flash * 3.6;
-        ctx.save();
-        ctx.translate(bx, by);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillRect(-s, -s, s * 2, s * 2);
-        ctx.restore();
-      } else if (b.kind === 'descent') {
-        const alpha = Math.min(1, 0.44 + p * 0.56 + flash * 0.35);
-        if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(255, 92, 72, ${((1 - sw.ringProgress) * 0.78).toFixed(3)})`;
-          ctx.lineWidth = 3.2;
-          ctx.beginPath(); ctx.arc(bx, by, 12 + sw.ringProgress * 38, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.fillStyle = `rgba(255, 80, 62, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 10.5 + flash * 4.4, 0, Math.PI * 2); ctx.fill();
-      } else if (b.kind === 'exit' || b.kind === 'breaker') {
-        const alpha = Math.min(1, 0.42 + p * 0.58 + flash * 0.35);
-        if (sw.ringProgress !== null) {
-          ctx.strokeStyle = `rgba(136, 255, 186, ${((1 - sw.ringProgress) * 0.74).toFixed(3)})`;
-          ctx.lineWidth = 3.0;
-          ctx.beginPath(); ctx.arc(bx, by, 10 + sw.ringProgress * 36, 0, Math.PI * 2); ctx.stroke();
-        }
-        ctx.fillStyle = `rgba(136, 255, 186, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 11 + flash * 4.0, 0, Math.PI * 2); ctx.fill();
-      } else {
-        const alpha = Math.min(1, 0.32 + p * 0.68 + flash * 0.3);
-        ctx.fillStyle = `rgba(138, 224, 245, ${alpha.toFixed(3)})`;
-        ctx.beginPath(); ctx.arc(bx, by, 6.8 + flash * 3.0, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-
-    // Center player heading marker
-    ctx.fillStyle = '#f2fff6';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 17);
-    ctx.lineTo(cx - 10, cy + 12);
-    ctx.lineTo(cx + 10, cy + 12);
-    ctx.closePath();
-    ctx.fill();
-
-    // Authentic proximity EMI flicker when Denis is dangerously close (including slamming behind the barred KIPiA door!)
-    const proxStress = Number.isFinite(denisDist) && denisDist < 12 ? (1 - denisDist / 12) * 0.92 : 0;
-    const emiLevel = Math.max(danger, proxStress);
-    if (emiLevel > 0.35) {
-      const nBars = Math.max(1, Math.floor(emiLevel * 4));
-      for (let i = 0; i < nBars; i++) {
-        const sy = Math.random() * 512;
-        ctx.fillStyle = `rgba(255, 108, 82, ${(0.06 + emiLevel * 0.11 * Math.random()).toFixed(3)})`;
-        ctx.fillRect(0, sy, 512, 2 + Math.random() * 4);
-      }
-      if (emiLevel > 0.58) {
-        const borderAlpha = (emiLevel - 0.5) * 0.45 * (0.65 + 0.35 * Math.sin(performance.now() * 0.016));
-        ctx.strokeStyle = `rgba(255, 86, 62, ${borderAlpha.toFixed(3)})`;
-        ctx.lineWidth = 6;
-        ctx.strokeRect(4, 4, 504, 504);
-      }
-    }
-
-    // Ultra-subtle CRT sheen + hairline scanlines
-    ctx.drawImage(staticRadarOverlay, 0, 0);
-
-    // Razor-sharp header & distance HUD printed directly onto the 512px CRT face
-    ctx.font = 'bold 34px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = isRed ? '#ff917a' : '#adffd0';
-    ctx.fillText(denisOnly ? 'ДЕНИС' : 'МД-13', 24, 48);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = isRed ? '#ffd5cc' : '#dcffe8';
-    const hasDenisTarget = Number.isFinite(denisDist) && denisDist < 500;
-    const distStr = hasDenisTarget ? `${Math.round(denisDist)}м` : 'НЕТ';
-    ctx.fillText(distStr, 488, 48);
-
-    if (denisOnly) {
-      // Prominent bottom banner showing exact distance in meters
-      ctx.fillStyle = 'rgba(28, 6, 6, 0.86)';
-      ctx.fillRect(18, 434, 476, 60);
-      ctx.strokeStyle = 'rgba(255, 118, 96, 0.72)';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(18, 434, 476, 60);
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 36px monospace';
-      ctx.fillStyle = '#ffeae4';
-      const banner = hasDenisTarget ? `ДО НЕГО: ${Math.round(denisDist)} м` : 'ЦЕЛЬ НЕ НАЙДЕНА';
-      ctx.fillText(banner, 256, 476);
-    } else {
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 28px monospace';
-      ctx.fillStyle = isRed ? 'rgba(255, 148, 124, 0.95)' : 'rgba(156, 248, 192, 0.92)';
-      ctx.fillText(powerOn ? 'ВЫХОД' : danger > 0.5 ? 'ТРЕВОГА' : 'ПОИСК', 24, 484);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(156, 248, 192, 0.76)';
-      ctx.fillText('46м', 488, 484);
-    }
-
-    radarTex.needsUpdate = true;
-  };
-  drawRadarScreen(0);
 
   // --- SLEEK HORIZONTAL (16:9 LANDSCAPE) RUGGED FIELD PHONE / TABLET ---
   const phoneCanvas = document.createElement('canvas');
@@ -1872,11 +1552,6 @@ export function createPlayerBody(): PlayerBodyRig {
     isTouchHardware = false,
   ) => {
     isTouchSanya = isTouchHardware;
-    if (isTouchHardware) {
-      radarTex.generateMipmaps = false;
-      radarTex.minFilter = THREE.LinearFilter;
-      radarTex.needsUpdate = true;
-    }
     if (loadedSanyaScene) {
       sanyaAnchor.clear();
       disposeObjectSubtree(loadedSanyaScene);

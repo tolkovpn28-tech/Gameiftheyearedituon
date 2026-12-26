@@ -464,6 +464,10 @@ export class FactoryGameEngine {
   private phoneDownloadFlash = 0;
   private cachedFactoryPhoneGrid: PhoneMapGrid | null = null;
   private cachedProloguePhoneGrid: PhoneMapGrid | null = null;
+  private cachedPhoneState: PhoneScreenState | null = null;
+  private cachedPhoneStateTime = -1;
+  private cachedPhoneStatePhase: 'prologue' | 'playing' | null = null;
+  private cachedPhoneStateDl = false;
   private pointerLocked = false;
   private bestTimeSeconds: number | null = null;
   private readNoteIds = new Set<string>();
@@ -858,7 +862,7 @@ export class FactoryGameEngine {
 
     // Camera (raised near & tightened far for much stronger depth-buffer precision & zero surface flicker!)
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.15, 130);
+    this.camera = new THREE.PerspectiveCamera(72, aspect, 0.08, 130);
     this.scene.add(this.camera);
 
     // Tight dark warm bounce so real PointLight pools cut dramatically out of velvet shadow
@@ -1602,7 +1606,7 @@ export class FactoryGameEngine {
     this.jumpscareThudPlayed = false;
     this.jumpscareLight.intensity = 0;
     this.jumpscareRimLight.intensity = 0;
-    this.camera.near = 0.15;
+    this.camera.near = 0.08;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.monsterGrowlCooldown = 6.0;
@@ -2772,9 +2776,9 @@ export class FactoryGameEngine {
       this.mapDownloaded = true;
       this.phoneDownloadFlash = 1.0;
       this.phoneOpen = true;
+      this.cachedPhoneState = null;
       this.audio.playEquipmentPickup('radar');
       this.savePrologueProgress();
-      this.showSubtitle('Завод', 'Схема Завода №13 загружена на телефон. Нажмите [M], чтобы приблизить или убрать.');
       this.emitHud();
       return;
     }
@@ -3201,7 +3205,7 @@ export class FactoryGameEngine {
     this.jumpscareThudPlayed = false;
     this.jumpscareLight.intensity = 0;
     this.jumpscareRimLight.intensity = 0;
-    this.camera.near = 0.12;
+    this.camera.near = 0.08;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.audio.stopCharacterVoice();
@@ -3514,6 +3518,7 @@ export class FactoryGameEngine {
   public toggleMapExpanded() {
     if (this.phase !== 'playing' && this.phase !== 'prologue') return;
     if (this.activeNote || this.prologueKeypadOpen || this.hidingLocker) return;
+    if (this.chasePrompt?.status === 'active') return;
     if (this.cctvActive) {
       this.cctvActive = false;
       this.cctvDenisVisible = false;
@@ -5937,7 +5942,7 @@ export class FactoryGameEngine {
     this.jumpscareSlap = 0;
     this.jumpscareLight.intensity = 0;
     this.jumpscareRimLight.intensity = 0;
-    this.camera.near = 0.12;
+    this.camera.near = 0.08;
     this.camera.fov = this.settings.fov;
     this.camera.updateProjectionMatrix();
     this.showSubtitle(
@@ -6333,6 +6338,10 @@ export class FactoryGameEngine {
           const span = Math.max(1, activeStation.triggerMaxX - activeStation.triggerMinX);
           const progress = THREE.MathUtils.clamp(1 - (this.playerX - activeStation.triggerMinX) / span, 0.02, 1);
           const prev = this.chasePrompt;
+          if (this.phoneOpen) {
+            this.phoneOpen = false;
+            this.playerBody?.hidePhoneImmediate();
+          }
           this.chasePrompt = {
             id: activeStation.id,
             label: activeStation.label,
@@ -7972,6 +7981,26 @@ export class FactoryGameEngine {
       this.phoneDownloadFlash = Math.max(0, this.phoneDownloadFlash - dt * 1.4);
     }
     const isPrologue = this.phase === 'prologue';
+    const curPhase: 'prologue' | 'playing' = isPrologue ? 'prologue' : 'playing';
+    const interval = this.isTouchHardware ? 0.14 : 0.09;
+    if (
+      this.cachedPhoneState &&
+      this.cachedPhoneStatePhase === curPhase &&
+      this.cachedPhoneStateDl === this.mapDownloaded &&
+      this.phoneDownloadFlash <= 0 &&
+      this.simTime >= this.cachedPhoneStateTime &&
+      this.simTime - this.cachedPhoneStateTime < interval
+    ) {
+      this.cachedPhoneState.playerX = this.playerX;
+      this.cachedPhoneState.playerZ = this.playerZ;
+      this.cachedPhoneState.playerYaw = this.yaw;
+      this.cachedPhoneState.elapsedSeconds = this.elapsedSeconds;
+      this.cachedPhoneState.battery = this.battery;
+      return this.cachedPhoneState;
+    }
+    this.cachedPhoneStateTime = this.simTime;
+    this.cachedPhoneStatePhase = curPhase;
+    this.cachedPhoneStateDl = this.mapDownloaded;
     const zoneId = isPrologue
       ? this.prologueMap.getZoneAt(this.playerX, this.playerZ)
       : this.map.getZoneAt(this.playerX, this.playerZ);
@@ -8000,7 +8029,7 @@ export class FactoryGameEngine {
           prologueHints.push({ x: this.prologueMap.elevatorCenter.x, z: this.prologueMap.elevatorCenter.z, kind: 'exit', label: 'ЛИФТ' });
         }
       }
-      return {
+      const pState: PhoneScreenState = {
         phase: 'prologue',
         zoneName,
         elapsedSeconds: this.elapsedSeconds,
@@ -8014,10 +8043,12 @@ export class FactoryGameEngine {
         prologueHints,
         downloadFlash: this.phoneDownloadFlash,
       };
+      this.cachedPhoneState = pState;
+      return pState;
     }
 
     // Main factory snapshot — subtle objective/room hints only; NEVER leak Denis position or radar blips!
-    return {
+    const mState: PhoneScreenState = {
       phase: 'playing',
       zoneName,
       elapsedSeconds: this.elapsedSeconds,
@@ -8139,6 +8170,8 @@ export class FactoryGameEngine {
       },
       downloadFlash: this.phoneDownloadFlash,
     };
+    this.cachedPhoneState = mState;
+    return mState;
   }
 
   public getMapGridForUi() {

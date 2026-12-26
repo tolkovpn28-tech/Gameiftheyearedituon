@@ -1077,29 +1077,35 @@ export function buildPrologueArchitecturalDetails(
   genBorder.position.set(genCenter.x, oy + 0.02, genCenter.z);
   root.add(genBorder);
 
-  // Generator exhaust vent pipe anchored cleanly from enlarged muffler stub -> cast-iron elbows -> ceiling flange
-  const exhDrop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.072, 0.62, 10)), mats.steelDark);
-  exhDrop.position.set(genCenter.x + 0.22, oy + 0.96, genCenter.z - 0.42);
-  root.add(exhDrop);
-  const exhElbowGen = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.082, 10, 8)), mats.steelDark);
-  exhElbowGen.position.set(genCenter.x + 0.22, oy + 1.24, genCenter.z - 0.42);
-  root.add(exhElbowGen);
-  const exhHorz = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 1.26, 10)), mats.steelRusted);
-  exhHorz.rotation.z = Math.PI / 2;
-  exhHorz.position.set(genCenter.x - 0.41, oy + 1.24, genCenter.z - 0.42);
-  root.add(exhHorz);
-  const exhElbowWall = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.082, 10, 8)), mats.steelDark);
-  exhElbowWall.position.set(genCenter.x - 1.04, oy + 1.24, genCenter.z - 0.42);
-  root.add(exhElbowWall);
-  const exhVert = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, WH - 1.24, 10)), mats.steelRusted);
-  exhVert.position.set(genCenter.x - 1.04, oy + 1.24 + (WH - 1.24) / 2, genCenter.z - 0.42);
-  root.add(exhVert);
-  const exhCeilFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 12)), mats.steelDark);
-  exhCeilFlange.position.set(genCenter.x - 1.04, oy + WH - 0.03, genCenter.z - 0.42);
-  root.add(exhCeilFlange);
-  const exhCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.07, 10)), mats.brass);
-  exhCollar.position.set(genCenter.x + 0.22, oy + 0.72, genCenter.z - 0.42);
+  // Generator exhaust vent pipe anchored cleanly from enlarged muffler flange (top ~1.10m on pad) -> cast-iron elbows -> clamped vertical stack
+  const exhCollar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.105, 0.112, 0.06, 12)), mats.brass);
+  exhCollar.position.set(genCenter.x + 0.18, oy + 1.04, genCenter.z - 0.34);
   root.add(exhCollar);
+  const exhDrop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.064, 0.072, 0.34, 10)), mats.steelDark);
+  exhDrop.position.set(genCenter.x + 0.18, oy + 1.19, genCenter.z - 0.34);
+  root.add(exhDrop);
+  const exhElbowGen = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.08, 10, 8)), mats.steelDark);
+  exhElbowGen.position.set(genCenter.x + 0.18, oy + 1.36, genCenter.z - 0.34);
+  root.add(exhElbowGen);
+  const exhHorz = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.064, 0.064, 1.24, 10)), mats.steelRusted);
+  exhHorz.rotation.z = Math.PI / 2;
+  exhHorz.position.set(genCenter.x - 0.43, oy + 1.36, genCenter.z - 0.34);
+  root.add(exhHorz);
+  const exhElbowWall = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.08, 10, 8)), mats.steelDark);
+  exhElbowWall.position.set(genCenter.x - 1.04, oy + 1.36, genCenter.z - 0.34);
+  root.add(exhElbowWall);
+  const exhVert = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.066, 0.066, WH - 0.06, 10)), mats.steelRusted);
+  exhVert.position.set(genCenter.x - 1.04, oy + (WH + 0.06) * 0.5, genCenter.z - 0.34);
+  root.add(exhVert);
+  const exhFloorBoot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 0.07, 12)), mats.steelDark);
+  exhFloorBoot.position.set(genCenter.x - 1.04, oy + 0.095, genCenter.z - 0.34);
+  root.add(exhFloorBoot);
+  const exhClampTop = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.06, 12)), mats.steelDark);
+  exhClampTop.position.set(genCenter.x - 1.04, oy + 2.35, genCenter.z - 0.34);
+  root.add(exhClampTop);
+  const exhCeilFlange = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 12)), mats.steelDark);
+  exhCeilFlange.position.set(genCenter.x - 1.04, oy + WH - 0.03, genCenter.z - 0.34);
+  root.add(exhCeilFlange);
 
   // Giant Soviet High-Voltage Switchgear Cabinet Wall («ВРУ-380В») on north wall
   const swPos = map.cellToWorld(3.4, 10.58);
@@ -1149,8 +1155,8 @@ export function buildPrologueArchitecturalDetails(
   const smokePos = new Float32Array(smokeCount * 3);
   for (let i = 0; i < smokeCount; i++) {
     smokePos[i * 3] = genCenter.x - 1.04;
-    smokePos[i * 3 + 1] = oy + 2.0;
-    smokePos[i * 3 + 2] = genCenter.z - 0.42;
+    smokePos[i * 3 + 1] = oy + 1.48;
+    smokePos[i * 3 + 2] = genCenter.z - 0.34;
   }
   const smokeGeo = trackGeo(new THREE.BufferGeometry());
   const smokeAttr = new THREE.BufferAttribute(smokePos, 3);
@@ -1573,14 +1579,14 @@ export function buildPrologueArchitecturalDetails(
       }
     });
 
-    // Generator exhaust smoke puffs rising softly
+    // Generator exhaust smoke puffs rising precisely from the exhaust manifold elbow & clamped vertical stack
     if (genActive) {
       smokeMat.opacity = 0.22;
       for (let i = 0; i < smokeCount; i++) {
         const cyc = (time * 0.65 + i / smokeCount) % 1;
-        smokePos[i * 3] = genCenter.x - 0.9 + Math.sin(time * 2 + i) * 0.14 * cyc;
-        smokePos[i * 3 + 1] = oy + 1.4 + cyc * 2.6;
-        smokePos[i * 3 + 2] = genCenter.z - 0.35 + Math.cos(time * 1.7 + i) * 0.14 * cyc;
+        smokePos[i * 3] = genCenter.x - 1.04 + Math.sin(time * 2 + i) * 0.12 * cyc;
+        smokePos[i * 3 + 1] = oy + 1.42 + cyc * 2.4;
+        smokePos[i * 3 + 2] = genCenter.z - 0.34 + Math.cos(time * 1.7 + i) * 0.12 * cyc;
       }
       smokeAttr.needsUpdate = true;
     } else {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { assetUrl } from './assetUrl';
 
-export const SANYA_MODEL_URL = '/assets/models/sanya/scene.gltf';
+export const SANYA_MODEL_URL = assetUrl('assets/models/sanya/scene.gltf');
 export const SANYA_TARGET_HEIGHT = 1.72;
 
 export type SanyaBoneKey =

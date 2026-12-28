@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './assetUrl';
 import type { FactoryMaterialLibrary } from './materials';
 import { cloneNormalizedModel, type ModelAssetPack } from './modelLibrary';
 import { PROLOGUE_WALL_HEIGHT, type PrologueMapData } from './prologueMap';
@@ -1826,10 +1827,10 @@ export function buildPrologueScene(
     t.anisotropy = 4;
     return trackTex(t);
   };
-  const exitTex = loadDecalTex('/assets/aistudio/board__5__d684f405.png');
-  const hazardTex = loadDecalTex('/assets/aistudio/board__6__136531e1.png');
-  const cardReaderTex = loadDecalTex('/assets/aistudio/misc__2__deaf8a8f.png');
-  const toggleBankTex = loadDecalTex('/assets/aistudio/misc__4__f8d07871.png');
+  const exitTex = loadDecalTex(assetUrl('assets/aistudio/board__5__d684f405.png'));
+  const hazardTex = loadDecalTex(assetUrl('assets/aistudio/board__6__136531e1.png'));
+  const cardReaderTex = loadDecalTex(assetUrl('assets/aistudio/misc__2__deaf8a8f.png'));
+  const toggleBankTex = loadDecalTex(assetUrl('assets/aistudio/misc__4__f8d07871.png'));
 
   const elevSign = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(0.92, 0.38)),

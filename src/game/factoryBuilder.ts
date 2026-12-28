@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './assetUrl';
 import { CELL_SIZE, MAIN_HALL_HEIGHT, WALL_HEIGHT } from './constants';
 import { CHASE_SHIFT, type FactoryMapData } from './factoryMap';
 import {
@@ -6889,13 +6890,13 @@ export function buildFactoryScene(
     signTextures.push(tex);
     return tex;
   };
-  const sprExit = loadUiSprite('/assets/aistudio/board__5__d684f405.png');
-  const sprHazard = loadUiSprite('/assets/aistudio/board__6__136531e1.png');
-  const sprCardReader = loadUiSprite('/assets/aistudio/misc__2__deaf8a8f.png');
-  const sprEmergBtn = loadUiSprite('/assets/aistudio/misc__3__0e343c16.png');
-  const sprToggleBank = loadUiSprite('/assets/aistudio/misc__4__f8d07871.png');
-  const sprDialA = loadUiSprite('/assets/aistudio/misc__5__61590585.png');
-  const sprDialB = loadUiSprite('/assets/aistudio/misc__6__4858caa5.png');
+  const sprExit = loadUiSprite(assetUrl('assets/aistudio/board__5__d684f405.png'));
+  const sprHazard = loadUiSprite(assetUrl('assets/aistudio/board__6__136531e1.png'));
+  const sprCardReader = loadUiSprite(assetUrl('assets/aistudio/misc__2__deaf8a8f.png'));
+  const sprEmergBtn = loadUiSprite(assetUrl('assets/aistudio/misc__3__0e343c16.png'));
+  const sprToggleBank = loadUiSprite(assetUrl('assets/aistudio/misc__4__f8d07871.png'));
+  const sprDialA = loadUiSprite(assetUrl('assets/aistudio/misc__5__61590585.png'));
+  const sprDialB = loadUiSprite(assetUrl('assets/aistudio/misc__6__4858caa5.png'));
 
   const pcHazard = new THREE.Mesh(
     trackGeo(new THREE.PlaneGeometry(1.52, 0.32)),
@@ -7943,7 +7944,7 @@ export function buildFactoryScene(
 
       const photoTexLoader = new THREE.TextureLoader();
       const photoTex = photoTexLoader.load(
-        '/assets/aistudio/uwOzB7nm1brlaBGOJiwJZ8iAb_vAo70plNBk9AMsLJOX6samXzGdzEj2UKm9EhAvfXf4tIFYJiwOhuHtbCdN-92f_88bcd8bd.jpg',
+        assetUrl('assets/aistudio/uwOzB7nm1brlaBGOJiwJZ8iAb_vAo70plNBk9AMsLJOX6samXzGdzEj2UKm9EhAvfXf4tIFYJiwOhuHtbCdN-92f_88bcd8bd.jpg'),
       );
       photoTex.colorSpace = THREE.SRGBColorSpace;
       photoTex.anisotropy = 8;

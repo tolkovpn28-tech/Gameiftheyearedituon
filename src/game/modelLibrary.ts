@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { assetUrl } from './assetUrl';
 
 export type FactoryModelKey =
   | 'barrel'
@@ -43,32 +44,32 @@ const GLTF_URLS: Record<
   Exclude<FactoryModelKey, 'trash_can' | 'trash_can_rust'>,
   string
 > = {
-  barrel: '/assets/models/barrel_03/barrel_03_2k.gltf',
-  barrel_stove: '/assets/models/barrel_stove/barrel_stove_1k.gltf',
-  metal_toolbox: '/assets/models/metal_toolbox/metal_toolbox_1k.gltf',
-  pipe_wrench: '/assets/models/pipe_wrench/pipe_wrench_1k.gltf',
-  portable_generator: '/assets/models/portable_generator/portable_generator_2k.gltf',
-  power_box: '/assets/models/power_box_01/power_box_01_1k.gltf',
-  wooden_crate: '/assets/models/wooden_crate_01/wooden_crate_01_2k.gltf',
-  cross_pein_hammer: '/assets/models/cross_pein_hammer/cross_pein_hammer_1k.gltf',
-  crowbar: '/assets/models/crowbar_01/crowbar_01_1k.gltf',
-  industrial_wall_lamp: '/assets/models/industrial_wall_lamp/industrial_wall_lamp_1k.gltf',
-  jerrycan: '/assets/models/metal_jerrycan/metal_jerrycan_1k.gltf',
-  jerrycan_green: '/assets/models/metal_jerrycan_green/metal_jerrycan_green_1k.gltf',
-  sledgehammer: '/assets/models/sledgehammer_01/sledgehammer_01_1k.gltf',
-  street_lamp: '/assets/models/street_lamp_02/street_lamp_02_1k.gltf',
-  tool_cart: '/assets/models/tool_cart/tool_cart_1k.gltf',
-  utility_box_1: '/assets/models/utility_box_01/utility_box_01_1k.gltf',
-  utility_box_2: '/assets/models/utility_box_02/utility_box_02_1k.gltf',
-  concrete_road_barrier: '/assets/models/concrete_road_barrier/concrete_road_barrier_1k.gltf',
-  crt_monitor: '/assets/models/crt_monitor/scene.gltf',
-  fire_alarm: '/assets/models/fire_alarm/fire_alarm_1k.gltf',
-  security_camera: '/assets/models/security_camera_01/security_camera_01_1k.gltf',
-  worn_metal_rack: '/assets/models/worn_metal_rack/worn_metal_rack_1k.gltf',
+  barrel: assetUrl('assets/models/barrel_03/barrel_03_2k.gltf'),
+  barrel_stove: assetUrl('assets/models/barrel_stove/barrel_stove_1k.gltf'),
+  metal_toolbox: assetUrl('assets/models/metal_toolbox/metal_toolbox_1k.gltf'),
+  pipe_wrench: assetUrl('assets/models/pipe_wrench/pipe_wrench_1k.gltf'),
+  portable_generator: assetUrl('assets/models/portable_generator/portable_generator_2k.gltf'),
+  power_box: assetUrl('assets/models/power_box_01/power_box_01_1k.gltf'),
+  wooden_crate: assetUrl('assets/models/wooden_crate_01/wooden_crate_01_2k.gltf'),
+  cross_pein_hammer: assetUrl('assets/models/cross_pein_hammer/cross_pein_hammer_1k.gltf'),
+  crowbar: assetUrl('assets/models/crowbar_01/crowbar_01_1k.gltf'),
+  industrial_wall_lamp: assetUrl('assets/models/industrial_wall_lamp/industrial_wall_lamp_1k.gltf'),
+  jerrycan: assetUrl('assets/models/metal_jerrycan/metal_jerrycan_1k.gltf'),
+  jerrycan_green: assetUrl('assets/models/metal_jerrycan_green/metal_jerrycan_green_1k.gltf'),
+  sledgehammer: assetUrl('assets/models/sledgehammer_01/sledgehammer_01_1k.gltf'),
+  street_lamp: assetUrl('assets/models/street_lamp_02/street_lamp_02_1k.gltf'),
+  tool_cart: assetUrl('assets/models/tool_cart/tool_cart_1k.gltf'),
+  utility_box_1: assetUrl('assets/models/utility_box_01/utility_box_01_1k.gltf'),
+  utility_box_2: assetUrl('assets/models/utility_box_02/utility_box_02_1k.gltf'),
+  concrete_road_barrier: assetUrl('assets/models/concrete_road_barrier/concrete_road_barrier_1k.gltf'),
+  crt_monitor: assetUrl('assets/models/crt_monitor/scene.gltf'),
+  fire_alarm: assetUrl('assets/models/fire_alarm/fire_alarm_1k.gltf'),
+  security_camera: assetUrl('assets/models/security_camera_01/security_camera_01_1k.gltf'),
+  worn_metal_rack: assetUrl('assets/models/worn_metal_rack/worn_metal_rack_1k.gltf'),
 };
 
-const TRASH_CAN_URL = '/assets/models/metal_trash_can/metal_trash_can_1k.gltf';
-const UTILITY_BOX_TEX_URL = '/assets/models/utility_box_01/utility_box_01_diff_1k.jpg';
+const TRASH_CAN_URL = assetUrl('assets/models/metal_trash_can/metal_trash_can_1k.gltf');
+const UTILITY_BOX_TEX_URL = assetUrl('assets/models/utility_box_01/utility_box_01_diff_1k.jpg');
 
 /**
  * Normalizes a GLTF mesh subtree: applies anisotropy, proper color spaces,

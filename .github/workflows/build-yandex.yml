@@ -1,0 +1,94 @@
+name: Build Yandex Games ZIP
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-yandex:
+    name: Assemble Factory 13 Yandex ZIP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Clean unused files and verify Yandex Games limits
+        shell: bash
+        run: |
+          rm -rf dist/src/assets
+          rm -f dist/assets/aistudio/Screenshot_* dist/assets/aistudio/file_*
+          test -f dist/index.html
+          BYTES="$(du -sb dist | awk '{print $1}')"
+          SIZE="$(du -sh dist | awk '{print $1}')"
+          echo "Uncompressed dist size: $SIZE ($BYTES bytes)"
+          if [ "$BYTES" -gt 104857600 ]; then
+            echo "ERROR: Uncompressed dist exceeds Yandex Games 100 MB (104857600 byte) limit!"
+            exit 1
+          fi
+          BAD_NAMES="$(find dist -name '* *' -o -regex '.*[А-Яа-яЁё].*' || true)"
+          if [ -n "$BAD_NAMES" ]; then
+            echo "ERROR: Invalid filenames (spaces or Cyrillic) found:"
+            echo "$BAD_NAMES"
+            exit 1
+          fi
+
+      - name: Package dist contents into ZIP (index.html at root)
+        shell: bash
+        run: |
+          cd dist
+          zip -r -9 ../Factory13-Shift-Yandex.zip .
+          cd ..
+          python3 - << 'PYEOF'
+          import zipfile, sys
+          with zipfile.ZipFile("Factory13-Shift-Yandex.zip") as z:
+              names = z.namelist()
+              if "index.html" not in names:
+                  print("ERROR: index.html is not at the root of the ZIP!", file=sys.stderr)
+                  sys.exit(1)
+              total_uncompressed = sum(info.file_size for info in z.infolist())
+              print(f"ZIP OK: {len(names)} files, uncompressed={total_uncompressed} bytes")
+              if total_uncompressed > 104857600:
+                  print("ERROR: ZIP uncompressed payload exceeds 100 MB!", file=sys.stderr)
+                  sys.exit(1)
+          PYEOF
+          ls -lh Factory13-Shift-Yandex.zip
+
+      - name: Publish direct ZIP to GitHub Release (no double ZIP wrapper)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SIZE="$(ls -lh Factory13-Shift-Yandex.zip | awk '{print $5}')"
+          NOTES="Готовый архив для Яндекс Игр (index.html в корне, < 100 МБ). Размер ZIP: ${SIZE}."
+          if gh release view yandex-latest > /dev/null 2>&1; then
+            gh release upload yandex-latest Factory13-Shift-Yandex.zip --clobber
+          else
+            gh release create yandex-latest Factory13-Shift-Yandex.zip \
+              --title "Завод 13: Смена — Yandex Games ZIP" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+
+      - name: Upload Yandex ZIP artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Factory13-Shift-Yandex-ZIP
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

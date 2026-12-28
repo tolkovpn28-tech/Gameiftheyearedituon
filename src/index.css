@@ -201,14 +201,14 @@ input[type="range"].steel-slider::-moz-range-thumb {
 
 /* Uploaded repeating industrial diamond tread plate overlay */
 .industrial-deck-bg {
-  background-image: url("/assets/aistudio/deck_plate_f2bef32a.png");
+  background-image: var(--deck-plate-bg, url("./aistudio/deck_plate_f2bef32a.png"));
   background-repeat: repeat;
   background-size: 220px 220px;
 }
 
 /* Uploaded bolted iron vent grating overlay */
 .industrial-grate-bg {
-  background-image: url("/assets/aistudio/vent_grating_1b2cb490.png");
+  background-image: var(--vent-grate-bg, url("./aistudio/vent_grating_1b2cb490.png"));
   background-repeat: repeat;
   background-size: 240px 240px;
 }

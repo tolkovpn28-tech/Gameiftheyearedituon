@@ -1,49 +1,50 @@
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useState } from 'react';
+import { assetUrl } from '../game/assetUrl';
 
 export const UI_ASSETS = {
   // Olive-beige CRT monitors (green phosphor)
-  crtRadar: '/assets/aistudio/screen__1__d80bd3b5.png',
-  crtLayoutGrid: '/assets/aistudio/screen__2__8767940c.png',
-  crtGridHorizon: '/assets/aistudio/screen__3__63f229af.png',
-  crtLoadingBar: '/assets/aistudio/screen__4__17ba9cec.png',
+  crtRadar: assetUrl('assets/aistudio/screen__1__d80bd3b5.png'),
+  crtLayoutGrid: assetUrl('assets/aistudio/screen__2__8767940c.png'),
+  crtGridHorizon: assetUrl('assets/aistudio/screen__3__63f229af.png'),
+  crtLoadingBar: assetUrl('assets/aistudio/screen__4__17ba9cec.png'),
 
   // Dark steel CRT monitors (amber phosphor)
-  crtAmberBrackets: '/assets/aistudio/screen__5__d1095be8.png',
-  crtAmberWave: '/assets/aistudio/screen__6__5fa7f910.png',
-  crtAmberDashboard: '/assets/aistudio/screen__7__f1750238.png',
-  crtAmberDossier: '/assets/aistudio/screen__8__43c94c46.png',
+  crtAmberBrackets: assetUrl('assets/aistudio/screen__5__d1095be8.png'),
+  crtAmberWave: assetUrl('assets/aistudio/screen__6__5fa7f910.png'),
+  crtAmberDashboard: assetUrl('assets/aistudio/screen__7__f1750238.png'),
+  crtAmberDossier: assetUrl('assets/aistudio/screen__8__43c94c46.png'),
 
   // Blank PSX horror grunge panel backdrops (no baked English text)
-  skinMaroon: '/assets/aistudio/Skin01-Cropped_Text-Block_83bc7073.png',
-  skinConcrete: '/assets/aistudio/Skin02-Cropped_Text-Block_d1949045.png',
-  skinRust: '/assets/aistudio/Skin03-Cropped_Text-Block_4be8d016.png',
-  skinSlate: '/assets/aistudio/Skin04-Cropped_Text-Block_9d89dc3c.png',
-  skinSteel: '/assets/aistudio/Skin05-Cropped_Text-Block_1834f2c4.png',
-  skinOlive: '/assets/aistudio/Skin06-Cropped_Text-Block_ccf3442d.png',
-  skinPhosphor: '/assets/aistudio/Skin07-Cropped_Text-Block_0575152f.png',
-  skinBlood: '/assets/aistudio/Skin08-Cropped_Text-Block_07219e74.png',
-  skinTeal: '/assets/aistudio/Skin09-Cropped_Text-Block_c98e0f3d.png',
+  skinMaroon: assetUrl('assets/aistudio/Skin01-Cropped_Text-Block_83bc7073.png'),
+  skinConcrete: assetUrl('assets/aistudio/Skin02-Cropped_Text-Block_d1949045.png'),
+  skinRust: assetUrl('assets/aistudio/Skin03-Cropped_Text-Block_4be8d016.png'),
+  skinSlate: assetUrl('assets/aistudio/Skin04-Cropped_Text-Block_9d89dc3c.png'),
+  skinSteel: assetUrl('assets/aistudio/Skin05-Cropped_Text-Block_1834f2c4.png'),
+  skinOlive: assetUrl('assets/aistudio/Skin06-Cropped_Text-Block_ccf3442d.png'),
+  skinPhosphor: assetUrl('assets/aistudio/Skin07-Cropped_Text-Block_0575152f.png'),
+  skinBlood: assetUrl('assets/aistudio/Skin08-Cropped_Text-Block_07219e74.png'),
+  skinTeal: assetUrl('assets/aistudio/Skin09-Cropped_Text-Block_c98e0f3d.png'),
 
   // Repeating industrial surface textures
-  deckPlate: '/assets/aistudio/deck_plate_f2bef32a.png',
-  ventGrating: '/assets/aistudio/vent_grating_1b2cb490.png',
-  paddedWall: '/assets/aistudio/padded_wall_7f609a38.png',
+  deckPlate: assetUrl('assets/aistudio/deck_plate_f2bef32a.png'),
+  ventGrating: assetUrl('assets/aistudio/vent_grating_1b2cb490.png'),
+  paddedWall: assetUrl('assets/aistudio/padded_wall_7f609a38.png'),
 
   // Weathered pixel hazard plates & industrial controls
-  signRadiation: '/assets/aistudio/board__1__56ae416d.png',
-  signBiohazard: '/assets/aistudio/board__2__f5bab553.png',
-  signVoltage: '/assets/aistudio/board__3__d5459de8.png',
-  signSkull: '/assets/aistudio/board__4__c5a7dcdc.png',
-  signExit: '/assets/aistudio/board__5__d684f405.png',
-  signHazard: '/assets/aistudio/board__6__136531e1.png',
-  keypadSprite: '/assets/aistudio/misc__1__effee78d.png',
-  cardReader: '/assets/aistudio/misc__2__deaf8a8f.png',
-  emergButton: '/assets/aistudio/misc__3__0e343c16.png',
-  toggleBank: '/assets/aistudio/misc__4__f8d07871.png',
-  dialA: '/assets/aistudio/misc__5__61590585.png',
-  dialB: '/assets/aistudio/misc__6__4858caa5.png',
-  factoryKeyart: '/assets/aistudio/factory_keyart.jpg',
-  pauseText: '/assets/aistudio/Cropped_Pause-Text_babea5c4.png',
+  signRadiation: assetUrl('assets/aistudio/board__1__56ae416d.png'),
+  signBiohazard: assetUrl('assets/aistudio/board__2__f5bab553.png'),
+  signVoltage: assetUrl('assets/aistudio/board__3__d5459de8.png'),
+  signSkull: assetUrl('assets/aistudio/board__4__c5a7dcdc.png'),
+  signExit: assetUrl('assets/aistudio/board__5__d684f405.png'),
+  signHazard: assetUrl('assets/aistudio/board__6__136531e1.png'),
+  keypadSprite: assetUrl('assets/aistudio/misc__1__effee78d.png'),
+  cardReader: assetUrl('assets/aistudio/misc__2__deaf8a8f.png'),
+  emergButton: assetUrl('assets/aistudio/misc__3__0e343c16.png'),
+  toggleBank: assetUrl('assets/aistudio/misc__4__f8d07871.png'),
+  dialA: assetUrl('assets/aistudio/misc__5__61590585.png'),
+  dialB: assetUrl('assets/aistudio/misc__6__4858caa5.png'),
+  factoryKeyart: assetUrl('assets/aistudio/factory_keyart.jpg'),
+  pauseText: assetUrl('assets/aistudio/Cropped_Pause-Text_babea5c4.png'),
 } as const;
 
 export type UiSkinId = 'steel' | 'rust' | 'phosphor' | 'blood' | 'teal';

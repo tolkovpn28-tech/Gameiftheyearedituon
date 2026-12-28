@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { assetUrl } from '../game/assetUrl';
 
 export type PromptGlyph =
   | 'w'
@@ -91,7 +92,7 @@ export function KeyPrompt({
   className = '',
   style,
 }: KeyPromptProps) {
-  const url = `/assets/ui/prompts/${GLYPH_FILES[glyph]}`;
+  const url = assetUrl(`assets/ui/prompts/${GLYPH_FILES[glyph]}`);
   const isWide = glyph === 'space' || glyph === 'shift' || glyph === 'shift_label' || glyph === 'esc' || glyph === 'tab';
   const w = width ?? (isWide ? Math.round(size * 1.25) : size);
 

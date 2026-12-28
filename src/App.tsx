@@ -6,6 +6,12 @@ import { CrtLoadingMonitor, UI_ASSETS } from './components/UiAssets';
 import { DEFAULT_CHALLENGES, DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from './game/constants';
 import { FactoryGameEngine } from './game/engine';
 import type { GameHudState, GameSettings } from './game/types';
+import {
+  initYandexSdk,
+  notifyYandexGameplayStart,
+  notifyYandexGameplayStop,
+  notifyYandexLoadingReady,
+} from './game/yandexSdk';
 
 const INITIAL_HUD: GameHudState = {
   phase: 'menu',
@@ -175,6 +181,11 @@ export default function App() {
     let hideTimer: number | null = null;
     let startTimer: number | null = null;
 
+    void initYandexSdk({
+      onPause: () => engineRef.current?.setSystemPaused(true),
+      onResume: () => engineRef.current?.setSystemPaused(false),
+    });
+
     // Yield one paint frame so the CRT loading screen renders smoothly before async engine stages start
     const raf = requestAnimationFrame(() => {
       startTimer = window.setTimeout(() => {
@@ -195,6 +206,7 @@ export default function App() {
             setLoadProgress(100);
             setLoadPhase('Готово к смене');
             setEngineReady(true);
+            notifyYandexLoadingReady();
             const params = new URLSearchParams(window.location.search);
             if (params.get('autostart') === '1') {
               setHideLoader(true);
@@ -241,6 +253,19 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const isNonGameplay =
+      hud.phase === 'menu' ||
+      hud.phase === 'paused' ||
+      hud.phase === 'caught' ||
+      hud.phase === 'escaped';
+    if (isNonGameplay) {
+      notifyYandexGameplayStop();
+    } else {
+      notifyYandexGameplayStart();
+    }
+  }, [hud.phase]);
 
   const handleStartWithTransition = (withCutscene: boolean) => {
     if (transitionActive) return;

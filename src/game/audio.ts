@@ -1,4 +1,6 @@
-const AUDIO_BASE = '/assets/aistudio/';
+import { assetUrl } from './assetUrl';
+
+const AUDIO_BASE = assetUrl('assets/aistudio/');
 
 const AUDIO_FILES = {
   // Russian cassette tape voiceovers (ElevenLabs)
@@ -253,6 +255,7 @@ export class HorrorAudioEngine {
   private sirenGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private preloadTimers: number[] = [];
+  private systemMuted = false;
 
   private buffers = new Map<AudioKey, AudioBuffer>();
   private loading = new Map<AudioKey, Promise<AudioBuffer | null>>();
@@ -358,7 +361,7 @@ export class HorrorAudioEngine {
   public unlock() {
     this.disposed = false;
     if (this.initialized) {
-      if (this.ctx && this.ctx.state === 'suspended') {
+      if (this.ctx && this.ctx.state === 'suspended' && !this.systemMuted) {
         this.ctx.resume().catch(() => {});
       }
       if (!this.preloadStarted) {
@@ -939,6 +942,18 @@ export class HorrorAudioEngine {
 
   public setAmbienceVolume(v: number) {
     this.ambienceVolume = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 1));
+  }
+
+  public setSystemMuted(muted: boolean) {
+    this.systemMuted = muted;
+    if (!this.ctx) return;
+    if (muted) {
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else if (this.ctx.state === 'suspended' && !this.disposed) {
+      this.ctx.resume().catch(() => {});
+    }
   }
 
   public setRadarPingEnabled(enabled: boolean) {

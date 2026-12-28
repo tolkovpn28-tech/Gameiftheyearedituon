@@ -3474,6 +3474,21 @@ export class FactoryGameEngine {
     this.emitHud();
   }
 
+  private systemPaused = false;
+
+  public setSystemPaused(paused: boolean) {
+    this.systemPaused = paused;
+    if (paused) {
+      this.onWindowBlur();
+      if (this.phase === 'playing' || this.phase === 'prologue') {
+        this.pauseGame();
+      }
+      this.audio.setSystemMuted(true);
+    } else if (!document.hidden) {
+      this.audio.setSystemMuted(false);
+    }
+  }
+
   public resumeGame() {
     if (this.phase !== 'paused') return;
     this.audio.unlock();
@@ -4064,12 +4079,19 @@ export class FactoryGameEngine {
     this.audio.stopPlayerFootsteps();
   };
 
+  private onContextMenu = (e: Event) => {
+    e.preventDefault();
+  };
+
   private onVisibilityChange = () => {
     if (document.hidden) {
       this.onWindowBlur();
       if (this.phase === 'playing' || this.phase === 'prologue') {
         this.pauseGame();
       }
+      this.audio.setSystemMuted(true);
+    } else if (!this.systemPaused) {
+      this.audio.setSystemMuted(false);
     }
   };
 
@@ -4083,6 +4105,7 @@ export class FactoryGameEngine {
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('mouseup', this.onMouseUp);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
   }
@@ -9598,6 +9621,7 @@ export class FactoryGameEngine {
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('mousemove', this.onMouseMove);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
+    this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('mouseup', this.onMouseUp);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.audio.dispose();
